@@ -43,8 +43,11 @@ app/                      Forge app (manifest.yml, package.json, .env)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
   test/                   node --test unit tests
-  tools/spike-ui.mjs      Playwright check under a Forge-like CSP
+  tools/spike-ui.mjs      Playwright UI check under a Forge-like CSP (npm run test:ui)
+  tools/check-bundle.mjs  Custom UI resource size check
 tools/fetch-tiles.sh      rebuild basemap and relief tiles
+tools/opsec-scan.sh       pre-commit scan for text that must not be published (tools/hooks/)
+.github/workflows/ci.yml  CI: tests, build, size and UI checks
 ```
 
 ## Commands (run from `app/`)
@@ -59,14 +62,18 @@ forge install --site dragonhound.atlassian.net --product jira -e development --n
 forge logs -e development --since 30m      # first stop when the UI shows nothing
 ```
 
-Local UI check (same CSP Forge applies):
+UI check (same CSP Forge applies; exits 1 on any regression; needs `npm run build:ui` first):
 
 ```bash
-cd static/map && (npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &)
-cd ../.. && node tools/spike-ui.mjs http://localhost:4173/ /tmp/spike.png
-pkill -f 'vite preview --port 4173'
+npm run test:ui                  # full check with tiles; screenshots in test-results/
+npm run test:ui -- --no-tiles    # what CI runs (tiles are gitignored)
+npm run check:size               # Custom UI resource size against the 80 MB budget
 ```
 
+- CI (`.github/workflows/ci.yml`) runs unit tests, the UI build, the size check and the UI check on every push to
+  `dev`. It does not deploy and has no Atlassian credentials, so `forge lint` and `forge deploy` stay local.
+- Opsec hooks: run `git config core.hooksPath tools/hooks` once per clone. `tools/opsec-scan.sh` then blocks commits
+  whose added lines or message match the untracked `.opsec-patterns` list. Never print or commit that list.
 - Dev site: dragonhound.atlassian.net, project `WORKS`, test work item `WORKS-1`. The panel is "Location & constraints";
   the project page is "Field map".
 - Deploy freely to `development`. Never deploy to `production` or run `forge install` on another site without asking.

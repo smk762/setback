@@ -1,14 +1,41 @@
-// Spike check: load the built map under a Forge-like CSP, draw a job polygon with the real geoman UI,
-// and report tile loads, CSP violations, console errors and findings. Usage: node tools/spike-ui.mjs <url> <screenshot.png>
+// UI check: load the built map under a Forge-like CSP, draw a job with the real geoman UI, reload, and
+// fail (exit 1) on any regression: CSP violations, console errors, a missing finding, a lost shape.
+//
+//   node tools/spike-ui.mjs [url] [screenshot.png] [--serve] [--no-tiles]
+//
+//   --serve     start `vite preview` on port 4173 for the run (needs `npm run build:ui` first)
+//   --no-tiles  block tile requests and skip tile assertions (CI has no PMTiles; they are gitignored)
+import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
-const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2);
+const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
+const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const NO_TILES = flags.has('--no-tiles');
+
+let server;
+if (flags.has('--serve')) {
+  server = spawn('npx', ['vite', 'preview', '--port', '4173', '--strictPort'], {
+    cwd: new URL('../static/map/', import.meta.url),
+    stdio: 'ignore',
+    detached: true,
+  });
+  for (let i = 0; i < 50; i++) {
+    if (await fetch(url).then((r) => r.ok, () => false)) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+const stopServer = () => {
+  if (server) try { process.kill(-server.pid); } catch { /* already gone */ }
+};
+process.on('exit', stopServer);
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
 const consoleErrors = [];
 page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
+if (NO_TILES) await page.route('**/*.pmtiles', (r) => r.abort());
 const resp = await page.goto(url, { waitUntil: 'networkidle' });
 if (!(await page.evaluate(() => !!window.__spike?.map))) {
   await page.screenshot({ path: shot });
@@ -69,5 +96,32 @@ const restore = await page.evaluate(() => ({
   jobError: window.__spike.jobError,
 }));
 await page.screenshot({ path: shot.replace(/\.png$/, '-reload.png') });
-console.log(JSON.stringify({ cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors }, null, 2));
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors };
+console.log(JSON.stringify(report, null, 2));
 await browser.close();
+
+// Assertions. With --no-tiles the aborted tile requests log errors of their own, so those are not counted.
+const errors = NO_TILES ? consoleErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : consoleErrors;
+const checks = {
+  'CSP header is served': !!csp,
+  'no CSP violations': s.cspViolations.length === 0,
+  'no console errors': errors.length === 0,
+  'relief tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
+  'the first shape gets a blocking heritage finding': drawn.findingParts?.length === 1 && s.findings?.[0]?.rule === 'block',
+  'the draw tool stays selected after a shape': toolKept === true,
+  'right-click puts the tool down': drawn.toolAfterRightClick === false,
+  'double-click finishes a triangle with no duplicate vertex': drawn.parts === 2 && drawn.ringSizes?.[1] === 4,
+  'double-click does not zoom the map': Number.isInteger(drawn.zoomAfterDblclick),
+  'the finish buttons sit at the bottom-left of the map':
+    !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
+  'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
+  'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
+  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === 1 && !restore.jobError,
+};
+const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);
+stopServer();
+if (failed.length) {
+  console.error(`\n${failed.length} UI check(s) failed. Screenshots: ${shot}`);
+  process.exit(1);
+}

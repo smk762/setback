@@ -7,6 +7,8 @@
     "test": "node --test test/*.test.js",
     "notices": "node tools/third-party-notices.mjs",
     "build:ui": "npm run notices && npm --prefix static/map run build",
+    "test:ui": "node tools/spike-ui.mjs http://localhost:4173/ test-results/ui.png --serve",
+    "check:size": "node tools/check-bundle.mjs",
     "lint": "forge lint"
   },
   "dependencies": {

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            app/static/map/package-lock.json
+      - name: Install
+        run: npm ci && npm ci --prefix static/map
+      - name: Unit tests
+        run: npm test
+      - name: Build the Custom UI
+        run: npm run build:ui
+      - name: Bundle size
+        run: npm run check:size
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Map tiles are gitignored, so tile requests are blocked here; run `npm run test:ui` locally for the full check.
+      - name: UI check under the Forge CSP
+        run: npm run test:ui -- --no-tiles
+      - name: Keep screenshots when the UI check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: app/test-results/
+          retention-days: 7

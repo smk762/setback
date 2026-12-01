@@ -19,3 +19,6 @@ app/static/map/public/tiles/*.pmtiles
 
 # Research notes (quotes third-party posts; keep private)
 research/
+
+# Private pattern list for tools/opsec-scan.sh
+.opsec-patterns
