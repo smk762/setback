@@ -4,12 +4,12 @@ import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
 import { gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, validateJob } from './geo/job-record.js';
-import { sampleLayers } from './geo/sample-layers.js';
+import { checkedLayers, demoLayers } from './geo/layers/index.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
 const resolver = new Resolver();
-const indexed = sampleLayers.map(indexLayer); // spike: static sample layers; later from storage
+const indexed = checkedLayers.map(indexLayer); // bundled demo layers; an admin-managed store replaces this
 
 // Same CommonJS interop caution for @forge/api.
 const forgeApi = ForgeApi.default?.asUser ? ForgeApi.default : ForgeApi;
@@ -36,7 +36,7 @@ async function writeProperty(issueId, value) {
   throw new Error(`Jira did not accept the job (HTTP ${res.status}).`);
 }
 
-resolver.define('getLayers', () => sampleLayers);
+resolver.define('getLayers', () => demoLayers);
 
 resolver.define('checkGeometry', ({ payload }) => checkJobParts(validateJob(payload?.geometry), indexed));
 

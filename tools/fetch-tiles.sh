@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Rebuild the PMTiles bundled into the Custom UI resource. Tiles are gitignored; run this after a fresh clone.
-#   BBOX      lon_min,lat_min,lon_max,lat_max of the demo area (default: the Wellington spike area)
+#   BBOX      lon_min,lat_min,lon_max,lat_max of the demo area (default: Canberra, ACT; the map's BASEMAP_EXTENT in main.js must match)
 #   ATLAS_SRC path to an argus-atlas relief chunk (.pmtiles) covering the same area (local only)
 #   BUILD     Protomaps daily build date (YYYYMMDD)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BBOX="${BBOX:-174.60,-41.42,175.00,-41.13}"
+BBOX="${BBOX:-149.00,-35.42,149.32,-35.14}"
 BUILD="${BUILD:-20261130}"
-NAME="${NAME:-demo}"
+NAME="${NAME:-act}"
 OUT=app/static/map/public/tiles
 mkdir -p data "$OUT"
 
@@ -25,4 +25,4 @@ else
 fi
 
 ls -lh "$OUT"
-echo "Note: main.js still loads wellington-basemap.pmtiles / atlas-antique-wellington.pmtiles; update tileUrl names when the region moves."
+echo "main.js loads ${NAME}-basemap.pmtiles; set RELIEF_TILES there to ${NAME}-relief.pmtiles once the relief is copied in."

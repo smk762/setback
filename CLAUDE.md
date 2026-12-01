@@ -43,12 +43,13 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
-  src/geo/sample-layers.js synthetic layers for the spike (to be replaced)
+  src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
   test/                   node --test unit tests
   tools/spike-ui.mjs      Playwright UI check under a Forge-like CSP (npm run test:ui)
   tools/check-bundle.mjs  Custom UI resource size check
+  tools/fetch-act-layers.mjs  regenerate src/geo/layers/act-*.js from the ACT Government services
 tools/fetch-tiles.sh      rebuild basemap and relief tiles
 tools/opsec-scan.sh       pre-commit scan for text that must not be published (tools/hooks/)
 .github/workflows/ci.yml  CI: tests, build, size and UI checks
@@ -115,6 +116,11 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   `size`, `file`, `index`, `resource`, `group`, `number`, `string`, `object`). The first demo project was keyed
   `FIELD`, and `project = FIELD` is a JQL syntax error unless quoted. A test checks the manifest and the project key;
   quote keys in any JQL the app builds.
+- **Demo region:** Canberra, ACT. Working area W,S,E,N = 149.12,-35.31,149.23,-35.20 (Mount Ainslie and Mount
+  Majura); the basemap covers 149.00,-35.42,149.32,-35.14 and the map is bounded to it. The fire is fictional:
+  every synthetic layer and feature is named "Exercise …".
+- **Heritage data:** the ACT register also lists Aboriginal places and objects. `tools/fetch-act-layers.mjs` filters
+  them out on the server; never widen that filter or ship those records.
 - **Tests:** geometry checks are tested against hand-computed values in metres. Add a test with every new check.
 - **Commits:** only when the user asks. End messages with the attribution line the harness provides.
 - **Writing:** user-facing copy and docs use plain, precise language; facts and numbers must be exact.

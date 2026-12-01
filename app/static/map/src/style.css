@@ -22,10 +22,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid; background: #f7f8f9; }
 #findings li.block { border-color: var(--block); }
 #findings li.warn { border-color: var(--warn); }
+#findings li.info { border-color: #44546f; }
 #findings li.ok { border-color: var(--ok); }
 #findings .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 #findings li.block .rule { color: var(--block); }
 #findings li.warn .rule { color: var(--warn); }
+#findings li.info .rule { color: #44546f; }
 #findings li.ok .rule { color: var(--ok); }
 .muted { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {

@@ -47,8 +47,10 @@ const csp = resp.headers()['content-security-policy'];
 await page.waitForFunction(() => window.__spike?.tilesLoaded > 0 || window.__spike?.tileErrors > 0, null, { timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
-// Draw a polygon across the synthetic heritage site and near the stream, using the geoman toolbar.
-const ring = [[-41.2795, 174.7725], [-41.2790, 174.7765], [-41.2815, 174.7775], [-41.2822, 174.7730]];
+// Zoom to a fixed view, then draw a 200 m square over exercise hotspot cordon 1 with the geoman toolbar.
+await page.evaluate((c) => window.__spike.map.setView(c, 14, { animate: false }), [[-35.240937,149.159563]][0]);
+await page.waitForTimeout(800);
+const ring = [[-35.249192,149.176816],[-35.249152,149.179013],[-35.24735,149.178964],[-35.24739,149.176768]];
 const pts = await page.evaluate((ring) => ring.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ring);
 const box = await page.locator('#map').boundingBox();
 await page.locator('.leaflet-pm-icon-polygon').click();
@@ -56,8 +58,8 @@ for (const p of pts) await page.mouse.click(box.x + p.x, box.y + p.y);
 await page.mouse.click(box.x + pts[0].x, box.y + pts[0].y); // close the ring
 await page.waitForFunction(() => window.__spike.findings !== null, null, { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(500);
-// Second shape, away from the constraints, finished with a double-click on its last vertex.
-const tri = [[-41.258, 174.740], [-41.258, 174.756], [-41.266, 174.748]];
+// Second shape, a 200 m triangle clear of every checked layer, finished with a double-click on its last vertex.
+const tri = [[-35.230897,149.141168],[-35.230858,149.143365],[-35.23268,149.142314]];
 const tp = await page.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), tri);
 // The polygon tool is still selected after the first shape, so no toolbar click here.
 const toolKept = await page.evaluate(() => window.__spike.map.pm.Draw.Polygon._enabled);
@@ -106,8 +108,9 @@ const checks = {
   'CSP header is served': !!csp,
   'no CSP violations': s.cspViolations.length === 0,
   'no console errors': errors.length === 0,
-  'relief tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
-  'the first shape gets a blocking heritage finding': drawn.findingParts?.length === 1 && s.findings?.[0]?.rule === 'block',
+  'basemap tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
+  'the first shape is blocked by the exercise hotspot cordon, the second is clear':
+    drawn.findingParts?.length === 1 && drawn.findingParts[0] === 1 && s.findings?.[0]?.rule === 'block' && s.findings[0].layerId === 'ex-hotspot-cordon',
   'the draw tool stays selected after a shape': toolKept === true,
   'right-click puts the tool down': drawn.toolAfterRightClick === false,
   'double-click finishes a triangle with no duplicate vertex': drawn.parts === 2 && drawn.ringSizes?.[1] === 4,
