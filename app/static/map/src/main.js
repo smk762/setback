@@ -37,10 +37,10 @@ async function api(name, payload) {
   if (name === 'getJob') return { onIssue: true, job: localJob.read() };
   if (name === 'saveJob') {
     const geometry = local.r.validateJob(payload.geometry);
-    const record = { geometry, findings: local.c.checkJobParts(geometry, local.indexed), savedAt: new Date().toISOString() };
+    const record = { geometry, findings: local.c.checkJobParts(geometry, local.indexed), measureCrs: local.c.measureCrsOf(geometry), savedAt: new Date().toISOString() };
     spike.property = local.r.jobProperty(record);
     localJob.write(record);
-    return { findings: record.findings, savedAt: record.savedAt };
+    return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs };
   }
   if (name === 'deleteJob') return localJob.write(null), { deleted: true };
   throw new Error(`no local stub for ${name}`);
@@ -157,6 +157,7 @@ const setSaved = (text) => {
   saved.textContent = text;
   saved.hidden = !text;
 };
+const savedLine = (savedAt, crs) => `Saved to this work item · ${when(savedAt)}${crs?.name ? ` · measured on ${crs.name}` : ''}`;
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 // A job is every shape drawn on the map, in drawing order. On a work item it is saved with each change;
@@ -202,9 +203,9 @@ async function syncNow() {
   if (!onIssue) return show(await api('checkGeometry', { geometry }));
   setSaved('Saving…');
   try {
-    const { findings, savedAt } = await api('saveJob', { geometry });
+    const { findings, savedAt, measureCrs } = await api('saveJob', { geometry });
     show(findings);
-    setSaved(`Saved to this work item · ${when(savedAt)}`);
+    setSaved(savedLine(savedAt, measureCrs));
   } catch (e) {
     spike.saveError = String(e?.message ?? e);
     setSaved(`Not saved: ${e?.message ?? e}`);
@@ -257,7 +258,7 @@ api('getJob')
     }
     show(job.findings ?? []);
     hint.hidden = true;
-    setSaved(`Saved to this work item · ${when(job.savedAt)}`);
+    setSaved(savedLine(job.savedAt, job.measureCrs));
     map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
     spike.restored = restored.length;
   })

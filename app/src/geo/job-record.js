@@ -94,11 +94,12 @@ const compactFinding = (f) => ({
  * `geometryToleranceM`); if it still does not fit, `geojson` is null and only the bbox remains.
  * The full geometry always stays in app storage.
  */
-export function jobProperty({ geometry, findings, savedAt }, maxBytes = PROPERTY_MAX_BYTES) {
+export function jobProperty({ geometry, findings, savedAt, measureCrs }, maxBytes = PROPERTY_MAX_BYTES) {
   const job = geometry.type === 'FeatureCollection' ? geometry : { type: 'FeatureCollection', features: [geometry] };
   const base = {
     v: 2,
     crs: JOB_CRS,
+    measureCrs: measureCrs?.code ?? measureCrs?.name ?? null, // the grid the findings were measured on
     status: jobStatus(findings),
     blockCount: count(findings, 'block'),
     warnCount: count(findings, 'warn'),
