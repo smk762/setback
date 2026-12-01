@@ -1,0 +1,42 @@
+// Spike check: load the built map under a Forge-like CSP, draw a job polygon with the real geoman UI,
+// and report tile loads, CSP violations, console errors and findings. Usage: node tools/spike-ui.mjs <url> <screenshot.png>
+import { chromium } from 'playwright';
+
+const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
+const consoleErrors = [];
+page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
+page.on('pageerror', (e) => consoleErrors.push(String(e)));
+
+const resp = await page.goto(url, { waitUntil: 'networkidle' });
+if (!(await page.evaluate(() => !!window.__spike?.map))) {
+  await page.screenshot({ path: shot });
+  console.log(JSON.stringify({ booted: false, consoleErrors }, null, 2));
+  await browser.close();
+  process.exit(1);
+}
+const csp = resp.headers()['content-security-policy'];
+await page.waitForFunction(() => window.__spike?.tilesLoaded > 0 || window.__spike?.tileErrors > 0, null, { timeout: 15000 }).catch(() => {});
+await page.waitForTimeout(1500);
+
+// Draw a polygon across the synthetic heritage site and near the stream, using the geoman toolbar.
+const ring = [[-41.2795, 174.7725], [-41.2790, 174.7765], [-41.2815, 174.7775], [-41.2822, 174.7730]];
+const pts = await page.evaluate((ring) => ring.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ring);
+const box = await page.locator('#map').boundingBox();
+await page.locator('.leaflet-pm-icon-polygon').click();
+for (const p of pts) await page.mouse.click(box.x + p.x, box.y + p.y);
+await page.mouse.click(box.x + pts[0].x, box.y + pts[0].y); // close the ring
+await page.waitForFunction(() => window.__spike.findings !== null, null, { timeout: 5000 }).catch(() => {});
+await page.waitForTimeout(500);
+await page.screenshot({ path: shot });
+
+const s = await page.evaluate(() => ({
+  engine: window.__spike.engine,
+  tilesLoaded: window.__spike.tilesLoaded,
+  tileErrors: window.__spike.tileErrors,
+  cspViolations: window.__spike.cspViolations,
+  findings: window.__spike.findings,
+}));
+console.log(JSON.stringify({ cspHeaderPresent: !!csp, ...s, consoleErrors }, null, 2));
+await browser.close();

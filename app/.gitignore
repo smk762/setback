@@ -1,0 +1,5 @@
+node_modules/
+static/map/dist/
+.env
+*.log
+test-results/

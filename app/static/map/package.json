@@ -1,0 +1,22 @@
+{
+  "name": "codegeist-geo-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort"
+  },
+  "dependencies": {
+    "@forge/bridge": "^7.4.0",
+    "@geoman-io/leaflet-geoman-free": "^2.20.8",
+    "@turf/turf": "^7.4.0",
+    "flatbush": "^4.9.0",
+    "leaflet": "^1.9.4",
+    "pmtiles": "^4.5.0",
+    "protomaps-leaflet": "^5.1.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

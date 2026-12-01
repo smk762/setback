@@ -1,0 +1,17 @@
+# Private planning and personal constraints (never publish)
+PLAN.md
+CLAUDE.local.md
+
+# Secrets
+.env
+app/.env
+
+# Build and dependencies
+node_modules/
+app/static/map/dist/
+test-results/
+*.log
+
+# Large binaries: rebuild with tools/fetch-tiles.sh
+data/
+app/static/map/public/tiles/*.pmtiles
