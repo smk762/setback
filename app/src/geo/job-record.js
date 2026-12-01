@@ -80,11 +80,12 @@ const compactFinding = (f) => ({
   kind: f.kind,
   layerId: f.layerId,
   layerName: String(f.layerName ?? '').slice(0, 120),
-  featureName: String(f.featureName ?? '').slice(0, 120),
+  featureName: f.featureName == null ? undefined : String(f.featureName).slice(0, 120),
   distanceM: f.distanceM,
   bufferM: f.bufferM,
   overlapM2: f.overlapM2,
   lengthInsideM: f.lengthInsideM,
+  advice: f.advice ? String(f.advice).slice(0, 400) : undefined,
 });
 
 /**

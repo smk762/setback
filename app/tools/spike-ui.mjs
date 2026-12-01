@@ -9,8 +9,10 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
-const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const NO_TILES = flags.has('--no-tiles');
+const [url = 'http://localhost:4173/', shotArg = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// The two modes write different files, so a no-tiles run never overwrites the screenshots of a full run.
+const shot = NO_TILES ? shotArg.replace(/\.png$/, '-no-tiles.png') : shotArg;
 
 let server;
 if (flags.has('--serve')) {
@@ -47,8 +49,10 @@ const csp = resp.headers()['content-security-policy'];
 await page.waitForFunction(() => window.__spike?.tilesLoaded > 0 || window.__spike?.tileErrors > 0, null, { timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
-// Draw a polygon across the synthetic heritage site and near the stream, using the geoman toolbar.
-const ring = [[-41.2795, 174.7725], [-41.2790, 174.7765], [-41.2815, 174.7775], [-41.2822, 174.7730]];
+// Zoom to a fixed view, then draw a 200 m square over exercise hotspot cordon 1 with the geoman toolbar.
+await page.evaluate((c) => window.__spike.map.setView(c, 14, { animate: false }), [[-35.240937,149.159563]][0]);
+await page.waitForTimeout(800);
+const ring = [[-35.249192,149.176816],[-35.249152,149.179013],[-35.24735,149.178964],[-35.24739,149.176768]];
 const pts = await page.evaluate((ring) => ring.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ring);
 const box = await page.locator('#map').boundingBox();
 await page.locator('.leaflet-pm-icon-polygon').click();
@@ -56,8 +60,8 @@ for (const p of pts) await page.mouse.click(box.x + p.x, box.y + p.y);
 await page.mouse.click(box.x + pts[0].x, box.y + pts[0].y); // close the ring
 await page.waitForFunction(() => window.__spike.findings !== null, null, { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(500);
-// Second shape, away from the constraints, finished with a double-click on its last vertex.
-const tri = [[-41.258, 174.740], [-41.258, 174.756], [-41.266, 174.748]];
+// Second shape, a 200 m triangle clear of every checked layer, finished with a double-click on its last vertex.
+const tri = [[-35.230897,149.141168],[-35.230858,149.143365],[-35.23268,149.142314]];
 const tp = await page.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), tri);
 // The polygon tool is still selected after the first shape, so no toolbar click here.
 const toolKept = await page.evaluate(() => window.__spike.map.pm.Draw.Polygon._enabled);
@@ -82,6 +86,7 @@ const s = await page.evaluate(() => ({
   engine: window.__spike.engine,
   tilesLoaded: window.__spike.tilesLoaded,
   tileErrors: window.__spike.tileErrors,
+  reliefTiles: window.__spike.reliefTiles ?? 0,
   cspViolations: window.__spike.cspViolations,
   findings: window.__spike.findings,
 }));
@@ -106,8 +111,11 @@ const checks = {
   'CSP header is served': !!csp,
   'no CSP violations': s.cspViolations.length === 0,
   'no console errors': errors.length === 0,
-  'relief tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
-  'the first shape gets a blocking heritage finding': drawn.findingParts?.length === 1 && s.findings?.[0]?.rule === 'block',
+  'basemap tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
+  'relief tiles load': NO_TILES || s.reliefTiles > 0,
+  'the first shape is blocked by the exercise hotspot cordon; nothing else but consult advice':
+    s.findings?.[0]?.rule === 'block' && s.findings[0].layerId === 'ex-hotspot-cordon' && (s.findings[0].part ?? 1) === 1 &&
+    s.findings.slice(1).every((f) => f.kind === 'consult' && !f.featureName && f.overlapM2 === undefined),
   'the draw tool stays selected after a shape': toolKept === true,
   'right-click puts the tool down': drawn.toolAfterRightClick === false,
   'double-click finishes a triangle with no duplicate vertex': drawn.parts === 2 && drawn.ringSizes?.[1] === 4,
@@ -116,7 +124,7 @@ const checks = {
     !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
   'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
-  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === 1 && !restore.jobError,
+  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
 };
 const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);

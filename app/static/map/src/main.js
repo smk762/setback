@@ -28,9 +28,9 @@ async function api(name, payload) {
   if (IN_FORGE) return (await import('@forge/bridge')).invoke(name, payload);
   local ??= await Promise.all([
     import('../../../src/geo/checks.js'),
-    import('../../../src/geo/sample-layers.js'),
+    import('../../../src/geo/layers/index.js'),
     import('../../../src/geo/job-record.js'),
-  ]).then(([c, s, r]) => ({ c, r, layers: s.sampleLayers, indexed: s.sampleLayers.map(c.indexLayer) }));
+  ]).then(([c, l, r]) => ({ c, r, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
   if (name === 'getLayers') return local.layers;
   if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), local.indexed);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
@@ -58,36 +58,60 @@ const localJob = {
 };
 spike.engine = IN_FORGE ? 'forge resolver' : 'local';
 
-const map = L.map('map', { zoomControl: true }).setView([-41.279, 174.768], 14);
+// Demo region: Canberra, ACT. The view opens on the working area (Mount Ainslie and Mount Majura) and cannot
+// leave the extent the bundled basemap covers.
+const BASEMAP_EXTENT = L.latLngBounds([-35.42, 149.0], [-35.14, 149.32]);
+const WORKING_AREA = L.latLngBounds([-35.31, 149.12], [-35.2, 149.23]);
+// Relief: argus-atlas "fieldsheet" mosaics. The block covers the whole extent at native z12; the fine archive
+// covers the working area at native z14. Set RELIEF to null to run without relief.
+const RELIEF = {
+  block: { file: 'act-relief.pmtiles', maxNativeZoom: 12 },
+  fine: { file: 'act-relief-z14.pmtiles', minZoom: 13, maxNativeZoom: 14, bounds: L.latLngBounds([-35.317366, 149.0625], [-35.173808, 149.238281]) },
+  opacity: 0.45,
+};
+
+const map = L.map('map', { zoomControl: true, maxBounds: BASEMAP_EXTENT, maxBoundsViscosity: 1, minZoom: 11 });
+map.fitBounds(WORKING_AREA);
 spike.map = map;
 // Jira sizes the iframe after load; keep Leaflet's idea of the container in step.
 new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById('map'));
 
-// Both tile sets are PMTiles bundled with the app, read with HTTP range requests from its own origin.
+// Tile sets are PMTiles bundled with the app, read with HTTP range requests from its own origin.
 const tileUrl = (name) => new URL(`tiles/${name}`, document.baseURI).href;
 
-// Working basemap: Protomaps vector extract (z0–15), drawn on canvas, no workers or external fetches.
+// Basemap: Protomaps vector extract (z0–15), drawn on canvas, no workers or external fetches.
 const basemap = protomapsLayer({
-  url: tileUrl('wellington-basemap.pmtiles'),
+  url: tileUrl('act-basemap.pmtiles'),
   flavor: 'light',
   lang: 'en',
   maxDataZoom: 15,
   attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps',
 });
-basemap.on?.('tileload', () => { spike.basemapTiles = (spike.basemapTiles ?? 0) + 1; });
+basemap.on('tileload', () => { spike.tilesLoaded++; setStatus(); });
+basemap.on('tileerror', () => { spike.tileErrors++; setStatus(); });
 basemap.addTo(map);
 
-// Relief overlay: an argus-atlas chunk (native z12), toggleable, translucent over the basemap.
-const atlas = leafletRasterLayer(new PMTiles(tileUrl('atlas-antique-wellington.pmtiles')), {
-  maxNativeZoom: 12,
-  maxZoom: 19,
-  opacity: 0.45,
-  attribution: 'Relief: argus-atlas · Copernicus GLO-30',
-});
-atlas.on('tileload', () => { spike.tilesLoaded++; setStatus(); });
-atlas.on('tileerror', () => { spike.tileErrors++; setStatus(); });
-atlas.addTo(map);
-L.control.layers(null, { 'Terrain relief (argus-atlas)': atlas }, { position: 'topright' }).addTo(map);
+// Relief overlay, toggleable. Both archives draw at full strength into one pane and the pane carries the
+// opacity, so the fine tiles replace the block tiles under them instead of darkening them.
+const overlays = {}; // everything the layer control can switch on and off
+if (RELIEF) {
+  const pane = map.createPane('relief');
+  pane.style.zIndex = 250; // above the basemap tiles (200), below shapes (400)
+  pane.style.opacity = RELIEF.opacity;
+  pane.style.pointerEvents = 'none';
+  // Wording required by the Copernicus DEM licence for adapted GLO-30 data (see DATA.md). Keep it verbatim.
+  const attribution =
+    'Relief: argus-atlas, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and ' +
+    '© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; ' +
+    'all rights reserved';
+  const archive = ({ file, ...options }) => {
+    const layer = leafletRasterLayer(new PMTiles(tileUrl(file)), { pane: 'relief', maxZoom: 19, ...options });
+    layer.on('tileload', () => { spike.reliefTiles = (spike.reliefTiles ?? 0) + 1; });
+    layer.on('tileerror', () => { spike.tileErrors++; setStatus(); });
+    return layer;
+  };
+  overlays['Terrain relief'] = L.layerGroup([archive({ ...RELIEF.block, attribution }), archive(RELIEF.fine)]).addTo(map);
+}
 
 // Constraint layers with their setback buffers drawn dashed.
 // A resolver failure must not take the draw tools with it.
@@ -98,23 +122,30 @@ try {
   spike.layerError = String(e);
   document.getElementById('hint').textContent = `Could not load constraint layers: ${e.message ?? e}`;
 }
-for (const layer of layers) {
+// Context layers (burnt area, bushfire prone area) go underneath and stay faint; checked layers sit on top.
+// Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
+// Area layers (context and consult areas) cover much of the map, so they go underneath, faint and non-interactive.
+const isArea = (layer) => Boolean(layer.context || layer.consult);
+for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const color = layer.style?.color ?? '#555';
+  const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
-    style: { color, weight: 3, fillOpacity: 0.15 },
-    onEachFeature: (f, l) => l.bindTooltip(`${layer.name}: ${f.properties?.name ?? ''}`),
-  }).addTo(map);
-  if (layer.bufferM > 0) {
+    style: layer.consult
+      ? { color, weight: 1.5, dashArray: '6 4', fillOpacity: 0.07 }
+      : layer.context ? { color, weight: 1, fillOpacity: 0.08 } : { color, weight: 2, fillOpacity: 0.15 },
+    interactive: !isArea(layer),
+    onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
+  }).addTo(group);
+  if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
       style: { color, weight: 1, dashArray: '4 4', fillOpacity: 0.05 },
       interactive: false,
-    }).addTo(map);
+    }).addTo(group);
   }
+  group.addTo(map);
+  overlays[layer.name] = group;
 }
-
-const bounds = L.latLngBounds([]);
-map.eachLayer((l) => l instanceof L.GeoJSON && bounds.extend(l.getBounds()));
-if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
+if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 map.pm.addControls({
   position: 'topleft',
@@ -122,10 +153,16 @@ map.pm.addControls({
   cutPolygon: false, rotateMode: false, dragMode: false,
 });
 
+// Tap or click the credit line to keep it expanded (hover does the same on a desktop).
+map.attributionControl.getContainer().addEventListener('click', (e) => {
+  if (e.target.tagName !== 'A') e.currentTarget.classList.toggle('open');
+});
+
 const list = document.getElementById('findings');
-const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', ok: '#216e4e' };
+const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
 
 function describe(f) {
+  if (f.kind === 'consult') return f.advice ?? 'Consult before works. Details of this layer are restricted.';
   if (f.kind === 'intersects') {
     if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
     if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;

@@ -77,7 +77,18 @@ export function checkJob(job, indexedLayers) {
   for (const { layer, search } of indexedLayers) {
     const buf = layer.bufferM ?? 0;
     // The index is in degrees, so the search box is padded a little past the setback; exact tests follow.
-    for (const i of search(expandBbox(jb, buf * 1.01 + 1))) {
+    const candidates = search(expandBbox(jb, buf * 1.01 + 1));
+    if (layer.consult || layer.restricted) {
+      // Consult and restricted layers answer yes or no only: the finding names no feature and carries no
+      // measurement, so nothing about what lies inside the layer can be read back from it.
+      const met = candidates.some((i) => {
+        const gridFeature = reproject(layer.features[i], crs.forward);
+        return turf.booleanIntersects(gridJob, gridFeature) || (buf > 0 && planar.separation(gridJob.geometry, gridFeature.geometry) <= buf);
+      });
+      if (met) findings.push({ kind: 'consult', distanceM: 0, layerId: layer.id, layerName: layer.name, rule: layer.rule ?? 'warn', advice: layer.advice });
+      continue;
+    }
+    for (const i of candidates) {
       const f = layer.features[i];
       const gridFeature = reproject(f, crs.forward);
       const base = {
@@ -142,6 +153,7 @@ export function findClashes(jobs, { clashM = 0 } = {}) {
 
 /** Plain-language one-liner for a finding. */
 export function describe(f) {
+  if (f.kind === 'consult') return f.advice ?? 'Consult before works. Details of this layer are restricted.';
   if (f.kind === 'intersects') {
     if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
     if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;
