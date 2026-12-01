@@ -4,7 +4,7 @@ import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
 import { gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, validateJob } from './geo/job-record.js';
-import { checkedLayers, demoLayers } from './geo/layers/index.js';
+import { checkedLayers, publicLayers } from './geo/layers/index.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -36,7 +36,7 @@ async function writeProperty(issueId, value) {
   throw new Error(`Jira did not accept the job (HTTP ${res.status}).`);
 }
 
-resolver.define('getLayers', () => demoLayers);
+resolver.define('getLayers', () => publicLayers); // restricted layers never leave the server
 
 resolver.define('checkGeometry', ({ payload }) => checkJobParts(validateJob(payload?.geometry), indexed));
 

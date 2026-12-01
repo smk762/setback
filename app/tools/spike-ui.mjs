@@ -9,8 +9,10 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
-const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const NO_TILES = flags.has('--no-tiles');
+const [url = 'http://localhost:4173/', shotArg = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// The two modes write different files, so a no-tiles run never overwrites the screenshots of a full run.
+const shot = NO_TILES ? shotArg.replace(/\.png$/, '-no-tiles.png') : shotArg;
 
 let server;
 if (flags.has('--serve')) {
@@ -84,6 +86,7 @@ const s = await page.evaluate(() => ({
   engine: window.__spike.engine,
   tilesLoaded: window.__spike.tilesLoaded,
   tileErrors: window.__spike.tileErrors,
+  reliefTiles: window.__spike.reliefTiles ?? 0,
   cspViolations: window.__spike.cspViolations,
   findings: window.__spike.findings,
 }));
@@ -109,8 +112,10 @@ const checks = {
   'no CSP violations': s.cspViolations.length === 0,
   'no console errors': errors.length === 0,
   'basemap tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
-  'the first shape is blocked by the exercise hotspot cordon, the second is clear':
-    drawn.findingParts?.length === 1 && drawn.findingParts[0] === 1 && s.findings?.[0]?.rule === 'block' && s.findings[0].layerId === 'ex-hotspot-cordon',
+  'relief tiles load': NO_TILES || s.reliefTiles > 0,
+  'the first shape is blocked by the exercise hotspot cordon; nothing else but consult advice':
+    s.findings?.[0]?.rule === 'block' && s.findings[0].layerId === 'ex-hotspot-cordon' && (s.findings[0].part ?? 1) === 1 &&
+    s.findings.slice(1).every((f) => f.kind === 'consult' && !f.featureName && f.overlapM2 === undefined),
   'the draw tool stays selected after a shape': toolKept === true,
   'right-click puts the tool down': drawn.toolAfterRightClick === false,
   'double-click finishes a triangle with no duplicate vertex': drawn.parts === 2 && drawn.ringSizes?.[1] === 4,
@@ -119,7 +124,7 @@ const checks = {
     !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
   'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
-  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === 1 && !restore.jobError,
+  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
 };
 const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);

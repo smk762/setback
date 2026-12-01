@@ -7,8 +7,15 @@
 // Datum: the services are requested in their native GDA2020 / MGA zone 55 (EPSG:7855) and converted to
 // GDA2020 longitude/latitude here with the app's own projection, so no server-side datum transform is involved.
 //
-// Sensitivity: the heritage register also lists Aboriginal places and objects. They are excluded by the
-// server-side filter below and are never downloaded. Do not widen that filter.
+// Sensitivity: the heritage register also lists Aboriginal places and objects. The register itself publishes
+// those generalised to whole land blocks, without site locations, so that crews and planners can know a block
+// needs a heritage check without learning where anything is. They are used the same way here:
+//   - every block is dissolved into one "consult" area with no names, ids or attributes;
+//   - the area is shown on the map, because people cannot plan around what is not on their map;
+//   - a job that meets it gets a "consult before ground disturbance" finding that names no site and gives
+//     no measurement.
+// Do not add attributes to it. Precise site data, if an agency ever supplies it, belongs in a layer flagged
+// `restricted`, which the engine checks on the server and never sends to a browser.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as turf from '@turf/turf';
 import { measureCrs } from '../src/geo/crs.js';
@@ -39,6 +46,28 @@ const LAYERS = [
       source: 'ACTGOV Heritage Register, ACTmapi',
       attribution: '© Australian Capital Territory, CC BY 4.0',
       style: { color: '#b3261e' },
+    },
+  },
+  {
+    file: 'act-heritage-consult.js',
+    service: 'ACTGOV_Heritage_Register/FeatureServer/1',
+    where: "HRcategory = 'Aboriginal place or object'",
+    fields: ['OBJECTID'],
+    props: () => ({}),
+    dissolve: true,
+    layer: {
+      id: 'act-heritage-consult',
+      name: 'Aboriginal heritage: consult before ground disturbance',
+      rule: 'warn',
+      consult: true, // yes/no finding with advice: no feature names, no measurements
+      bufferM: 0,
+      accuracyM: null, // published generalised to land blocks
+      advice:
+        'This job is on a land block with recorded Aboriginal heritage (ACT Heritage Register). Site details are ' +
+        'restricted. Consult the heritage unit and the Representative Aboriginal Organisations before any ground disturbance.',
+      source: 'ACTGOV Heritage Register, ACTmapi (published generalised to land blocks)',
+      attribution: '© Australian Capital Territory, CC BY 4.0',
+      style: { color: '#6e5dc6' },
     },
   },
   {
@@ -137,6 +166,12 @@ const fetchedOn = new Date().toISOString().slice(0, 10);
 for (const spec of LAYERS) {
   const raw = await query(spec.service, spec.where, spec.fields);
   let features = raw.filter((f) => f.geometry).map((f) => turf.feature(toGeometry(f.geometry), spec.props(f.attributes)));
+  if (spec.dissolve) {
+    // One shape, no per-record structure: union every block, cut to the working area, thin to 2 m.
+    const merged = features.length > 1 ? turf.union(turf.featureCollection(features)) : features[0];
+    const cut = turf.bboxClip(merged, AREA);
+    features = [turf.truncate(turf.simplify(turf.feature(cut.geometry, {}), { tolerance: 2 / 111_195, highQuality: true }), { precision: 6 })];
+  }
   if (spec.clip) {
     features = features
       .map((f) => turf.simplify(turf.bboxClip(f, AREA), { tolerance: 5 / 111_195, highQuality: true }))

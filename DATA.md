@@ -6,7 +6,7 @@ Public government portals come first (data.gov.au and the state and territory po
 | Layer | Source | Licence | Attribution | Status |
 |---|---|---|---|---|
 | Basemap (vector) | Protomaps daily build of OpenStreetMap | ODbL | © OpenStreetMap contributors · Protomaps | in use |
-| Relief overlay | argus-atlas, from Copernicus GLO-30 DEM | Copernicus DEM licence | Relief: argus-atlas · Copernicus GLO-30 | planned (ACT mosaic not baked yet) |
+| Relief overlay | argus-atlas, from Copernicus GLO-30 DEM | Copernicus DEM licence | Relief: argus-atlas · Copernicus GLO-30 | in use |
 | Weather forecast | Open-Meteo | CC BY 4.0 (free tier, non-commercial) | Weather data by Open-Meteo.com | planned |
 | ACTGOV Heritage Register | ACTmapi via data.gov.au | CC BY 4.0 (ACT) | © Australian Capital Territory | in use |
 | ACTGOV Access Restrictions | ACTmapi via data.gov.au | CC BY 4.0 (ACT) | © Australian Capital Territory | in use |
@@ -24,5 +24,13 @@ Licences shown as CC BY 4.0 (ACT) were confirmed in the ArcGIS item records; dat
 Check the remaining ACTmapi layers (vegetation map, fire management plan layers, tree assets) before use.
 
 The ACT layers are fetched by `app/tools/fetch-act-layers.mjs` for the working area only (149.12,-35.31 to
-149.23,-35.20), in GDA2020. The heritage layer is filtered to historic, registered, unrestricted places: the
-register's Aboriginal places and objects are excluded on the server and never downloaded.
+149.23,-35.20), in GDA2020. The Heritage Register is used as two layers:
+
+- **Historic places:** registered, unrestricted records, with their names.
+- **Aboriginal heritage consult area:** the register publishes Aboriginal places and objects generalised to land
+  blocks, without site locations. Those blocks are dissolved into one area with no names, ids or attributes. It
+  is shown on the map, and a job that meets it gets advice to consult before ground disturbance, with no site
+  detail and no measurement.
+
+The relief overlay is two argus-atlas "fieldsheet" mosaics baked from Copernicus GLO-30 with OpenStreetMap water
+and forest masks: a 3×3 block at native z12 (15.3 MB) and a finer layer over the working area at native z14 (5.7 MB).

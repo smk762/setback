@@ -43,3 +43,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .leaflet-top.leaflet-left .leaflet-pm-toolbar .button-container .leaflet-pm-actions-container {
   position: absolute; top: auto; bottom: 10px; left: 10px;
 }
+
+/* The Copernicus credit must be shown in full, and it is long. Keep it to one line so it does not cover the map;
+   hovering, or clicking it, shows the whole text. */
+.leaflet-control-attribution { max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.leaflet-control-attribution:hover, .leaflet-control-attribution.open { white-space: normal; max-width: 100%; }

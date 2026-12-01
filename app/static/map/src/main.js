@@ -30,7 +30,7 @@ async function api(name, payload) {
     import('../../../src/geo/checks.js'),
     import('../../../src/geo/layers/index.js'),
     import('../../../src/geo/job-record.js'),
-  ]).then(([c, l, r]) => ({ c, r, layers: l.demoLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
+  ]).then(([c, l, r]) => ({ c, r, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
   if (name === 'getLayers') return local.layers;
   if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), local.indexed);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
@@ -62,7 +62,13 @@ spike.engine = IN_FORGE ? 'forge resolver' : 'local';
 // leave the extent the bundled basemap covers.
 const BASEMAP_EXTENT = L.latLngBounds([-35.42, 149.0], [-35.14, 149.32]);
 const WORKING_AREA = L.latLngBounds([-35.31, 149.12], [-35.2, 149.23]);
-const RELIEF_TILES = null; // set to the relief archive's file name once it is baked (argus-atlas)
+// Relief: argus-atlas "fieldsheet" mosaics. The block covers the whole extent at native z12; the fine archive
+// covers the working area at native z14. Set RELIEF to null to run without relief.
+const RELIEF = {
+  block: { file: 'act-relief.pmtiles', maxNativeZoom: 12 },
+  fine: { file: 'act-relief-z14.pmtiles', minZoom: 13, maxNativeZoom: 14, bounds: L.latLngBounds([-35.317366, 149.0625], [-35.173808, 149.238281]) },
+  opacity: 0.45,
+};
 
 const map = L.map('map', { zoomControl: true, maxBounds: BASEMAP_EXTENT, maxBoundsViscosity: 1, minZoom: 11 });
 map.fitBounds(WORKING_AREA);
@@ -85,18 +91,26 @@ basemap.on('tileload', () => { spike.tilesLoaded++; setStatus(); });
 basemap.on('tileerror', () => { spike.tileErrors++; setStatus(); });
 basemap.addTo(map);
 
-// Relief overlay: an argus-atlas mosaic, toggleable, translucent over the basemap. Optional until it is baked.
-if (RELIEF_TILES) {
-  const relief = leafletRasterLayer(new PMTiles(tileUrl(RELIEF_TILES)), {
-    maxNativeZoom: 12,
-    maxZoom: 19,
-    opacity: 0.45,
-    attribution: 'Relief: argus-atlas · Copernicus GLO-30',
-  });
-  relief.on('tileload', () => { spike.tilesLoaded++; setStatus(); });
-  relief.on('tileerror', () => { spike.tileErrors++; setStatus(); });
-  relief.addTo(map);
-  L.control.layers(null, { 'Terrain relief': relief }, { position: 'topright' }).addTo(map);
+// Relief overlay, toggleable. Both archives draw at full strength into one pane and the pane carries the
+// opacity, so the fine tiles replace the block tiles under them instead of darkening them.
+const overlays = {}; // everything the layer control can switch on and off
+if (RELIEF) {
+  const pane = map.createPane('relief');
+  pane.style.zIndex = 250; // above the basemap tiles (200), below shapes (400)
+  pane.style.opacity = RELIEF.opacity;
+  pane.style.pointerEvents = 'none';
+  // Wording required by the Copernicus DEM licence for adapted GLO-30 data (see DATA.md). Keep it verbatim.
+  const attribution =
+    'Relief: argus-atlas, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and ' +
+    '© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; ' +
+    'all rights reserved';
+  const archive = ({ file, ...options }) => {
+    const layer = leafletRasterLayer(new PMTiles(tileUrl(file)), { pane: 'relief', maxZoom: 19, ...options });
+    layer.on('tileload', () => { spike.reliefTiles = (spike.reliefTiles ?? 0) + 1; });
+    layer.on('tileerror', () => { spike.tileErrors++; setStatus(); });
+    return layer;
+  };
+  overlays['Terrain relief'] = L.layerGroup([archive({ ...RELIEF.block, attribution }), archive(RELIEF.fine)]).addTo(map);
 }
 
 // Constraint layers with their setback buffers drawn dashed.
@@ -110,14 +124,17 @@ try {
 }
 // Context layers (burnt area, bushfire prone area) go underneath and stay faint; checked layers sit on top.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
-const overlays = {};
-for (const layer of [...layers].sort((a, b) => Boolean(b.context) - Boolean(a.context))) {
+// Area layers (context and consult areas) cover much of the map, so they go underneath, faint and non-interactive.
+const isArea = (layer) => Boolean(layer.context || layer.consult);
+for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const color = layer.style?.color ?? '#555';
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
-    style: layer.context ? { color, weight: 1, fillOpacity: 0.08 } : { color, weight: 2, fillOpacity: 0.15 },
-    interactive: !layer.context,
-    onEachFeature: (f, l) => l.bindTooltip(`${layer.name}: ${f.properties?.name ?? ''}`),
+    style: layer.consult
+      ? { color, weight: 1.5, dashArray: '6 4', fillOpacity: 0.07 }
+      : layer.context ? { color, weight: 1, fillOpacity: 0.08 } : { color, weight: 2, fillOpacity: 0.15 },
+    interactive: !isArea(layer),
+    onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
   }).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
@@ -128,7 +145,7 @@ for (const layer of [...layers].sort((a, b) => Boolean(b.context) - Boolean(a.co
   group.addTo(map);
   overlays[layer.name] = group;
 }
-if (layers.length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
+if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 map.pm.addControls({
   position: 'topleft',
@@ -136,10 +153,16 @@ map.pm.addControls({
   cutPolygon: false, rotateMode: false, dragMode: false,
 });
 
+// Tap or click the credit line to keep it expanded (hover does the same on a desktop).
+map.attributionControl.getContainer().addEventListener('click', (e) => {
+  if (e.target.tagName !== 'A') e.currentTarget.classList.toggle('open');
+});
+
 const list = document.getElementById('findings');
 const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
 
 function describe(f) {
+  if (f.kind === 'consult') return f.advice ?? 'Consult before works. Details of this layer are restricted.';
   if (f.kind === 'intersects') {
     if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
     if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;

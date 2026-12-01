@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { WORKING_AREA, checkedLayers, demoLayers } from '../src/geo/layers/index.js';
-import { checkJob, indexLayer } from '../src/geo/checks.js';
+import { WORKING_AREA, checkedLayers, demoLayers, publicLayers } from '../src/geo/layers/index.js';
+import { checkJob, describe, indexLayer } from '../src/geo/checks.js';
 import { measureCrs } from '../src/geo/crs.js';
 
 const byId = Object.fromEntries(demoLayers.map((l) => [l.id, l]));
@@ -22,7 +22,7 @@ test('every layer has an id, a rule, a datum, a source and an attribution', () =
 test('the heritage layer holds historic, registered, unrestricted places only', () => {
   const h = byId['act-heritage'];
   assert.equal(h.filter, "HRcategory = 'Historic place or object' AND HRstatus LIKE '3 -%' AND DataRestrictions = 'No'");
-  assert.ok(!/aboriginal/i.test(JSON.stringify(h.features.map((f) => f.properties))));
+  assert.ok(!/aboriginal/i.test(JSON.stringify(h.features.map((f) => f.properties)))); // those are the consult area
   assert.ok(h.features.every((f) => /Polygon$/.test(f.geometry.type) && f.properties.name));
 });
 
@@ -45,11 +45,40 @@ test('context layers are drawn but not checked', () => {
   assert.ok(checkedLayers.every((l) => !l.context));
 });
 
-test('a 200 m square over exercise hotspot cordon 1 is blocked by it alone', () => {
+test('the Aboriginal heritage consult area is one dissolved shape with no attributes', () => {
+  const c = byId['act-heritage-consult'];
+  assert.equal(c.consult, true);
+  assert.equal(c.features.length, 1);
+  assert.deepEqual(c.features[0].properties, {});
+  assert.match(c.advice, /Site details are restricted\. Consult/);
+});
+
+test('a job in the consult area gets advice only: no feature name, no measurement', () => {
+  const [f] = checkJob(square(698400, 6098200, 100), [indexLayer(byId['act-heritage-consult'])]); // Mount Majura summit
+  assert.deepEqual(Object.keys(f).sort(), ['advice', 'distanceM', 'kind', 'layerId', 'layerName', 'rule']);
+  assert.deepEqual([f.kind, f.rule, f.distanceM], ['consult', 'warn', 0]);
+  assert.equal(describe(f), byId['act-heritage-consult'].advice);
+});
+
+test('a restricted layer is checked the same way and is never in the set a browser is given', () => {
+  const secret = { id: 'x', name: 'Restricted sites', rule: 'block', restricted: true, bufferM: 50, advice: 'Call the heritage officer.', features: [square(698000, 6097000, 10)] };
+  const [inside] = checkJob(square(698000, 6097000, 100), [indexLayer(secret)]);
+  assert.deepEqual([inside.kind, inside.rule, inside.advice, inside.featureName, inside.overlapM2], ['consult', 'block', 'Call the heritage officer.', undefined, undefined]);
+  const [near] = checkJob(square(698040, 6097000, 20), [indexLayer(secret)]); // 30 m away, inside the 50 m buffer
+  assert.equal(near.distanceM, 0); // the real distance is not reported
+  assert.deepEqual(checkJob(square(698100, 6097000, 20), [indexLayer(secret)]), []); // 90 m away
+  assert.ok(publicLayers.every((l) => !l.restricted));
+  assert.equal(publicLayers.length, demoLayers.filter((l) => !l.restricted).length);
+});
+
+test('a 200 m square over exercise hotspot cordon 1 is blocked by it; the only other finding is consult advice', () => {
   // Cordon 1 is a 120 m circle (32-gon) centred E 698 150, N 6 097 250, wholly containing none of the square's
   // corners: the overlap is the 40 000 m² square less four corner slivers.
   const findings = checkJob(square(698050, 6097150, 200), checkedLayers.map(indexLayer));
-  assert.deepEqual(findings.map((f) => [f.rule, f.layerId, f.featureName]), [['block', 'ex-hotspot-cordon', 'Exercise hotspot cordon 1']]);
+  assert.deepEqual(findings.map((f) => [f.rule, f.layerId, f.featureName]), [
+    ['block', 'ex-hotspot-cordon', 'Exercise hotspot cordon 1'],
+    ['warn', 'act-heritage-consult', undefined],
+  ]);
   assert.ok(findings[0].overlapM2 > 37_900 && findings[0].overlapM2 < 38_100, String(findings[0].overlapM2));
 });
 

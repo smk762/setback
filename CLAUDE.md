@@ -71,7 +71,7 @@ UI check (same CSP Forge applies; exits 1 on any regression; needs `npm run buil
 
 ```bash
 npm run test:ui                  # full check with tiles; screenshots in test-results/
-npm run test:ui -- --no-tiles    # what CI runs (tiles are gitignored)
+npm run test:ui -- --no-tiles    # what CI runs (tiles are gitignored); screenshots end in -no-tiles.png
 npm run check:size               # Custom UI resource size against the 80 MB budget
 ```
 
@@ -119,8 +119,15 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
 - **Demo region:** Canberra, ACT. Working area W,S,E,N = 149.12,-35.31,149.23,-35.20 (Mount Ainslie and Mount
   Majura); the basemap covers 149.00,-35.42,149.32,-35.14 and the map is bounded to it. The fire is fictional:
   every synthetic layer and feature is named "Exercise …".
-- **Heritage data:** the ACT register also lists Aboriginal places and objects. `tools/fetch-act-layers.mjs` filters
-  them out on the server; never widen that filter or ship those records.
+- **Heritage data:** people cannot plan around what is not on their map, so nothing protective is silently dropped.
+  - Historic places are an ordinary named layer.
+  - The register's Aboriginal places and objects are published generalised to land blocks. They are dissolved into
+    one attribute-free **consult** area (`consult: true`): shown on the map, and a job that meets it gets yes/no
+    advice with no site name and no measurement. Never add attributes to it.
+  - Precise site data, if an agency supplies it, goes in a layer flagged `restricted`: checked on the server, never
+    sent to a browser (`publicLayers` excludes it; `npm run check:size` fails if one reaches the UI bundle).
+  - Publicly visible places such as communities and occupied land are ordinary visible layers with a
+    "contact before entry" rule.
 - **Tests:** geometry checks are tested against hand-computed values in metres. Add a test with every new check.
 - **Commits:** only when the user asks. End messages with the attribution line the harness provides.
 - **Writing:** user-facing copy and docs use plain, precise language; facts and numbers must be exact.
