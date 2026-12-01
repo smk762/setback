@@ -9,6 +9,7 @@ app/.env
 # Build and dependencies
 node_modules/
 app/static/map/dist/
+app/static/map/public/THIRD-PARTY-NOTICES.txt
 test-results/
 *.log
 

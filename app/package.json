@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "build:ui": "npm --prefix static/map run build",
+    "notices": "node tools/third-party-notices.mjs",
+    "build:ui": "npm run notices && npm --prefix static/map run build",
     "lint": "forge lint"
   },
   "dependencies": {
