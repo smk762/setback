@@ -114,9 +114,20 @@ export function checkJob(job, indexedLayers) {
       }
     }
   }
-  return findings.sort(
-    (a, b) => RULE_ORDER[a.rule] - RULE_ORDER[b.rule] || a.distanceM - b.distanceM,
-  );
+  return findings.sort(byRuleThenDistance);
+}
+
+const byRuleThenDistance = (a, b) => RULE_ORDER[a.rule] - RULE_ORDER[b.rule] || a.distanceM - b.distanceM;
+
+/**
+ * Check a job made of several shapes (a FeatureCollection). Each part is checked on its own, so every
+ * measurement belongs to one shape; when there is more than one part, findings carry `part` (1-based).
+ */
+export function checkJobParts(job, indexedLayers) {
+  const parts = job.features ?? [];
+  return parts
+    .flatMap((part, i) => checkJob(part, indexedLayers).map((f) => (parts.length > 1 ? { ...f, part: i + 1 } : f)))
+    .sort(byRuleThenDistance);
 }
 
 const overlaps = (a, b) => a.start <= b.end && b.start <= a.end;
@@ -150,7 +161,8 @@ export function findClashes(jobs, { clashM = 0 } = {}) {
 /** Plain-language one-liner for a finding. */
 export function describe(f) {
   if (f.kind === 'intersects') {
-    if (f.overlapM2 != null) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
+    if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
+    if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;
     if (f.lengthInsideM != null) return `${f.lengthInsideM.toLocaleString('en')} m of ${f.featureName} inside the job area`;
     return `Touches ${f.featureName}`;
   }

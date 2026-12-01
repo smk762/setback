@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { checkJob, distanceM, findClashes, indexLayer, lengthInsideM } from '../src/geo/checks.js';
+import { checkJob, checkJobParts, describe, distanceM, findClashes, indexLayer, lengthInsideM } from '../src/geo/checks.js';
 
 // Build shapes in metres around Wellington using turf's own earth radius, so expected values are exact-ish.
 const ORIGIN = [174.78, -41.29];
@@ -65,4 +65,23 @@ test('clashes need both spatial and temporal overlap', () => {
   const d = { id: 'D', geometry: square(400, 0, 100), start: '2026-12-08', end: '2026-12-10' };
   assert.deepEqual(findClashes([a, b, c, d]).map(({ a, b }) => `${a}-${b}`), ['A-B', 'B-C']);
   assert.deepEqual(findClashes([a, d], { clashM: 350 }).map(({ a, b }) => `${a}-${b}`), ['A-D']);
+});
+
+test('an overlap that rounds to 0 m² is described as touching, not as 0 m² inside', () => {
+  const f = { kind: 'intersects', featureName: 'Reserve', overlapM2: 0 };
+  assert.equal(describe(f), 'Touches the edge of Reserve (overlap under 1 m²)');
+  assert.equal(describe({ ...f, overlapM2: 212 }), '212 m² inside Reserve');
+});
+
+test('a multi-shape job is checked part by part, and findings say which part', () => {
+  const layers = [indexLayer({ id: 'h', name: 'Heritage', rule: 'block', bufferM: 0, features: [square(0, 0, 100, { name: 'Site' })] })];
+  const inside = square(50, 0, 100); // half over the site: 5,000 m²
+  const away = square(1000, 0, 100);
+  const one = checkJobParts(turf.featureCollection([inside]), layers);
+  assert.equal(one.length, 1);
+  assert.equal(one[0].part, undefined); // a single shape needs no part number
+  const two = checkJobParts(turf.featureCollection([away, inside]), layers);
+  assert.equal(two.length, 1);
+  assert.equal(two[0].part, 2);
+  near(two[0].overlapM2, 5000, 0.5);
 });

@@ -15,3 +15,6 @@ test-results/
 # Large binaries: rebuild with tools/fetch-tiles.sh
 data/
 app/static/map/public/tiles/*.pmtiles
+
+# Research notes (quotes third-party posts; keep private)
+research/

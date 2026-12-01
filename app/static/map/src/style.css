@@ -31,3 +31,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 @media (max-width: 640px) {
   #map { height: 340px; }
 }
+
+/* Geoman's Finish / Remove Last Vertex / Cancel buttons sit in the map's bottom-left corner instead of beside
+   the toolbar, where they covered the area being drawn. The corner container is stretched to full height and the
+   toolbar un-positioned, so the buttons anchor to the map itself. */
+.leaflet-top.leaflet-left { bottom: 0; }
+.leaflet-top.leaflet-left .leaflet-pm-toolbar,
+.leaflet-top.leaflet-left .leaflet-pm-toolbar .button-container { position: static; }
+.leaflet-top.leaflet-left .leaflet-pm-toolbar .button-container .leaflet-pm-actions-container {
+  position: absolute; top: auto; bottom: 10px; left: 10px;
+}

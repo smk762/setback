@@ -26,13 +26,36 @@ let local;
 async function api(name, payload) {
   // @forge/bridge throws on import outside Atlassian products, so load it only inside Forge.
   if (IN_FORGE) return (await import('@forge/bridge')).invoke(name, payload);
-  local ??= await Promise.all([import('../../../src/geo/checks.js'), import('../../../src/geo/sample-layers.js')]).then(
-    ([c, s]) => ({ c, layers: s.sampleLayers, indexed: s.sampleLayers.map(c.indexLayer) }),
-  );
+  local ??= await Promise.all([
+    import('../../../src/geo/checks.js'),
+    import('../../../src/geo/sample-layers.js'),
+    import('../../../src/geo/job-record.js'),
+  ]).then(([c, s, r]) => ({ c, r, layers: s.sampleLayers, indexed: s.sampleLayers.map(c.indexLayer) }));
   if (name === 'getLayers') return local.layers;
-  if (name === 'checkGeometry') return local.c.checkJob(payload.geometry, local.indexed);
+  if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), local.indexed);
+  // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
+  if (name === 'getJob') return { onIssue: true, job: localJob.read() };
+  if (name === 'saveJob') {
+    const geometry = local.r.validateJob(payload.geometry);
+    const record = { geometry, findings: local.c.checkJobParts(geometry, local.indexed), savedAt: new Date().toISOString() };
+    spike.property = local.r.jobProperty(record);
+    localJob.write(record);
+    return { findings: record.findings, savedAt: record.savedAt };
+  }
+  if (name === 'deleteJob') return localJob.write(null), { deleted: true };
   throw new Error(`no local stub for ${name}`);
 }
+const localJob = {
+  read() {
+    try { return JSON.parse(localStorage.getItem('geo-job-local')); } catch { return null; }
+  },
+  write(record) {
+    try {
+      if (record) localStorage.setItem('geo-job-local', JSON.stringify(record));
+      else localStorage.removeItem('geo-job-local');
+    } catch { /* storage unavailable: the job lasts for this page only */ }
+  },
+};
 spike.engine = IN_FORGE ? 'forge resolver' : 'local';
 
 const map = L.map('map', { zoomControl: true }).setView([-41.279, 174.768], 14);
@@ -104,7 +127,8 @@ const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', ok: '#216e4e' };
 
 function describe(f) {
   if (f.kind === 'intersects') {
-    if (f.overlapM2 != null) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
+    if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
+    if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;
     if (f.lengthInsideM != null) return `${f.lengthInsideM.toLocaleString('en')} m of ${f.featureName} inside the job area`;
     return `Touches ${f.featureName}`;
   }
@@ -119,7 +143,7 @@ function render(findings) {
     li.className = f.rule;
     const rule = document.createElement('div');
     rule.className = 'rule';
-    rule.textContent = f.rule === 'ok' ? 'Clear' : `${f.rule} · ${f.layerName}`;
+    rule.textContent = f.rule === 'ok' ? 'Clear' : `${f.rule} · ${f.layerName}${f.part ? ` · shape ${f.part}` : ''}`;
     const text = document.createElement('div');
     text.textContent = f.rule === 'ok' ? 'No constraints within their setbacks.' : describe(f);
     li.append(rule, text);
@@ -127,16 +151,82 @@ function render(findings) {
   }
 }
 
-async function check(geometry, shape) {
-  const findings = await api('checkGeometry', { geometry });
+const hint = document.getElementById('hint');
+const saved = document.getElementById('saved');
+const setSaved = (text) => {
+  saved.textContent = text;
+  saved.hidden = !text;
+};
+const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+// A job is every shape drawn on the map, in drawing order. On a work item it is saved with each change;
+// elsewhere it is checked but not kept.
+let onIssue = false;
+const shapes = new Set();
+const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
+
+// Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
+function show(findings) {
   spike.findings = findings;
-  const worst = findings[0]?.rule ?? 'ok';
-  shape?.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
+  [...shapes].forEach((layer, i) => {
+    const worst = findings.find((f) => (f.part ?? 1) === i + 1)?.rule ?? 'ok';
+    layer.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
+  });
   render(findings);
   setStatus();
   return findings;
 }
-spike.check = check;
+
+// Saves are serialised: the last change always wins, and an older reply cannot overwrite a newer one.
+let queue = Promise.resolve();
+const sync = () => (queue = queue.then(syncNow, syncNow));
+spike.sync = sync;
+
+async function syncNow() {
+  const geometry = jobGeoJSON();
+  spike.job = geometry;
+  if (!shapes.size) {
+    list.replaceChildren();
+    spike.findings = [];
+    hint.hidden = false;
+    if (!onIssue) return setSaved('');
+    try {
+      await api('deleteJob');
+      setSaved('Job location removed from this work item.');
+    } catch (e) {
+      setSaved(`Not removed: ${e?.message ?? e}`);
+    }
+    return;
+  }
+  hint.hidden = true;
+  if (!onIssue) return show(await api('checkGeometry', { geometry }));
+  setSaved('Saving…');
+  try {
+    const { findings, savedAt } = await api('saveJob', { geometry });
+    show(findings);
+    setSaved(`Saved to this work item · ${when(savedAt)}`);
+  } catch (e) {
+    spike.saveError = String(e?.message ?? e);
+    setSaved(`Not saved: ${e?.message ?? e}`);
+    await api('checkGeometry', { geometry }).then(show).catch(() => {});
+  }
+}
+
+function track(layer) {
+  shapes.add(layer);
+  layer.on('pm:edit', sync);
+  layer.on('pm:remove', () => {
+    shapes.delete(layer);
+    sync();
+  });
+}
+
+// Double-click places the last vertex and finishes a polygon or line; clicking the first vertex still works.
+// The draw tool stays selected after a shape is finished, so several shapes can be drawn in a row.
+// Global options are set first because they overwrite the per-shape ones.
+map.pm.setGlobalOptions({ continueDrawing: true });
+map.pm.Draw.Polygon.setOptions({ finishOn: 'dblclick' });
+map.pm.Draw.Line.setOptions({ finishOn: 'dblclick' });
 
 // Right-click is "cancel", not the browser menu: it abandons a part-drawn shape and leaves any active mode.
 map.getContainer().addEventListener('contextmenu', (e) => {
@@ -147,9 +237,33 @@ map.getContainer().addEventListener('contextmenu', (e) => {
 });
 
 map.on('pm:create', ({ layer }) => {
-  document.getElementById('hint').hidden = true;
-  check(layer.toGeoJSON(), layer);
-  layer.on('pm:edit', () => check(layer.toGeoJSON(), layer));
+  track(layer);
+  sync();
 });
+
+// Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
+api('getJob')
+  .then((r) => {
+    onIssue = Boolean(r?.onIssue);
+    const job = r?.job;
+    if (!job?.geometry || shapes.size) return;
+    const restored = L.geoJSON(job.geometry).getLayers(); // a FeatureCollection, or one Feature in older records
+    if (!restored.length) return;
+    const bounds = L.latLngBounds([]);
+    for (const layer of restored) {
+      layer.addTo(map);
+      track(layer);
+      bounds.extend(layer.getBounds?.() ?? layer.getLatLng());
+    }
+    show(job.findings ?? []);
+    hint.hidden = true;
+    setSaved(`Saved to this work item · ${when(job.savedAt)}`);
+    map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
+    spike.restored = restored.length;
+  })
+  .catch((e) => {
+    spike.jobError = String(e?.message ?? e);
+    setSaved(`Could not load the saved job: ${e?.message ?? e}`);
+  });
 
 setStatus();

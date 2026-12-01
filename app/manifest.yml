@@ -14,15 +14,103 @@ modules:
         function: resolver
       render: default
       title: Field map
+  jira:entityProperty:
+    - key: geo-job-property
+      entityType: issue
+      propertyKey: geo-job
+      values:
+        - path: status
+          type: string
+          searchAlias: geoStatus
+        - path: blockCount
+          type: number
+          searchAlias: geoBlocks
+        - path: warnCount
+          type: number
+          searchAlias: geoWarnings
+        - path: savedAt
+          type: date
+          searchAlias: geoCheckedAt
+  jira:workflowValidator:
+    - key: geo-dispatch-gate
+      name: Constraint check cleared
+      description: Holds the transition while the job has no location or has a blocking constraint finding.
+      function: validate
+      projectTypes:
+        - company-managed
+        - team-managed
+  rovo:agent:
+    - key: geo-agent
+      name: Field constraints
+      description: Explains the spatial constraint findings on field work items.
+      prompt: >
+        You help planners understand spatial constraint checks on field work items in Jira.
+        Use the job-findings action for one work item and the flagged-jobs action to list work items
+        by check status. Findings are computed by a deterministic geometry engine; report them exactly
+        as returned, with the layer, the feature and the measured distance, area or length. Never
+        estimate, round or invent a measurement, and never say a job is clear unless the action
+        returned status clear. If an action returns an error, say what it was. Refer to work items
+        by their key; give a link only when the action returned a url, and never construct one.
+      conversationStarters:
+        - What is blocked in this project and why?
+        - Explain the constraint findings on this work item
+      actions:
+        - job-findings
+        - flagged-jobs
+  rovo:mcp:
+    - key: geo-mcp
+      name: Field constraints
+      tools:
+        - job-findings
+        - flagged-jobs
+  action:
+    - key: job-findings
+      name: Get constraint findings for a work item
+      function: jobFindings
+      actionVerb: GET
+      description: >
+        Returns the saved spatial constraint check for one Jira work item: status (blocked, warn or
+        clear), when it was checked, and each finding with its layer, feature and measurement.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example WORKS-1. Defaults to the work item being viewed.
+    - key: flagged-jobs
+      name: List work items by constraint status
+      function: flaggedJobs
+      actionVerb: GET
+      description: >
+        Lists Jira work items whose spatial constraint check has the given status, with their findings.
+        Use it to answer what is blocked, or what has warnings, in a project.
+      inputs:
+        status:
+          title: Check status
+          type: string
+          required: false
+          description: One of blocked, warn or clear. Defaults to blocked.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Limit to one Jira project, for example WORKS. Defaults to the project being viewed.
   function:
     - key: resolver
       handler: index.handler
+    - key: validate
+      handler: index.validate
+    - key: jobFindings
+      handler: index.jobFindings
+    - key: flaggedJobs
+      handler: index.flaggedJobs
 resources:
   - key: map
     path: static/map/dist
 permissions:
   scopes:
     - read:jira-work
+    - write:jira-work
     - storage:app
   content:
     styles:

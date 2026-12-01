@@ -9,6 +9,30 @@ The demo is a scenario exercise: recovery works after a fictional bushfire.
 - **Personal constraints:** `CLAUDE.local.md` (local, untracked). Follow it for anything public-facing.
 - **Data sources and licences:** `DATA.md`. Add a row before shipping or importing any new layer.
 
+## Contest rules (Codegeist 2026)
+
+The official rules are at https://codegeist2026.devpost.com/rules; a dated local copy is `research/codegeist-rules.md`
+(untracked). The rules can change at any time: re-save the page and diff it before submitting. Check every change
+against this list, and raise a conflict with the user instead of working around it.
+
+- **Forge app with a manifest and at least one module,** integrating Jira and Rovo. Keep `rovo:agent` and `rovo:mcp`
+  in the manifest: the Best Agents and Atlassian MCP bonus entries depend on them.
+- **It must install from an installation link and work in a judge's own site,** exactly as the video and description
+  show. Nothing may depend on the dev site, on data seeded by hand, or on Rovo being present; anything a judge must
+  configure (adding the workflow validator, enabling MCP, loading sample layers) goes in the judge instructions.
+  Never show or describe a feature that isn't in the deployed build.
+- **Third-party code, APIs and data need a licence that covers this use.** Add the `DATA.md` row before a layer or
+  API goes in, and show its attribution in the app. A new npm dependency must pass `npm run notices`, which fails
+  on a licence that hasn't been checked and writes the bundled `THIRD-PARTY-NOTICES.txt`.
+- **Original work, solely owned by the entrant.** Don't copy code, icons, fonts, text or imagery from a source that
+  doesn't permit it. No assets from Atlassian or Devpost beyond what their developer terms allow.
+- **Video and write-up:** under 5 minutes, public on YouTube, in English, showing the app working. No third-party
+  trademarks, music or other copyrighted material without permission; real documents are never shown, only our
+  synthetic ones.
+- **Submission needs:** installation link, judge instructions, text description, how the app meets the technology
+  requirement, the category (Apps for Specialized Industries) and a write-up for each bonus prize selected.
+- **Deadline:** 22 Dec 2026 12:00 Pacific Time. Nothing in the submission can change after it.
+
 ## Layout
 
 ```
@@ -27,7 +51,7 @@ tools/fetch-tiles.sh      rebuild basemap and relief tiles
 
 ```bash
 npm test                                   # unit tests (node --test test/*.test.js)
-npm run build:ui                           # build the Custom UI into static/map/dist
+npm run build:ui                           # licence notices, then build the Custom UI into static/map/dist
 set -a && . ./.env && set +a               # load FORGE_EMAIL / FORGE_API_TOKEN; never print them
 forge lint
 forge deploy -e development --non-interactive
@@ -43,13 +67,16 @@ cd ../.. && node tools/spike-ui.mjs http://localhost:4173/ /tmp/spike.png
 pkill -f 'vite preview --port 4173'
 ```
 
-- Dev site: dragonhound.atlassian.net, project `FIELD`, test work item `FIELD-1`. The panel is "Location & constraints";
+- Dev site: dragonhound.atlassian.net, project `WORKS`, test work item `WORKS-1`. The panel is "Location & constraints";
   the project page is "Field map".
 - Deploy freely to `development`. Never deploy to `production` or run `forge install` on another site without asking.
 - The agent cannot drive the Jira UI. Ask the user for a screenshot of the panel to verify UI changes in real Jira;
   the status line under the findings reports the engine, tile loads and CSP violations.
-- Forge CLI is 14.2.0 (npm min-release-age held back 16.x; keytar is blocked, so credentials come from `.env`).
-  Upgrade if `rovo:mcp` or another module needs it.
+- Forge CLI is 16.0.0 and needs Node ^24.22.1 (nvm default is 24.23.0). Credentials come from `.env` (keytar is blocked).
+- Rovo site: the free dev site has no Rovo. The demo site from `forge site provision` is
+  one-atlas-hdox.atlassian.net (expires 2027-03-01), with its own `WORKS` project and `WORKS-1`. Test the agent, MCP
+  tools and anything Rovo there; after a deploy it runs the same development build. Re-run
+  `forge install --demo-site --product jira -e development --non-interactive --upgrade` only after scope changes.
 
 ## Forge gotchas already hit
 
@@ -71,6 +98,11 @@ pkill -f 'vite preview --port 4173'
 - **Trust boundaries:** the issue key always comes from the resolver `context`, never from the payload.
 - **Geometry:** stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Web Mercator is display only.
   Measurement moves to the project's MGA2020 zone via `proj4` (see PLAN.md "Datums, CRS and accuracy").
+- **Never use JQL reserved words** as a project key, search alias, entity property key or custom field name. The
+  list is `app/src/jql-reserved.js` (195 words, including `field`, `start`, `date`, `user`, `view`, `order`, `set`,
+  `size`, `file`, `index`, `resource`, `group`, `number`, `string`, `object`). The first demo project was keyed
+  `FIELD`, and `project = FIELD` is a JQL syntax error unless quoted. A test checks the manifest and the project key;
+  quote keys in any JQL the app builds.
 - **Tests:** geometry checks are tested against hand-computed values in metres. Add a test with every new check.
 - **Commits:** only when the user asks. End messages with the attribution line the harness provides.
 - **Writing:** user-facing copy and docs use plain, precise language; facts and numbers must be exact.
