@@ -82,7 +82,10 @@ const atlas = leafletRasterLayer(new PMTiles(tileUrl('atlas-antique-wellington.p
   maxNativeZoom: 12,
   maxZoom: 19,
   opacity: 0.45,
-  attribution: 'Relief: argus-atlas · Copernicus GLO-30',
+  // Wording required by the Copernicus DEM licence for adapted GLO-30 data (see DATA.md). Keep it verbatim.
+  attribution: 'Relief: argus-atlas, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and '
+    + '© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; '
+    + 'all rights reserved',
 });
 atlas.on('tileload', () => { spike.tilesLoaded++; setStatus(); });
 atlas.on('tileerror', () => { spike.tileErrors++; setStatus(); });
