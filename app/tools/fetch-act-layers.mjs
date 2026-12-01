@@ -1,8 +1,9 @@
 // Fetch the ACT Government open-data layers used in the demo, limited to the working area, and write them as
 // modules under src/geo/layers/. Run from app/:  node tools/fetch-act-layers.mjs
 //
-// Source: ACTmapi (ACT Government) ArcGIS feature services, listed on data.gov.au. Licence: CC BY 4.0,
-// "© Australian Capital Territory" (see DATA.md).
+// Source: ACTmapi (ACT Government) ArcGIS feature services, listed on data.gov.au. Licence: CC BY 4.0.
+// Acknowledgement, in the form ACTmapi asks for: "<dataset name> from ACTmapi ©Australian Capital Territory",
+// with a link to its terms (see DATA.md).
 //
 // Datum: the services are requested in their native GDA2020 / MGA zone 55 (EPSG:7855) and converted to
 // GDA2020 longitude/latitude here with the app's own projection, so no server-side datum transform is involved.
@@ -44,7 +45,8 @@ const LAYERS = [
       bufferM: 10,
       accuracyM: 5,
       source: 'ACTGOV Heritage Register, ACTmapi',
-      attribution: '© Australian Capital Territory, CC BY 4.0',
+      attribution: 'ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
       style: { color: '#b3261e' },
     },
   },
@@ -66,7 +68,8 @@ const LAYERS = [
         'This job is on a land block with recorded Aboriginal heritage (ACT Heritage Register). Site details are ' +
         'restricted. Consult the heritage unit and the Representative Aboriginal Organisations before any ground disturbance.',
       source: 'ACTGOV Heritage Register, ACTmapi (published generalised to land blocks)',
-      attribution: '© Australian Capital Territory, CC BY 4.0',
+      attribution: 'ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
       style: { color: '#6e5dc6' },
     },
   },
@@ -87,7 +90,8 @@ const LAYERS = [
       bufferM: 0,
       accuracyM: 5,
       source: 'ACTGOV Access Restrictions, ACTmapi',
-      attribution: '© Australian Capital Territory, CC BY 4.0',
+      attribution: 'ACTGOV Access Restrictions from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
       style: { color: '#b26a00' },
     },
   },
@@ -106,7 +110,8 @@ const LAYERS = [
       bufferM: 0,
       accuracyM: 25,
       source: 'Bushfire Prone Area Overview 2026, ACTmapi',
-      attribution: '© Australian Capital Territory, CC BY 4.0',
+      attribution: 'Bushfire Prone Area Overview 2026 from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
       style: { color: '#8a6d3b' },
     },
   },
