@@ -38,7 +38,11 @@ against this list, and raise a conflict with the user instead of working around 
 ```
 app/                      Forge app (manifest.yml, package.json, .env)
   src/index.js            resolver: getLayers, checkGeometry, getJob, saveJob
-  src/geo/checks.js       geometry engine (turf + flatbush); pure, unit-tested
+  src/geo/checks.js       geometry engine (turf predicates + flatbush index); pure, unit-tested
+  src/geo/crs.js          measurement grid: MGA2020 zone from the job's centre, via proj4
+  src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
+  src/geo/job-record.js   job validation and the geo-job entity property value
+  src/geo/gate.js         dispatch gate decision for the workflow validator
   src/geo/sample-layers.js synthetic layers for the spike (to be replaced)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
@@ -104,7 +108,8 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   distance, overlap area or length. Rovo and MCP only explain and query.
 - **Trust boundaries:** the issue key always comes from the resolver `context`, never from the payload.
 - **Geometry:** stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Web Mercator is display only.
-  Measurement moves to the project's MGA2020 zone via `proj4` (see PLAN.md "Datums, CRS and accuracy").
+  Every measure is taken on the MGA2020 grid of the zone under the job's centre (`crs.js`, `planar.js`); never call
+  turf's `distance`, `area`, `length` or `buffer` for a reported value. See PLAN.md "Datums, CRS and accuracy".
 - **Never use JQL reserved words** as a project key, search alias, entity property key or custom field name. The
   list is `app/src/jql-reserved.js` (195 words, including `field`, `start`, `date`, `user`, `view`, `order`, `set`,
   `size`, `file`, `index`, `resource`, `group`, `number`, `string`, `object`). The first demo project was keyed

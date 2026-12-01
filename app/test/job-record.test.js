@@ -39,6 +39,7 @@ test('jobProperty carries status, counts, bbox and the unsimplified geometry whe
   assert.deepEqual([p.blockCount, p.warnCount, p.infoCount, p.findingsTotal], [1, 1, 0, 2]);
   assert.deepEqual(p.bbox, [149.1, -35.3, 149.101, -35.299]);
   assert.equal(p.crs, 'EPSG:7844');
+  assert.equal(p.measureCrs, null); // not supplied here; saveJob passes the job's grid
   assert.equal(p.geometryToleranceM, 0);
   assert.equal(p.parts, 1);
   assert.equal(p.geojson.type, 'FeatureCollection');
@@ -103,4 +104,11 @@ test('jobProperty keeps every part of a multi-shape job', () => {
   assert.equal(p.geojson.features.length, 2);
   assert.equal(p.findings[0].part, 2);
   assert.ok(p.bbox[2] > 149.101); // bbox spans both parts
+});
+
+test('jobProperty records the grid the findings were measured on', () => {
+  const p = jobProperty({ geometry: SQUARE, findings: [], savedAt: 'x', measureCrs: { code: 'EPSG:7855', name: 'MGA2020 zone 55' } });
+  assert.equal(p.measureCrs, 'EPSG:7855');
+  const nz = jobProperty({ geometry: SQUARE, findings: [], savedAt: 'x', measureCrs: { code: null, name: 'UTM zone 60S (GRS80)' } });
+  assert.equal(nz.measureCrs, 'UTM zone 60S (GRS80)');
 });

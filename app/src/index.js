@@ -1,7 +1,7 @@
 import * as ResolverModule from '@forge/resolver';
 import * as ForgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { checkJobParts, describe, indexLayer } from './geo/checks.js';
+import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
 import { gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, validateJob } from './geo/job-record.js';
 import { sampleLayers } from './geo/sample-layers.js';
@@ -49,10 +49,15 @@ resolver.define('saveJob', async ({ payload, context }) => {
   const id = issueIdOf(context);
   if (!id) throw new Error('A job can only be saved from a work item.');
   const geometry = validateJob(payload?.geometry);
-  const record = { geometry, findings: checkJobParts(geometry, indexed), savedAt: new Date().toISOString() };
+  const record = {
+    geometry,
+    findings: checkJobParts(geometry, indexed),
+    measureCrs: measureCrsOf(geometry),
+    savedAt: new Date().toISOString(),
+  };
   await writeProperty(id, jobProperty(record));
   await kvs.set(storageKey(id), record);
-  return { findings: record.findings, savedAt: record.savedAt };
+  return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs };
 });
 
 resolver.define('deleteJob', async ({ context }) => {
@@ -111,6 +116,7 @@ const jobView = (key, p, extra = {}, origin = null) => ({
   status: p.status,
   checkedAt: p.savedAt,
   crs: p.crs,
+  measuredIn: p.measureCrs ?? undefined,
   parts: p.parts ?? 1,
   findingsTotal: p.findingsTotal,
   findings: (p.findings ?? []).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f) })),
