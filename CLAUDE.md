@@ -44,6 +44,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
+  src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
+  demo/exercise-register.csv  synthetic 27-row register for the exercise (format of public RRAT registers)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
   test/                   node --test unit tests
