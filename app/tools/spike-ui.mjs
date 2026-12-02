@@ -114,7 +114,8 @@ await page.waitForFunction(() => /removed/.test(document.getElementById('saved')
 offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
 // Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
-const pp = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+// Dates are shown in the viewer's locale; the check pins one so it reads the same on any machine.
+const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU' });
 const ppErrors = [];
 pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
 pp.on('pageerror', (e) => ppErrors.push(String(e)));
