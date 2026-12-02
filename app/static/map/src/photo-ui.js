@@ -109,7 +109,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
   };
   const setPosition = (lon, lat, from) => {
     position = { lon, lat, from };
-    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${from === 'photo' ? "from the photo's GPS tag" : 'placed on the map'}. Click the map to move it.`;
+    const how = { photo: "from the photo's GPS tag", device: "from this device's position", map: 'placed on the map' }[from];
+    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. Tap or click the map to move it.`;
     where.className = 'muted';
     showAt([lon, lat]);
     if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
@@ -124,14 +125,41 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
     showAt(null);
   };
 
+  // A phone gets two clear choices, camera or gallery. On a wide screen there is no camera to offer, so the
+  // file chooser opens straight away.
+  const phone = () => window.matchMedia('(max-width: 640px)').matches;
+  const pick = (camera) => {
+    if (camera) file.setAttribute('capture', 'environment');
+    else file.removeAttribute('capture');
+    file.click();
+  };
+  document.getElementById('photo-take').addEventListener('click', () => pick(true));
+  document.getElementById('photo-choose').addEventListener('click', () => pick(false));
+  // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
+  document.getElementById('photo-here').addEventListener('click', () => {
+    if (!chosen) return say('Take or choose a photo first.', true);
+    if (!navigator.geolocation) return say('This device does not offer its position here. Tap the map instead.', true);
+    say('Finding this device…');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (!inExtent(coords.longitude, coords.latitude)) return say('This device is outside the area this map covers. Tap the map where the photo was taken.', true);
+        setPosition(coords.longitude, coords.latitude, 'device');
+        say(`Placed at this device's position, accurate to about ${Math.round(coords.accuracy)} m. Tap the map to move it.`);
+      },
+      () => say('The position of this device is not available here. Tap the map where the photo was taken.', true),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+    );
+  });
+
   open.addEventListener('click', () => {
     if (!form.hidden) return close();
     form.hidden = false;
     say('');
     listIssues();
     issueChosenByHand = false;
-    where.textContent = 'Choose a photo first.';
-    file.click(); // on a phone this offers the camera
+    where.textContent = phone() ? 'Take a photo, or choose one you already took.' : 'Choose a photo first.';
+    if (phone()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    else pick(false);
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
 
@@ -148,8 +176,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
     else {
       where.className = 'bad';
       where.textContent = exif.lon != null
-        ? "The photo's GPS position is outside the area this map covers. Click the map where it was taken."
-        : 'This photo has no GPS position. Click the map where it was taken.';
+        ? "The photo's GPS position is outside the area this map covers. Tap the map where it was taken."
+        : 'This photo has no GPS position (phone browsers often remove it). Tap the map where it was taken, or use this device\'s position.';
     }
     say('');
     caption.focus();

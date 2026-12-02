@@ -138,6 +138,10 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
     sent to a browser (`publicLayers` excludes it; `npm run check:size` fails if one reaches the UI bundle).
   - Publicly visible places such as communities and occupied land are ordinary visible layers with a
     "contact before entry" rule.
+- **Two devices:** field screens (adding a photo, looking at a job on the map) are designed for a phone first: one
+  column, touch targets of at least 44 px, 16 px text in fields. Office screens (register import, tables, Map data,
+  Layer styles) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
+  (Set by the user on 2026-12-02.)
 - **Tests:** geometry checks are tested against hand-computed values in metres. Add a test with every new check.
 - **Commits:** only when the user asks. End messages with the attribution line the harness provides.
 - **Writing:** user-facing copy and docs use plain, precise language; facts and numbers must be exact.

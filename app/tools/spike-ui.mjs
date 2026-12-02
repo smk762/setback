@@ -141,6 +141,43 @@ await Promise.all([page.waitForEvent('load'), page.locator('#info-dialog button'
 await page.waitForTimeout(500);
 photo.pinsAfterRemove = await page.locator('.photo-pin').count();
 
+// Photo capture on a phone (the field screen): one column, large touch targets, the map straight under the
+// buttons, camera and gallery as separate choices, and the device's position for a photo without a GPS tag.
+const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU',
+  geolocation: { latitude: -35.2551, longitude: 149.1759, accuracy: 8 }, permissions: ['geolocation'] });
+const phone = await phoneContext.newPage();
+const phoneErrors = [];
+phone.on('pageerror', (e) => phoneErrors.push(String(e)));
+if (NO_TILES) await phone.route('**/*.pmtiles', (r) => r.abort());
+await phone.goto(url, { waitUntil: 'networkidle' });
+await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
+const boxOf = (sel) => phone.locator(sel).boundingBox();
+const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
+  overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
+await phone.tap('#photo-open');
+mobile.take = await boxOf('#photo-take');
+mobile.choose = await boxOf('#photo-choose');
+await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
+await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+mobile.noGps = await phone.locator('#photo-where').textContent();
+await phone.tap('#photo-here');
+await phone.waitForFunction(() => /from this device's position/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+mobile.where = await phone.locator('#photo-where').textContent();
+await phone.fill('#photo-caption', 'Sign down at the trailhead');
+mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
+mobile.save = await boxOf('#photo-save');
+mobile.formUnderMap = await phone.evaluate(() => document.getElementById('photo-form').getBoundingClientRect().top >= document.getElementById('map').getBoundingClientRect().bottom - 1);
+await phone.screenshot({ path: shot.replace(/\.png$/, '-phone-add-photo.png'), fullPage: true });
+await Promise.all([phone.waitForEvent('load'), phone.tap('#photo-save')]);
+await phone.waitForSelector('.photo-pin', { timeout: 5000 }).catch(() => {});
+mobile.pin = await boxOf('.photo-pin');
+await phone.locator('.photo-pin').first().tap();
+await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+mobile.dialog = { text: await phone.locator('#info-dialog').innerText().catch(() => ''), button: await phone.locator('#info-dialog .actions button').first().boundingBox() };
+await phone.screenshot({ path: shot.replace(/\.png$/, '-phone-photo.png'), fullPage: true });
+mobile.errors = NO_TILES ? phoneErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : phoneErrors;
+await phoneContext.close();
+
 // Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
 // Dates are shown in the viewer's locale; the check pins one so it reads the same on any machine.
 const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU' });
@@ -393,7 +430,7 @@ imp.del.msg = await pp.locator('#jobs-msg').textContent();
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 imp.errors = NO_TILES ? ppErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : ppErrors;
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, import: imp };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, mobile, import: imp };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -422,6 +459,13 @@ const checks = {
   'photo: it gets a camera pin and a legend entry, and the pin opens its picture': photo.pins === 1 && photo.legend === 1 && photo.shown > 0 && /Burnt guardrail at the second bend/.test(photo.dialog) && /Damage/.test(photo.dialog),
   'photo: the layer exports as GeoJSON points that reference the attachment': photo.exported?.length === 1 && photo.exported[0].at[0] === 149.17 && /^attachment:\d+$/.test(photo.exported[0].ref),
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
+  'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
+  'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
+  'phone: camera and gallery are separate buttons of at least 44 px': mobile.take?.height >= 44 && mobile.choose?.height >= 44 && mobile.take.width > 100,
+  'phone: a photo without a GPS tag can take the position of the device': /no GPS position/.test(mobile.noGps ?? '') && /35\.25510, 149\.17590 · from this device's position/.test(mobile.where ?? ''),
+  'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
+  'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /device's position/.test(mobile.dialog.text),
+  'phone: no page errors': mobile.errors?.length === 0,
   'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
     imp.rows === 27 && /^27 treatments read: 9 extreme, 14 high, 4 medium, 0 low\./.test(imp.readMsg ?? ''),
   'import: 23 rows get a location by name, 4 are left to place': imp.tally === '27 work items: 23 with a location, 4 to place later.',

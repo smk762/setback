@@ -30,7 +30,7 @@ export function cleanPhoto(input) {
     caption,
     kind: PHOTO_KINDS.includes(input?.kind) ? input.kind : 'other',
     takenAt, // from the photo's own EXIF, local time on the camera; null when it had none
-    positionFrom: input?.positionFrom === 'photo' ? 'photo' : 'map', // the photo's GPS tag, or placed by hand
+    positionFrom: ['photo', 'device'].includes(input?.positionFrom) ? input.positionFrom : 'map', // the photo's GPS tag, the uploading device, or placed by hand
     fileName: line(input?.fileName, 120) || 'photo.jpg',
   };
 }
@@ -45,7 +45,7 @@ export const photoFeature = (p) => ({
     takenAt: p.takenAt ?? undefined,
     addedBy: p.addedBy?.name ?? undefined,
     addedAt: p.addedAt,
-    positionFrom: p.positionFrom === 'photo' ? "the photo's GPS tag" : 'placed on the map',
+    positionFrom: { photo: "the photo's GPS tag", device: "the uploading device's position" }[p.positionFrom] ?? 'placed on the map',
     fileName: p.fileName,
     photo: `attachment:${p.attachmentId}`,
   },
