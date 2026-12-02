@@ -108,6 +108,23 @@ async function api(name, payload) {
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
   if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read() };
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
+  // Local stand-in for re-checking saved jobs against the layers as they are now.
+  if (name === 'recheckJobs') {
+    const { carryClearances } = await import('../../../src/geo/clearance.js');
+    const jobs = localJobs.read();
+    const results = [];
+    for (const key of payload.keys ?? []) {
+      const job = jobs.find((j) => j.key === key);
+      if (!job?.geojson) { results.push({ key, skipped: true }); continue; }
+      const { findings, dropped } = carryClearances(job.findings, local.c.checkJobParts(local.r.validateJob(job.geojson), indexedNow));
+      const plain = (list) => JSON.stringify((list ?? []).map(({ cleared, ...f }) => f));
+      const changed = dropped > 0 || plain(findings) !== plain(job.findings);
+      Object.assign(job, { findings, status: local.r.jobStatus(findings), findingsTotal: findings.length });
+      results.push({ key, changed, clearancesDropped: dropped, status: job.status, findings, findingsTotal: findings.length });
+    }
+    localJobs.write(jobs);
+    return { results };
+  }
   // Local stand-ins for clearing a block: the same rules, signed "Local Planner", kept with the local jobs.
   if (name === 'clearFinding' || name === 'withdrawClearance') {
     const { clearFinding, unclearFinding } = await import('../../../src/geo/clearance.js');
@@ -467,6 +484,7 @@ map.attributionControl.getContainer().addEventListener('click', (e) => {
 const list = document.getElementById('findings');
 const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
 const hiddenStatuses = new Set(); // job statuses unticked in the legend
+let jobLabels = (() => { try { return localStorage.getItem('geo-job-labels') !== 'off'; } catch { return true; } })();
 const countLabels = []; // legend labels that show how many jobs have each status
 let drawJobs = () => {};
 let swatchFor = () => document.createElement('span');
@@ -521,7 +539,15 @@ let swatchFor = () => document.createElement('span');
   };
   const jobsHead = head('Jobs (thick outline) ');
   jobsHead.append(all('Show everything', true), all('Hide everything', false));
-  legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'));
+  // Work item keys written on the map beside the jobs that are shown.
+  const tag = Object.assign(document.createElement('span'), { className: 'label-swatch', textContent: 'A-1' });
+  const labelsKey = key(tag, 'Job labels', () => jobLabels, (on) => {
+    jobLabels = on;
+    try { localStorage.setItem('geo-job-labels', on ? 'on' : 'off'); } catch { /* not remembered */ }
+    drawJobs();
+  });
+  labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
+  legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
   if (layers.length) legend.append(head('Layers'));
   for (const layer of layers) {
     const rule = layer.consult ? 'consult first' : layer.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[layer.rule];
@@ -938,6 +964,26 @@ map.on('pm:create', ({ layer }) => {
 
 // Project page: every job in the project, coloured by its check status, and the register import.
 const jobsOnMap = L.featureGroup().addTo(map);
+// One label per place: jobs that share a shape (two tasks on the same track) share a label.
+const WORST = { blocked: 2, warn: 1, clear: 0 };
+function labelJobs(jobs) {
+  const places = new Map();
+  for (const job of jobs) {
+    let at;
+    try { at = turf.pointOnFeature(job.geojson).geometry.coordinates; } catch { continue; } // display only
+    const id = at.map((n) => n.toFixed(5)).join(',');
+    const place = places.get(id) ?? places.set(id, { at, keys: [], status: 'clear' }).get(id);
+    place.keys.push(job.key);
+    if (WORST[job.status] > WORST[place.status]) place.status = job.status;
+  }
+  for (const { at, keys, status } of places.values()) {
+    L.tooltip({ permanent: true, direction: 'top', offset: [0, -6], interactive: false, className: `job-label ${status}` })
+      .setLatLng([at[1], at[0]])
+      .setContent(keys.length > 3 ? `${keys.slice(0, 3).join(', ')} +${keys.length - 3}` : keys.join(', '))
+      .addTo(jobsOnMap);
+  }
+  spike.jobLabels = places.size;
+}
 // Draws the listed jobs, leaving out any status unticked in the legend. Returns the bounds of what it drew.
 drawJobs = () => {
   jobsOnMap.clearLayers();
@@ -968,6 +1014,8 @@ drawJobs = () => {
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
   }
   spike.jobsDrawn = jobIndex.length;
+  spike.jobLabels = 0;
+  if (jobLabels) labelJobs(projectJobs.filter((j) => !hiddenStatuses.has(j.status) && !j.offMap));
   listJobsUnderMap();
   return bounds;
 };
@@ -1306,6 +1354,47 @@ function listJobsUnderMap() {
     return row;
   }));
 }
+// Check every job again against the layers as they are now, a few per call, and redraw what changed.
+const RECHECK_BATCH = 8;
+async function recheckJobs() {
+  const button = document.getElementById('jobs-recheck');
+  const msg = document.getElementById('recheck-msg');
+  if (button.disabled || !projectJobs.length) return;
+  button.disabled = true;
+  msg.className = 'muted';
+  const keys = projectJobs.map((j) => j.key);
+  const tally = { done: 0, changed: 0, dropped: 0, failed: [] };
+  try {
+    for (let i = 0; i < keys.length; i += RECHECK_BATCH) {
+      msg.textContent = `Re-checking ${Math.min(i + RECHECK_BATCH, keys.length)} of ${keys.length}…`;
+      const { results } = await api('recheckJobs', { keys: keys.slice(i, i + RECHECK_BATCH) });
+      for (const r of results) {
+        if (r.error) { tally.failed.push(`${r.key}: ${r.error}`); continue; }
+        if (r.skipped) continue;
+        const job = projectJobs.find((j) => j.key === r.key);
+        if (job) Object.assign(job, { status: r.status, findings: r.findings, findingsTotal: r.findingsTotal });
+        tally.done += 1;
+        if (r.changed) tally.changed += 1;
+        tally.dropped += r.clearancesDropped ?? 0;
+      }
+    }
+    for (const update of countLabels) update(projectJobs);
+    drawJobs();
+    const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    msg.textContent = `Re-checked ${n(tally.done, 'job')} against the current layers: ${tally.changed ? `${tally.changed} changed` : 'no change'}.`
+      + (tally.dropped ? ` ${n(tally.dropped, 'clearance')} no longer applied and ${tally.dropped === 1 ? 'was' : 'were'} dropped.` : '')
+      + (tally.failed.length ? ` ${n(tally.failed.length, 'job')} could not be re-checked (${tally.failed[0]}).` : '');
+    if (tally.failed.length) msg.className = 'bad';
+  } catch (e) {
+    msg.className = 'bad';
+    msg.textContent = `The re-check stopped: ${e?.message ?? e}`;
+  } finally {
+    button.disabled = false;
+    spike.recheck = { ...tally, failed: tally.failed.length };
+  }
+}
+document.getElementById('jobs-recheck').addEventListener('click', recheckJobs);
+
 async function showProjectJobs({ keepView = false } = {}) {
   projectJobs = await api('listJobs');
   spike.projectJobs = projectJobs.length;
@@ -1344,6 +1433,10 @@ async function startProjectPage() {
     })
     .catch(() => {});
   await showProjectJobs();
+  // After Map data changed the layers, the saved jobs are checked against the new set straight away.
+  let due = false;
+  try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }
+  if (due) recheckJobs();
 }
 
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.

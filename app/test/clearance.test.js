@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, unclearFinding } from '../src/geo/clearance.js';
+import { carryClearances, clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, unclearFinding } from '../src/geo/clearance.js';
 import { jobProperty, jobStatus } from '../src/geo/job-record.js';
 import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
@@ -72,4 +72,22 @@ test('what would clear a block: the layer\'s requirement for a clearable layer, 
   assert.match(howToClear({ rule: 'block', layerId: 'gone' }, undefined), /^Cannot be cleared in the app\./);
   assert.equal(howToClear({ rule: 'warn', layerId: 'ex-hazard-trees' }, layers.get('ex-hazard-trees')), null);
   assert.equal(howToClear({ ...trees, cleared: { by: 'A Planner' } }, layers.get('ex-hazard-trees')), null);
+});
+
+test('a re-check keeps a clearance whose finding is still there and drops one whose finding is gone', () => {
+  const signed = { by: { accountId: 'a1', name: 'A Planner' }, at: '2026-12-02T03:00:00.000Z', evidence: { attachmentId: '10001', caption: 'Trees assessed' } };
+  const before = [{ ...trees, cleared: signed }, { rule: 'warn', layerId: 'ex-unstable-slopes', featureName: 'Exercise unstable slope: west face' }];
+  // Same shape, same layers, a new measurement: the clearance stays with the finding.
+  const same = carryClearances(before, [{ ...trees, lengthInsideM: 1156 }, before[1]]);
+  assert.equal(same.dropped, 0);
+  assert.deepEqual(same.findings[0].cleared, signed);
+  assert.equal(same.findings[0].lengthInsideM, 1156);
+  assert.equal(same.findings[1].cleared, undefined);
+  // The feature was renamed, so the old finding is gone: nothing is cleared, and the loss is counted.
+  const renamed = carryClearances(before, [{ ...trees, featureName: 'Exercise fire-damaged trees: a new name' }]);
+  assert.equal(renamed.dropped, 1);
+  assert.equal(openBlocks(renamed.findings).length, 1);
+  // A finding that no longer blocks does not inherit a clearance.
+  assert.equal(carryClearances(before, [{ ...trees, rule: 'warn' }]).findings[0].cleared, undefined);
+  assert.deepEqual(carryClearances(undefined, [trees]), { findings: [trees], dropped: 0 });
 });

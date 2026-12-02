@@ -52,6 +52,23 @@ export function unclearFinding(findings, ref) {
 }
 
 /**
+ * Carry clearances across a re-check of the same shape: a new finding keeps the clearance of the old finding
+ * with the same layer, feature and part. A clearance whose finding is gone, or no longer blocks, is dropped.
+ * @returns {{ findings: object[], dropped: number }}
+ */
+export function carryClearances(before, after) {
+  const cleared = (before ?? []).filter((f) => f.cleared);
+  let kept = 0;
+  const findings = (after ?? []).map((f) => {
+    const old = f.rule === 'block' ? cleared.find((c) => same(c, f)) : null;
+    if (!old) return f;
+    kept += 1;
+    return { ...f, cleared: old.cleared };
+  });
+  return { findings, dropped: cleared.length - kept };
+}
+
+/**
  * What would release one open block, in words for a person or the agent. Null for a finding that holds nothing.
  * @param layer  the layer the finding came from, if it is still on this site
  */
