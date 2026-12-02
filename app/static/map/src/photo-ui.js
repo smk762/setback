@@ -76,7 +76,7 @@ async function upload(blob, fileName, issueKey) {
  * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -224,11 +224,13 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
       const fileName = chosen.file.name.replace(/\.[^.]+$/, '') + (blob === chosen.file ? chosen.file.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
       const attachmentId = await upload(blob, fileName, issueKey);
       say('Placing it on the map…');
-      await api('addPhoto', { issueKey, attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
-      say('Photo added. Reloading the map…');
-      location.reload();
+      const { photo } = await api('addPhoto', { issueKey, attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
+      // The pin goes on the map straight away, and the form closes ready for the next photo.
+      close();
+      onAdded(photo);
     } catch (e) {
       say(`Not added: ${e?.message ?? e}`, true);
+    } finally {
       save.disabled = false;
       save.classList.remove('busy');
     }
@@ -238,8 +240,11 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
 /** Offer the photo layer as a GeoJSON file. The same file can be uploaded as a layer in Map data. */
 export function setupPhotoExport(layer) {
   const button = document.getElementById('photo-export');
-  button.hidden = false;
-  button.textContent = `Export ${layer.features.length} photo${layer.features.length === 1 ? '' : 's'} (GeoJSON)`;
+  const update = () => {
+    button.hidden = !layer.features.length;
+    button.textContent = `Export ${layer.features.length} photo${layer.features.length === 1 ? '' : 's'} (GeoJSON)`;
+  };
+  update();
   button.addEventListener('click', () => {
     const collection = { type: 'FeatureCollection', name: 'Field photos', crs_note: 'GDA2020 longitude/latitude (EPSG:7844)', features: layer.features };
     const text = JSON.stringify(collection, null, 1);
@@ -249,4 +254,5 @@ export function setupPhotoExport(layer) {
     link.click();
     link.remove();
   });
+  return update;
 }

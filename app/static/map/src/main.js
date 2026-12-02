@@ -5,6 +5,7 @@ import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css';
 import * as turf from '@turf/turf';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
+import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -103,7 +104,8 @@ async function api(name, payload) {
   }
   if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), indexedNow);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
-  if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, job: localJob.read() };
+  if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read() };
+  if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
   // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
@@ -256,6 +258,10 @@ try {
   spike.layerError = String(e);
   document.getElementById('hint').textContent = `Could not load constraint layers: ${e.message ?? e}`;
 }
+// Field photos always have a layer, even before the first one, so a photo added later has somewhere to go.
+let photosLayer = layers.find((l) => l.photos);
+if (!photosLayer) layers.push((photosLayer = photoLayer([])));
+
 // Fill patterns live in one hidden SVG; map shapes and legend swatches both point at them by id.
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = (tag, attrs = {}) => {
@@ -296,6 +302,13 @@ const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H
 const PIN = window.matchMedia('(max-width: 640px)').matches ? [36, 36] : [26, 26]; // a bigger target for a finger
 const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: PIN, iconAnchor: [PIN[0] / 2, PIN[1] / 2] });
 
+// A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
+function photoPin(feature, latlng, color, extra = '') {
+  const pin = L.marker(latlng, { icon: photoIcon(extra, color), pmIgnore: true, keyboard: true, title: feature.properties.name ?? 'Photo' });
+  pin.on('click', () => showInfo(latlng, { photosOnly: true }));
+  return pin;
+}
+
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
@@ -306,13 +319,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     style: { ...strokeOf(layer), ...fillOf(layer) },
     interactive: !isArea(layer),
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
-    pointToLayer: (f, latlng) => {
-      if (!f.properties?.photo) return L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 });
-      // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
-      const pin = L.marker(latlng, { icon: photoIcon('', color), pmIgnore: true, keyboard: true, title: f.properties.name ?? 'Photo' });
-      pin.on('click', () => showInfo(latlng, { photosOnly: true }));
-      return pin;
-    },
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
   }).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
@@ -910,6 +917,8 @@ drawJobs = () => {
     })
       .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
       .addTo(jobsOnMap);
+    // A click on a job opens its card: the check result and the reason, with no tool to switch on.
+    drawn.on('click', (e) => { if (!infoOn && !fieldView && !photoPick) showInfo(e.latlng); });
     // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
     job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
@@ -924,11 +933,12 @@ const STATUS_WORD = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' };
 const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
 // Every photo on the map as a table: field photos first, then photos that came in with a layer. A row click
 // moves the map to the photo and opens it.
-const photoRows = layers.flatMap((layer) => layer.features.filter((f) => f.properties?.photo).map((feature) => ({ layer, feature })))
-  .sort((a, b) => Boolean(b.layer.photos) - Boolean(a.layer.photos));
 const photosByIssue = new Map();
-for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(feature.properties.workItem, (photosByIssue.get(feature.properties.workItem) ?? 0) + 1);
-{
+function listPhotosUnderMap() {
+  const photoRows = layers.flatMap((layer) => layer.features.filter((f) => f.properties?.photo).map((feature) => ({ layer, feature })))
+    .sort((a, b) => Boolean(b.layer.photos) - Boolean(a.layer.photos));
+  photosByIssue.clear();
+  for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(feature.properties.workItem, (photosByIssue.get(feature.properties.workItem) ?? 0) + 1);
   const section = document.getElementById('photos');
   section.hidden = !photoRows.length;
   const field = photoRows.filter((r) => r.layer.photos).length;
@@ -940,20 +950,78 @@ for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(
     const row = document.createElement('tr');
     row.tabIndex = 0;
     row.title = 'Show this photo on the map';
+    if (feature.arrived) row.className = 'arrived';
     const actions = document.createElement('td');
     if (layer.photos) actions.append(photoActions(p.photo.replace('attachment:', '')));
     row.append(cell(p.name), cell(p.category ?? p.severity), cell(p.workItem), cell(time(p.takenAt)), cell(p.addedBy), cell(layer.photos ? 'Field photo' : `Layer: ${layer.name}`), actions);
-    const go = () => {
-      const [lon, lat] = feature.geometry.coordinates;
-      if (!map.hasLayer(overlays[layer.name])) map.addLayer(overlays[layer.name]);
-      map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false });
-      document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      showInfo(L.latLng(lat, lon), { photosOnly: true });
-      spike.photoRowWent = p.name;
-    };
+    const go = () => showPhoto(feature, layer);
     row.addEventListener('click', go);
     row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) go(); });
     return row;
+  }));
+}
+/** Move the map to a photo and open it. */
+function showPhoto(feature, layer = photosLayer) {
+  const [lon, lat] = feature.geometry.coordinates;
+  if (!map.hasLayer(overlays[layer.name])) map.addLayer(overlays[layer.name]);
+  map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false });
+  document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  showInfo(L.latLng(lat, lon), { photosOnly: true });
+  spike.photoRowWent = feature.properties.name;
+}
+listPhotosUnderMap();
+
+// A field photo that was not on this page when it loaded: one this user has just added, or one a crew added
+// while the office had the map open. It gets its pin at once, marked as new, and the tables are brought up to date.
+let updateExport = () => {};
+function addFieldPhoto(feature, { arrived = false } = {}) {
+  if (photosLayer.features.some((f) => f.properties.photo === feature.properties.photo)) return false;
+  feature.arrived = arrived;
+  photosLayer.features.push(feature);
+  const [lon, lat] = feature.geometry.coordinates;
+  photoPin(feature, L.latLng(lat, lon), photosLayer.style.color, 'fresh').addTo(overlays[photosLayer.name]);
+  searchIndex.push({ label: feature.properties.name, sub: photosLayer.name, text: `${feature.properties.name} ${photosLayer.name}`.toLowerCase(), feature });
+  listPhotosUnderMap();
+  if (projectJobs.length) listJobsUnderMap();
+  showItemPhotos();
+  updateExport();
+  spike.photosOnMap = photosLayer.features.length;
+  return true;
+}
+// Ask now and then whether the project has photos this page has not shown yet. Only while the page is in view.
+async function checkPhotos() {
+  if (document.hidden) return 0;
+  const features = await api('getPhotos').catch(() => []);
+  const fresh = features.filter((f) => addFieldPhoto(f, { arrived: true }));
+  if (fresh.length) {
+    const last = fresh.at(-1);
+    noteOnMap(fresh.length === 1 ? `New photo on ${last.properties.workItem}: ${last.properties.name}` : `${fresh.length} new photos have arrived`, 12_000);
+    spike.arrived = (spike.arrived ?? 0) + fresh.length;
+  }
+  return fresh.length;
+}
+spike.checkPhotos = checkPhotos;
+setInterval(checkPhotos, 15_000);
+document.addEventListener('visibilitychange', checkPhotos);
+
+// On a work item: its own photos as thumbnails beside the findings, so the hold and the picture read together.
+let itemKey = null;
+function showItemPhotos() {
+  const strip = document.getElementById('item-photos');
+  const mine = itemKey ? photosLayer.features.filter((f) => f.properties.workItem === itemKey) : [];
+  strip.hidden = !mine.length;
+  if (!mine.length) return;
+  const title = Object.assign(document.createElement('div'), { className: 'rule', textContent: `Photos from the field (${mine.length})` });
+  strip.replaceChildren(title, ...mine.map((feature) => {
+    const p = feature.properties;
+    const card = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb', title: 'Show this photo on the map' });
+    const img = Object.assign(document.createElement('img'), { alt: p.name });
+    const text = document.createElement('span');
+    text.append(Object.assign(document.createElement('b'), { textContent: p.name }), ` ${[p.category, p.addedBy].filter(Boolean).join(' · ')}`);
+    card.append(img, text);
+    card.addEventListener('click', () => showPhoto(feature));
+    import('./photo-ui.js').then(({ loadPhoto }) => loadPhoto(p.photo)).then((url) => { img.src = url; }).catch(() => { img.remove(); });
+    return card;
   }));
 }
 
@@ -1096,7 +1164,7 @@ async function startProjectPage() {
     .then(async (settings) => {
       if (!settings?.canEdit) return;
       const { setupStyles } = await import('./style-ui.js');
-      setupStyles({ api, layers, settings, swatchFor });
+      setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor }); // field photos keep their own look
     })
     .catch(() => {});
   await showProjectJobs();
@@ -1179,8 +1247,7 @@ function offerDirections(bounds) {
 }
 
 // Field photos: export for everyone once there are some; adding is from a work item.
-const photosLayer = layers.find((l) => l.photos);
-if (photosLayer) import('./photo-ui.js').then(({ setupPhotoExport }) => setupPhotoExport(photosLayer));
+import('./photo-ui.js').then(({ setupPhotoExport }) => { updateExport = setupPhotoExport(photosLayer); });
 let photoMark = null;
 // Field view places a photo by moving the map under a fixed pin. Each time the map comes to rest, its middle
 // is the photo's position, unless the app itself moved the map to show a position it was given.
@@ -1203,6 +1270,13 @@ function startAddPhoto(project = false) {
       }
       return best?.key ?? null;
     } : null,
+    // The server's record becomes a pin at once; the page does not reload.
+    onAdded: (record) => {
+      const feature = photoFeature(record);
+      addFieldPhoto(feature);
+      noteOnMap(`Photo added to ${record.issueKey}.`, 6000);
+      map.setView([record.lat, record.lon], Math.max(map.getZoom(), 16), { animate: false });
+    },
     fieldView: () => fieldView,
     mapCentre: () => [map.getCenter().lng, map.getCenter().lat],
     pickOnMap: (handler) => {
@@ -1236,6 +1310,8 @@ function startAddPhoto(project = false) {
 api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
+    itemKey = r?.issueKey ?? null;
+    showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();
     const job = r?.job;

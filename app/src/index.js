@@ -101,6 +101,10 @@ async function projectPhotos(context) {
   return projectId ? ((await kvs.get(photosKey(projectId)))?.items ?? []) : [];
 }
 
+// The project's photos as map features. An open page asks for this every so often, so a photo a crew has just
+// added shows up on the office's map without a reload.
+resolver.define('getPhotos', async ({ context }) => photoLayer(await projectPhotos(context)).features);
+
 resolver.define('addPhoto', async ({ payload, context }) => {
   const projectId = projectIdOf(context);
   if (!projectId) throw new Error('A photo can only be added from a work item or a project page.');
@@ -278,7 +282,7 @@ resolver.define('checkGeometry', async ({ payload }) => checkJobParts(validateJo
 
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
-  return { onIssue: Boolean(id), onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null };
+  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
