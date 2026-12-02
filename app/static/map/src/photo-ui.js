@@ -76,7 +76,7 @@ async function upload(blob, fileName, issueKey) {
  * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null, nearestIssue = null }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -99,7 +99,18 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
     if (keep) issue.value = keep;
   };
   open.hidden = false;
-  for (const k of PHOTO_KINDS) kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
+  // The kind is a dropdown in the office view and a row of big buttons in the field view; both set the same value.
+  const chips = document.getElementById('photo-kinds');
+  const markChip = () => { for (const c of chips.children) c.setAttribute('aria-pressed', String(c.dataset.kind === kind.value)); };
+  for (const k of PHOTO_KINDS) {
+    kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
+    const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: KIND_LABEL[k] });
+    chip.dataset.kind = k;
+    chip.addEventListener('click', () => { kind.value = k; markChip(); });
+    chips.append(chip);
+  }
+  kind.addEventListener('change', markChip);
+  markChip();
 
   let chosen = null; // { file, exif }
   let position = null; // { lon, lat, from }
@@ -110,7 +121,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
   const setPosition = (lon, lat, from) => {
     position = { lon, lat, from };
     const how = { photo: "from the photo's GPS tag", device: "from this device's position", map: 'placed on the map' }[from];
-    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. Tap or click the map to move it.`;
+    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. ${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map to move it.'}`;
     where.className = 'muted';
     showAt([lon, lat]);
     if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
@@ -136,20 +147,24 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
   document.getElementById('photo-take').addEventListener('click', () => pick(true));
   document.getElementById('photo-choose').addEventListener('click', () => pick(false));
   // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
-  document.getElementById('photo-here').addEventListener('click', () => {
+  // `quiet` is the try made by itself after a photo is taken in the field view: it says nothing if it fails.
+  const useDevice = (quiet = false) => {
     if (!chosen) return say('Take or choose a photo first.', true);
-    if (!navigator.geolocation) return say('This device does not offer its position here. Tap the map instead.', true);
-    say('Finding this device…');
+    if (!navigator.geolocation) return quiet || say('This device does not offer its position here. Move the map instead.', true);
+    if (!quiet) say('Finding this device…');
+    const photoThen = chosen;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        if (!inExtent(coords.longitude, coords.latitude)) return say('This device is outside the area this map covers. Tap the map where the photo was taken.', true);
+        if (chosen !== photoThen || (quiet && position?.from !== 'map')) return; // the user moved on, or a better position arrived
+        if (!inExtent(coords.longitude, coords.latitude)) return quiet || say('This device is outside the area this map covers. Move the map to where the photo was taken.', true);
         setPosition(coords.longitude, coords.latitude, 'device');
-        say(`Placed at this device's position, accurate to about ${Math.round(coords.accuracy)} m. Tap the map to move it.`);
+        say(`Placed at this device's position, accurate to about ${Math.round(coords.accuracy)} m. Move the map to adjust it.`);
       },
-      () => say('The position of this device is not available here. Tap the map where the photo was taken.', true),
+      () => quiet || say('The position of this device is not available here. Move the map to where the photo was taken.', true),
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
     );
-  });
+  };
+  document.getElementById('photo-here').addEventListener('click', () => useDevice(false));
 
   open.addEventListener('click', () => {
     if (!form.hidden) return close();
@@ -157,8 +172,10 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
     say('');
     listIssues();
     issueChosenByHand = false;
-    where.textContent = phone() ? 'Take a photo, or choose one you already took.' : 'Choose a photo first.';
-    if (phone()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    where.textContent = phone() || fieldView() ? 'Take a photo, or choose one you already took.' : 'Choose a photo first.';
+    // Field view: one tap goes straight to the camera. Office view on a phone: the two choices. Desktop: the file chooser.
+    if (fieldView()) pick(true);
+    else if (phone()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     else pick(false);
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
@@ -171,9 +188,19 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null,
     chosen = { file: picked, exif };
     preview.src = URL.createObjectURL(picked);
     position = null;
-    pickOnMap((lon, lat) => setPosition(lon, lat, 'map'));
+    pickOnMap((lon, lat) => {
+      // The map settling where the position already is (after the app moved it there) is not the user placing it.
+      if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
+      setPosition(lon, lat, 'map');
+    });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
-    else {
+    else if (fieldView() && mapCentre) {
+      // Field view: there is always a position. It starts at the middle of the map (the job the crew came to),
+      // moves to the device's position if the phone gives one, and follows the map as the crew adjusts it.
+      const [lon, lat] = mapCentre();
+      setPosition(lon, lat, 'map');
+      useDevice(true);
+    } else {
       where.className = 'bad';
       where.textContent = exif.lon != null
         ? "The photo's GPS position is outside the area this map covers. Tap the map where it was taken."

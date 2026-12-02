@@ -152,6 +152,48 @@ if (NO_TILES) await phone.route('**/*.pmtiles', (r) => r.abort());
 await phone.goto(url, { waitUntil: 'networkidle' });
 await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
 const boxOf = (sel) => phone.locator(sel).boundingBox();
+// A phone opens in field view: the job's findings, the map, and one button to add a photo. Nothing for the office.
+const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
+const field = {
+  on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
+  shown: await shownOn(['#photo-open', '#view-toggle', '#map-locate', '#map-enlarge', '#map']),
+  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#styles-open', '#status', '#jobs', '#photos']),
+  open: await boxOf('#photo-open'), map: await boxOf('#map'),
+  overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+};
+await phone.tap('#map-locate');
+await phone.waitForFunction(() => /You are here/.test(document.getElementById('map-note').textContent), null, { timeout: 5000 }).catch(() => {});
+field.located = await phone.locator('#map-note').textContent();
+// Add a photo with no GPS tag: it is placed under the fixed pin, first at the device's position, then wherever
+// the crew moves the map to. The kind is a row of buttons.
+await phone.tap('#photo-open');
+await phone.setInputFiles('#photo-file', { name: 'IMG_0003.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
+await phone.waitForFunction(() => /from this device's position/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+field.atDevice = await phone.locator('#photo-where').textContent();
+field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
+await phone.waitForTimeout(700); // let the map finish moving to the device position
+await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
+await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+field.afterMove = await phone.locator('#photo-where').textContent();
+field.centre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
+await phone.locator('#photo-kinds button', { hasText: 'Hazard' }).tap();
+field.kind = await phone.locator('#photo-kind').inputValue();
+field.chip = await phone.locator('#photo-kinds button').first().boundingBox();
+await phone.fill('#photo-caption', 'Leaning tree over the track');
+await phone.screenshot({ path: shot.replace(/\.png$/, '-field-add-photo.png'), fullPage: true });
+await Promise.all([phone.waitForEvent('load'), phone.tap('#photo-save')]);
+await phone.waitForSelector('.photo-pin', { timeout: 5000 }).catch(() => {});
+field.pins = await phone.locator('.photo-pin').count();
+await phone.locator('.photo-pin').first().tap(); // no info tool to switch on: a tap opens what is there
+await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+field.dialog = await phone.locator('#info-dialog').innerText().catch(() => '');
+await phone.screenshot({ path: shot.replace(/\.png$/, '-field-photo.png'), fullPage: true });
+await Promise.all([phone.waitForEvent('load'), phone.locator('#info-dialog button', { hasText: 'Remove from map' }).tap()]);
+await phone.waitForSelector('#view-toggle', { timeout: 5000 });
+// The rest of the phone run is the office view on a small screen, which must still work.
+await Promise.all([phone.waitForEvent('load'), phone.tap('#view-toggle')]);
+await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
+field.officeAfterSwitch = await phone.evaluate(() => window.__spike.fieldView === false);
 const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
 // The legend opens under its button, above the map; the enlarge button makes the map fill the screen's height.
@@ -452,7 +494,7 @@ imp.del.msg = await pp.locator('#jobs-msg').textContent();
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 imp.errors = NO_TILES ? ppErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : ppErrors;
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, mobile, import: imp };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -481,6 +523,14 @@ const checks = {
   'photo: it gets a camera pin and a legend entry, and the pin opens its picture': photo.pins === 1 && photo.legend === 1 && photo.shown > 0 && /Burnt guardrail at the second bend/.test(photo.dialog) && /Damage/.test(photo.dialog),
   'photo: the layer exports as GeoJSON points that reference the attachment': photo.exported?.length === 1 && photo.exported[0].at[0] === 149.17 && /^attachment:\d+$/.test(photo.exported[0].ref),
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
+  'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
+  'field view: Add photo is the first thing, at least 56 px tall, and the map is at least 440 px': field.open?.height >= 56 && field.open.width >= 350 && field.open.y < field.map.y && field.map.height >= 440,
+  'field view: the locate button shows where the device is': /You are here, to within about 8 m/.test(field.located ?? ''),
+  'field view: a photo with no GPS tag starts at the device position under a fixed pin': /35\.25510, 149\.17590 · from this device's position/.test(field.atDevice ?? '') && field.pinShown === true,
+  'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && !(field.afterMove ?? '').startsWith('-35.25510, 149.17590'),
+  'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
+  'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
+  'field view: Office view switches the page over': field.officeAfterSwitch === true,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
   'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
   'phone: the legend opens under its button and above the map, no taller than 230 px': mobile.legend?.shown && mobile.legend.aboveMap && mobile.legend.underButton && mobile.legend.height <= 231,
