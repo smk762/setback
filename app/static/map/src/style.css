@@ -333,3 +333,25 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
 @media (max-width: 640px) { #photo-form .source { display: grid; } }
 #app.field #photo-form .source { display: grid; }
+
+/* Job card: verdict first, then the findings as on a work item, then photos from the field. */
+#info-dialog .card.job h3 { font-size: 15px; line-height: 1.35; }
+#info-dialog .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#info-dialog .badges .plain { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; background: #f1f2f4; color: var(--fg); }
+#info-dialog .verdict { margin: 8px 0; font-weight: 600; }
+#info-dialog .verdict.blocked { color: var(--block); }
+#info-dialog .verdict.warn { color: var(--warn); }
+#info-dialog .verdict.clear { color: var(--ok); }
+#info-dialog ul.findings { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+#info-dialog ul.findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid #44546f; background: #f7f8f9; }
+#info-dialog ul.findings li.block { border-color: var(--block); }
+#info-dialog ul.findings li.warn { border-color: var(--warn); }
+#info-dialog ul.findings .rule, #info-dialog .photos .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#info-dialog ul.findings li.block .rule { color: var(--block); }
+#info-dialog ul.findings li.warn .rule { color: var(--warn); }
+#info-dialog .photos { display: grid; gap: 6px; margin-top: 10px; }
+#info-dialog .photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; background: #f7f8f9 !important; margin: 0; }
+#info-dialog .photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: #e8eef2; }
+#info-dialog .photos .thumb span { font-size: 12px; color: var(--muted); }
+#info-dialog .photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
+#map-note.link { pointer-events: auto; cursor: pointer; text-decoration: underline; }
