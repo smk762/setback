@@ -33,7 +33,6 @@ test('cleanPhoto requires an upload, a position and a caption, and normalises th
   assert.deepEqual(cleanPhoto(good), { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail at the bend', kind: 'damage', takenAt: '2026-12-02T09:41:07', positionFrom: 'photo', fileName: 'IMG_1.jpg' });
   assert.equal(cleanPhoto({ ...good, kind: 'selfie', takenAt: 'yesterday', positionFrom: 'guess' }).kind, 'other');
   assert.equal(cleanPhoto({ ...good, takenAt: 'yesterday' }).takenAt, null);
-  assert.equal(cleanPhoto({ ...good, positionFrom: 'device' }).positionFrom, 'device');
   assert.equal(cleanPhoto({ ...good, positionFrom: 'guess' }).positionFrom, 'map');
   assert.throws(() => cleanPhoto({ ...good, attachmentId: '../1' }), /not uploaded/);
   assert.throws(() => cleanPhoto({ ...good, lat: null, lon: undefined }), /click the map/);

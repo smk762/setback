@@ -108,6 +108,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   `window.__bridge?.callBridge` exists; local runs use the engine directly.
 - The Custom UI CSP blocks external URLs. Tiles are bundled in the resource and read with range requests from
   Forge's CDN (verified working). Keep the resource well under 100 MB.
+- The Custom UI frame is given camera, clipboard-write, display-capture, fullscreen and microphone, and its sandbox
+  allows downloads. It is **not** given geolocation, so `navigator.geolocation` always fails inside Jira (confirmed on
+  a phone, 2 Dec 2026; see the Forge "Custom UI iframe" page). Do not build on the device's position.
 - Forge sizes the iframe to its content: use fixed px heights, never `vh`. Leaflet needs `invalidateSize()` on resize
   (a ResizeObserver is in place).
 - A resolver failure must not stop the draw tools from loading; keep UI setup independent of resolver calls.

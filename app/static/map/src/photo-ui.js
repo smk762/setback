@@ -120,7 +120,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   };
   const setPosition = (lon, lat, from) => {
     position = { lon, lat, from };
-    const how = { photo: "from the photo's GPS tag", device: "from this device's position", map: 'placed on the map' }[from];
+    const how = from === 'photo' ? "from the photo's GPS tag" : 'placed on the map';
     where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. ${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map to move it.'}`;
     where.className = 'muted';
     showAt([lon, lat]);
@@ -147,25 +147,6 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   document.getElementById('photo-take').addEventListener('click', () => pick(true));
   document.getElementById('photo-choose').addEventListener('click', () => pick(false));
   // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
-  // `quiet` is the try made by itself after a photo is taken in the field view: it says nothing if it fails.
-  const useDevice = (quiet = false) => {
-    if (!chosen) return say('Take or choose a photo first.', true);
-    if (!navigator.geolocation) return quiet || say('This device does not offer its position here. Move the map instead.', true);
-    if (!quiet) say('Finding this device…');
-    const photoThen = chosen;
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (chosen !== photoThen || (quiet && position?.from !== 'map')) return; // the user moved on, or a better position arrived
-        if (!inExtent(coords.longitude, coords.latitude)) return quiet || say('This device is outside the area this map covers. Move the map to where the photo was taken.', true);
-        setPosition(coords.longitude, coords.latitude, 'device');
-        say(`Placed at this device's position, accurate to about ${Math.round(coords.accuracy)} m. Move the map to adjust it.`);
-      },
-      () => quiet || say('The position of this device is not available here. Move the map to where the photo was taken.', true),
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
-    );
-  };
-  document.getElementById('photo-here').addEventListener('click', () => useDevice(false));
-
   open.addEventListener('click', () => {
     if (!form.hidden) return close();
     form.hidden = false;
@@ -195,16 +176,16 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
-      // Field view: there is always a position. It starts at the middle of the map (the job the crew came to),
-      // moves to the device's position if the phone gives one, and follows the map as the crew adjusts it.
+      // Field view: there is always a position. It starts at the middle of the map (the job the crew came to)
+      // and follows the map as the crew moves it under the pin. The phone's own position cannot be used: Jira
+      // does not pass location access to an app's frame.
       const [lon, lat] = mapCentre();
       setPosition(lon, lat, 'map');
-      useDevice(true);
     } else {
       where.className = 'bad';
       where.textContent = exif.lon != null
         ? "The photo's GPS position is outside the area this map covers. Tap the map where it was taken."
-        : 'This photo has no GPS position (phone browsers often remove it). Tap the map where it was taken, or use this device\'s position.';
+        : 'This photo has no GPS position (phone browsers often remove it). Tap the map where it was taken.';
     }
     say('');
     caption.focus();

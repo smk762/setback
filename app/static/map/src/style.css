@@ -216,9 +216,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos td button { padding: 2px 8px !important; font-size: 12px !important; }
 #photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
 
-/* Photo capture: the source buttons. On a wide screen the file chooser opens by itself, so only "Use my
-   position" is of use there. */
-#photo-form .source { margin-bottom: 6px; }
+/* Photo capture: the source buttons, for a phone. On a wide screen the file chooser opens by itself. */
+#photo-form .source { margin-bottom: 6px; display: none; }
 #photo-take { display: none; }
 
 /* ---- Phone layout (field use) -----------------------------------------------------------------------
@@ -247,7 +246,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #photo-take { display: block; }
   #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
   #photo-form .source { grid-template-columns: 1fr 1fr; }
-  #photo-form #photo-here { grid-column: 1 / -1; }
   #photo-form label { font-size: 13px; gap: 4px; }
   #photo-form input[type='text'], #photo-form select { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
   #photo-form button { min-height: 48px; font-size: 16px !important; }
@@ -298,7 +296,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #photo-form img:not([src]) { display: none; }
 #app.field #photo-take { display: block; }
 #app.field #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
-#app.field #photo-form .source { grid-template-columns: 1fr 1fr 1fr; }
+#app.field #photo-form .source { grid-template-columns: 1fr 1fr; }
 #app.field #photo-form input[type='text'] { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
 #app.field #photo-form button { min-height: 48px; font-size: 15px !important; }
 #app.field #photo-form #photo-save { min-height: 56px; font-size: 17px !important; font-weight: 600; }
@@ -315,7 +313,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #map.placing::before {
   content: ''; position: absolute; left: 50%; top: 50%; z-index: 899; width: 8px; height: 4px; margin: -2px 0 0 -4px; border-radius: 50%; background: rgba(0, 0, 0, .45); pointer-events: none;
 }
-.locate-tool a { font-size: 20px; line-height: 30px; text-align: center; color: #0c66e4; }
 #map-note { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 950; max-width: 86%; padding: 8px 12px; border-radius: 6px; background: rgba(23, 43, 77, .92); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
 #app.field .leaflet-touch .leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 22px; }
 #app.field .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
@@ -334,3 +331,5 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #item-photos .thumb span { font-size: 12px; color: var(--muted); }
 #item-photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
 #app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
+@media (max-width: 640px) { #photo-form .source { display: grid; } }
+#app.field #photo-form .source { display: grid; }
