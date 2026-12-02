@@ -1,0 +1,179 @@
+// Field photos in the page: loading a picture for the info dialog, adding a photo from a work item, and
+// exporting the photo layer as GeoJSON.
+// In Jira the picture is uploaded to the work item, and read back, as the signed-in user through the Forge
+// bridge. Local runs keep small copies in localStorage so the same screens can be exercised.
+import { readExif, KIND_LABEL, PHOTO_KINDS } from '../../../src/geo/photos.js';
+
+const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
+const MAX_SIDE = 1600; // pictures are scaled down before upload: quick on a phone connection, still readable
+const localFiles = {
+  read() { try { return JSON.parse(localStorage.getItem('geo-photo-files-local')) ?? {}; } catch { return {}; } },
+  write(files) { try { localStorage.setItem('geo-photo-files-local', JSON.stringify(files)); } catch { /* storage full or unavailable */ } },
+};
+const dataUrl = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+const cache = new Map();
+/** A URL an <img> can show for a photo reference: "attachment:<id>" or an embedded data: image. */
+export function loadPhoto(ref) {
+  if (ref.startsWith('data:image/')) return Promise.resolve(ref);
+  if (!cache.has(ref)) cache.set(ref, fetchAttachment(ref.replace('attachment:', '')).catch((e) => { cache.delete(ref); throw e; }));
+  return cache.get(ref);
+}
+async function fetchAttachment(id) {
+  if (!/^\d+$/.test(id)) throw new Error('Not a photo reference.');
+  if (!IN_FORGE) {
+    const url = localFiles.read()[id];
+    if (!url) throw new Error('This picture is a Jira attachment; it can be shown when the app runs in Jira.');
+    return url;
+  }
+  const { requestJira } = await import('@forge/bridge');
+  // redirect=false asks Jira for the bytes themselves instead of a link to its media store.
+  const res = await requestJira(`/rest/api/3/attachment/content/${id}?redirect=false`);
+  if (!res.ok) throw new Error(res.status === 404 ? 'The picture is no longer attached to the work item.' : `Jira did not return the picture (HTTP ${res.status}).`);
+  return URL.createObjectURL(await res.blob());
+}
+
+/** Scale a picture down to MAX_SIDE as a JPEG. A picture the browser cannot decode is returned as it is. */
+async function shrink(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (blob) return blob;
+  } catch { /* fall through */ }
+  if (file.size > 4_000_000) throw new Error('This picture could not be scaled down and is over 4 MB. Take it as a JPEG and try again.');
+  return file;
+}
+
+async function upload(blob, fileName) {
+  if (!IN_FORGE) {
+    const id = String(Date.now());
+    localFiles.write({ ...localFiles.read(), [id]: await dataUrl(blob) });
+    return id;
+  }
+  const { requestJira, view } = await import('@forge/bridge');
+  const issueId = (await view.getContext())?.extension?.issue?.id;
+  if (!issueId) throw new Error('A photo can only be added from a work item.');
+  const form = new FormData();
+  form.append('file', new File([blob], fileName, { type: blob.type || 'image/jpeg' })); // Jira requires the field to be named "file"
+  const res = await requestJira(`/rest/api/3/issue/${issueId}/attachments`, { method: 'POST', body: form, headers: { Accept: 'application/json' } });
+  if (res.status === 403) throw new Error('You need permission to add attachments to this work item.');
+  if (res.status === 413) throw new Error('Jira refused the picture as too large.');
+  if (!res.ok) throw new Error(`Jira did not accept the picture (HTTP ${res.status}).`);
+  const [attachment] = await res.json();
+  return String(attachment.id);
+}
+
+/**
+ * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
+ * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
+ */
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
+  const open = document.getElementById('photo-open');
+  const form = document.getElementById('photo-form');
+  const file = document.getElementById('photo-file');
+  const preview = document.getElementById('photo-preview');
+  const where = document.getElementById('photo-where');
+  const caption = document.getElementById('photo-caption');
+  const kind = document.getElementById('photo-kind');
+  const save = document.getElementById('photo-save');
+  const msg = document.getElementById('photo-msg');
+  open.hidden = false;
+  for (const k of PHOTO_KINDS) kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
+
+  let chosen = null; // { file, exif }
+  let position = null; // { lon, lat, from }
+  const say = (text, bad = false) => {
+    msg.textContent = text;
+    msg.className = bad ? 'bad' : 'muted';
+  };
+  const setPosition = (lon, lat, from) => {
+    position = { lon, lat, from };
+    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${from === 'photo' ? "from the photo's GPS tag" : 'placed on the map'}. Click the map to move it.`;
+    where.className = 'muted';
+    showAt([lon, lat]);
+  };
+  const close = () => {
+    form.hidden = true;
+    pickOnMap(null);
+    chosen = position = null;
+    file.value = '';
+    caption.value = '';
+    preview.removeAttribute('src');
+    showAt(null);
+  };
+
+  open.addEventListener('click', () => {
+    if (!form.hidden) return close();
+    form.hidden = false;
+    say('');
+    where.textContent = 'Choose a photo first.';
+    file.click(); // on a phone this offers the camera
+  });
+  document.getElementById('photo-cancel').addEventListener('click', close);
+
+  file.addEventListener('change', async () => {
+    const picked = file.files[0];
+    if (!picked) return;
+    if (!picked.type.startsWith('image/')) return say('Choose a picture file.', true);
+    const exif = readExif(await picked.slice(0, 256 * 1024).arrayBuffer()); // EXIF sits at the start of the file
+    chosen = { file: picked, exif };
+    preview.src = URL.createObjectURL(picked);
+    position = null;
+    pickOnMap((lon, lat) => setPosition(lon, lat, 'map'));
+    if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
+    else {
+      where.className = 'bad';
+      where.textContent = exif.lon != null
+        ? "The photo's GPS position is outside the area this map covers. Click the map where it was taken."
+        : 'This photo has no GPS position. Click the map where it was taken.';
+    }
+    say('');
+    caption.focus();
+  });
+
+  save.addEventListener('click', async () => {
+    if (!chosen) return say('Choose a photo first.', true);
+    if (!position) return say('Click the map where the photo was taken.', true);
+    if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
+    save.disabled = true;
+    save.classList.add('busy');
+    try {
+      say('Uploading the photo to the work item…');
+      const blob = await shrink(chosen.file);
+      const fileName = chosen.file.name.replace(/\.[^.]+$/, '') + (blob === chosen.file ? chosen.file.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
+      const attachmentId = await upload(blob, fileName);
+      say('Placing it on the map…');
+      await api('addPhoto', { attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
+      say('Photo added. Reloading the map…');
+      location.reload();
+    } catch (e) {
+      say(`Not added: ${e?.message ?? e}`, true);
+      save.disabled = false;
+      save.classList.remove('busy');
+    }
+  });
+}
+
+/** Offer the photo layer as a GeoJSON file. The same file can be uploaded as a layer in Map data. */
+export function setupPhotoExport(layer) {
+  const button = document.getElementById('photo-export');
+  button.hidden = false;
+  button.textContent = `Export ${layer.features.length} photo${layer.features.length === 1 ? '' : 's'} (GeoJSON)`;
+  button.addEventListener('click', () => {
+    const collection = { type: 'FeatureCollection', name: 'Field photos', crs_note: 'GDA2020 longitude/latitude (EPSG:7844)', features: layer.features };
+    const text = JSON.stringify(collection, null, 1);
+    window.__spike.photoExport = collection;
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'application/geo+json' })), download: 'field-photos.geojson' });
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
+}
