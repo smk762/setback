@@ -164,3 +164,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs th[data-sort]:hover { color: var(--fg); }
 #jobs th[aria-sort='ascending']::after { content: ' ▲'; }
 #jobs th[aria-sort='descending']::after { content: ' ▼'; }
+/* Map data dialog */
+.modal { overflow-y: auto; }
+.modal h3 { font-size: 13px; margin: 6px 0 0; }
+#data .card { margin-bottom: 24px; }
+#data .table-wrap { max-height: 230px; }
+#data .controls.upload label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+#data .controls.upload label.tick { display: flex; align-items: center; gap: 6px; color: var(--fg); }
+#data .controls.upload input[type='text'] { width: 15em; }
+#data .controls.upload input[type='number'] { width: 5em; }
+#data td button { white-space: nowrap; }

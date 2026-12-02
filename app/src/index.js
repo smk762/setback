@@ -7,13 +7,18 @@ import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
 import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
 import { assetIndex, exerciseAssets } from './geo/layers/exercise-assets.js';
+import { CATALOGUE } from './geo/sources/catalogue.js';
+import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
+import { measureCrs } from './geo/crs.js';
+import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
+import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
 const resolver = new Resolver();
-const indexed = checkedLayers.map(indexLayer); // bundled demo layers; an admin-managed store replaces this
+const bundledIndexed = checkedLayers.map(indexLayer); // the bundled demo layers; site layers are added per call
 
 // Same CommonJS interop caution for @forge/api.
 const forgeApi = ForgeApi.default?.asUser ? ForgeApi.default : ForgeApi;
@@ -40,11 +45,149 @@ async function writeProperty(issueId, value) {
   throw new Error(`Jira did not accept the job (HTTP ${res.status}).`);
 }
 
-// Restricted layers never leave the server. Site style settings, if any, are laid over the default styles.
+// --- Site layers: added by an administrator, kept in app storage ------------------------------------
+// `site-layers` lists the layer ids with a version number; each layer has a description at `site-layer:<id>`
+// and its features in pieces at `site-layer:<id>:<n>`. A warm function keeps the built set until the version moves.
+const SITE_INDEX_KEY = 'site-layers';
+const siteLayerKey = (id, n) => `site-layer:${id}${n == null ? '' : `:${n}`}`;
+let siteCache = { version: null, layers: [], indexed: [] };
+
+async function siteIndex() {
+  return (await kvs.get(SITE_INDEX_KEY)) ?? { version: 0, ids: [] };
+}
+async function siteLayers() {
+  const index = await siteIndex();
+  if (siteCache.version === index.version) return siteCache;
+  const layers = (await Promise.all(index.ids.map(async (id) => {
+    const meta = await kvs.get(siteLayerKey(id));
+    if (!meta) return null;
+    const pieces = await Promise.all(Array.from({ length: meta.chunks }, (_, n) => kvs.get(siteLayerKey(id, n))));
+    return { ...meta, features: pieces.flatMap((piece) => piece?.features ?? []) };
+  }))).filter(Boolean);
+  siteCache = { version: index.version, layers, indexed: layers.filter((l) => !l.context).map(indexLayer) };
+  return siteCache;
+}
+/** Every layer a job is checked against: the bundled ones and the site's own. */
+async function allIndexed() {
+  try { return [...bundledIndexed, ...(await siteLayers()).indexed]; } catch (e) {
+    console.error(`site layers could not be read: ${e?.message ?? e}`);
+    return bundledIndexed;
+  }
+}
+/** Every layer a browser may be given. Restricted layers never leave the server. */
+async function allPublic() {
+  const site = await siteLayers().then((s) => s.layers, () => []);
+  return [...publicLayers, ...site.filter((l) => !l.restricted)];
+}
+
+// Site style settings, if any, are laid over the default styles.
 resolver.define('getLayers', async () => {
   let overrides = null;
   try { overrides = await kvs.get(STYLES_STORAGE_KEY); } catch { /* defaults are drawn */ }
-  return applyStyles(publicLayers, overrides);
+  return applyStyles(await allPublic(), overrides);
+});
+
+const summary = ({ features, ...meta }) => meta;
+async function requireAdmin() {
+  if (!(await isAdmin())) throw new Error('Only a Jira administrator can change the map data.');
+}
+async function storeLayer(meta, features, index) {
+  if (index.ids.length >= MAX_SITE_LAYERS && !index.ids.includes(meta.id)) throw new Error(`A site can hold ${MAX_SITE_LAYERS} added layers. Remove one first.`);
+  const chunks = chunkFeatures(features);
+  await Promise.all(chunks.map((piece, n) => kvs.set(siteLayerKey(meta.id, n), { features: piece })));
+  const stored = { ...meta, crs: 'EPSG:7844', featureCount: features.length, chunks: chunks.length, addedAt: new Date().toISOString() };
+  await kvs.set(siteLayerKey(meta.id), stored);
+  await kvs.set(SITE_INDEX_KEY, { version: index.version + 1, ids: [...new Set([...index.ids, meta.id])] });
+  return stored;
+}
+
+// A catalogue fetch that is too big is a matter of zooming in, not of editing a file.
+const storeLayerForView = (meta, features, index) =>
+  storeLayer(meta, features, index).catch((e) => {
+    if (/larger than|too detailed/.test(e?.message ?? '')) throw new Error(`${meta.name}: there is too much data in this view to store. Zoom in and try again.`);
+    throw e;
+  });
+
+/** What the "Map data" dialog shows: the site's layers, the catalogue, and whether this user may change them. */
+resolver.define('getMapData', async () => {
+  const [canEdit, site] = await Promise.all([isAdmin().catch(() => false), siteLayers().then((s) => s.layers, () => [])]);
+  return {
+    canEdit,
+    limits: { layers: MAX_SITE_LAYERS, features: MAX_FEATURES },
+    layers: site.map(summary),
+    bundled: publicLayers.map((l) => ({ id: l.id, name: l.name, featureCount: l.features.length, source: l.source })),
+    catalogue: CATALOGUE.map((c) => ({ id: c.id, name: c.name, about: c.about, source: c.source, licence: c.licence, attribution: c.attribution, terms: c.terms, rule: c.layer.rule, bufferM: c.layer.bufferM, context: Boolean(c.layer.context) })),
+  };
+});
+
+// Upload: the page sends the description first, then the features in pieces small enough for one call, then
+// asks for the layer to be switched on. Pieces wait under an upload key until then.
+resolver.define('uploadLayer', async ({ payload }) => {
+  await requireAdmin();
+  const index = await siteIndex();
+  if (payload?.step === 'start') {
+    const meta = cleanLayerMeta(payload.layer);
+    const uploadId = layerId(meta.name, index.ids);
+    await kvs.set(`site-upload:${uploadId}`, { meta, pieces: 0, features: 0 });
+    return { uploadId };
+  }
+  const uploadId = String(payload?.uploadId ?? '');
+  const upload = /^site-[a-z0-9-]{1,48}$/.test(uploadId) ? await kvs.get(`site-upload:${uploadId}`) : null;
+  if (!upload) throw new Error('The upload was not found. Start it again.');
+  if (payload.step === 'piece') {
+    const features = cleanFeatures(payload.features, { nameField: payload.nameField });
+    if (upload.features + features.length > MAX_FEATURES) throw new Error(`The layer has more than ${MAX_FEATURES} features. Split it, or cut it to the area you work in.`);
+    await kvs.set(`site-upload:${uploadId}:${upload.pieces}`, { features });
+    await kvs.set(`site-upload:${uploadId}`, { ...upload, pieces: upload.pieces + 1, features: upload.features + features.length });
+    return { received: upload.features + features.length };
+  }
+  if (payload.step === 'finish') {
+    const pieces = await Promise.all(Array.from({ length: upload.pieces }, (_, n) => kvs.get(`site-upload:${uploadId}:${n}`)));
+    const features = pieces.flatMap((piece) => piece?.features ?? []);
+    if (!features.length) throw new Error('The file has no features with a geometry.');
+    const stored = await storeLayer({ id: uploadId, ...upload.meta, style: upload.meta.style ?? paletteStyle(index.ids.length), origin: 'upload', accuracyM: null }, features, index);
+    await Promise.all([kvs.delete(`site-upload:${uploadId}`), ...pieces.map((_, n) => kvs.delete(`site-upload:${uploadId}:${n}`))]);
+    return { layer: stored };
+  }
+  throw new Error('Unknown upload step.');
+});
+
+// Catalogue: fetch a listed public dataset for the area on the administrator's map and keep it as a site layer.
+resolver.define('addCatalogueLayer', async ({ payload }) => {
+  await requireAdmin();
+  const entry = CATALOGUE.find((c) => c.id === payload?.id);
+  if (!entry) throw new Error('That dataset is not in the catalogue.');
+  const bbox = cleanBbox(payload.bbox);
+  const crs = measureCrs(entry.zone);
+  const raw = await queryService({ base: entry.base, service: entry.service, where: entry.where, fields: entry.fields, bbox, crs, fetchFn: forgeApi.fetch ?? fetch, maxFeatures: MAX_FEATURES });
+  // Thinned to 2 m and rounded to 6 decimals: well inside the datasets' stated accuracy.
+  const features = raw.flatMap((f) => {
+    try {
+      const geometry = f.geometry && esriToGeometry(f.geometry, crs.inverse);
+      if (!geometry) return [];
+      return [turf.truncate(turf.simplify(turf.feature(geometry, entry.props(f.attributes ?? {})), { tolerance: 2 / 111_195, highQuality: true }), { precision: 6 })];
+    } catch {
+      return []; // a shape that cannot be read is left out; `skipped` reports how many
+    }
+  });
+  if (!features.length) throw new Error(`${entry.name}: nothing is published for the area on your map.`);
+  const index = await siteIndex();
+  const stored = await storeLayerForView({
+    id: `site-${entry.id}`, name: entry.name, ...entry.layer, style: entry.style, source: entry.source, attribution: entry.attribution,
+    terms: entry.terms, licence: entry.licence, filter: entry.where, origin: 'catalogue', catalogueId: entry.id, area: bbox, fetchedOn: new Date().toISOString().slice(0, 10),
+  }, features, index);
+  return { layer: stored, skipped: raw.length - features.length };
+});
+
+resolver.define('removeSiteLayer', async ({ payload }) => {
+  await requireAdmin();
+  const index = await siteIndex();
+  const id = String(payload?.id ?? '');
+  if (!index.ids.includes(id)) throw new Error('That layer is not one this site added.');
+  const meta = await kvs.get(siteLayerKey(id));
+  await kvs.set(SITE_INDEX_KEY, { version: index.version + 1, ids: index.ids.filter((x) => x !== id) });
+  await Promise.all([kvs.delete(siteLayerKey(id)), ...Array.from({ length: meta?.chunks ?? 0 }, (_, n) => kvs.delete(siteLayerKey(id, n)))]);
+  return { removed: id };
 });
 
 // --- Site-wide layer styles: read by everyone, changed by Jira administrators only ----------------
@@ -55,18 +198,18 @@ async function isAdmin() {
 resolver.define('getStyleSettings', async () => ({
   canEdit: await isAdmin().catch(() => false),
   custom: Object.keys((await kvs.get(STYLES_STORAGE_KEY)) ?? {}),
-  defaults: Object.fromEntries(publicLayers.map((l) => [l.id, l.style])),
+  defaults: Object.fromEntries((await allPublic()).map((l) => [l.id, l.style])),
 }));
 resolver.define('saveStyles', async ({ payload }) => {
   if (!(await isAdmin())) throw new Error('Only a Jira administrator can change the layer styles.');
   // `null` puts every layer back to its default.
   if (payload?.styles == null) return (await kvs.delete(STYLES_STORAGE_KEY), { saved: 0 });
-  const styles = cleanStyles(payload.styles, publicLayers.map((l) => l.id));
+  const styles = cleanStyles(payload.styles, (await allPublic()).map((l) => l.id));
   await kvs.set(STYLES_STORAGE_KEY, styles);
   return { saved: Object.keys(styles).length };
 });
 
-resolver.define('checkGeometry', ({ payload }) => checkJobParts(validateJob(payload?.geometry), indexed));
+resolver.define('checkGeometry', async ({ payload }) => checkJobParts(validateJob(payload?.geometry), await allIndexed()));
 
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
@@ -79,7 +222,7 @@ resolver.define('saveJob', async ({ payload, context }) => {
   const geometry = validateJob(payload?.geometry);
   const record = {
     geometry,
-    findings: checkJobParts(geometry, indexed),
+    findings: checkJobParts(geometry, await allIndexed()),
     measureCrs: measureCrsOf(geometry),
     savedAt: new Date().toISOString(),
   };
@@ -150,6 +293,7 @@ resolver.define('importRegister', async ({ payload, context }) => {
   const geometry = chooseGeometry(items, payload?.choices, exerciseAssets.features);
   const registerName = String(payload?.fileName ?? '').replace(/[^\w .()-]/g, '').slice(0, 80);
   const savedAt = new Date().toISOString();
+  const indexed = await allIndexed();
   const records = geometry.map(({ geometry: g }) =>
     g ? { geometry: g, findings: checkJobParts(g, indexed), measureCrs: measureCrsOf(g), savedAt } : null,
   );
