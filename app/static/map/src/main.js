@@ -726,6 +726,55 @@ map.addControl(new (L.Control.extend({
     if (infoOn) showInfo(at);
   });
 }
+// Enlarge the map. Real full screen is used where the browser and the page Jira puts the app in allow it.
+// Where they do not (an iPhone, for one), the map is made as tall as the screen instead, and the page is
+// scrolled so it fills the view. Pressing the button again puts it back.
+{
+  let button;
+  const mapBox = map.getContainer();
+  const isBig = () => document.fullscreenElement === mapBox || mapBox.classList.contains('tall');
+  const mark = () => {
+    const on = isBig();
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.title = on ? 'Shrink the map back' : 'Enlarge the map';
+    button.textContent = on ? '⤡' : '⤢';
+    spike.mapBig = on;
+    map.invalidateSize();
+  };
+  const tall = (on) => {
+    mapBox.classList.toggle('tall', on);
+    // Fixed pixels, not vh: Jira sizes the app's frame to its content, so a viewport unit would feed back.
+    mapBox.style.height = on ? `${Math.max(420, Math.min(1100, (window.screen?.availHeight ?? 800) - 110))}px` : '';
+    if (on) mapBox.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    mark();
+  };
+  const toggle = async () => {
+    if (document.fullscreenElement === mapBox) return document.exitFullscreen();
+    if (mapBox.classList.contains('tall')) return tall(false);
+    try {
+      if (!document.fullscreenEnabled || !mapBox.requestFullscreen) throw new Error('no full screen here');
+      await mapBox.requestFullscreen();
+    } catch {
+      tall(true);
+    }
+  };
+  document.addEventListener('fullscreenchange', mark);
+  map.addControl(new (L.Control.extend({
+    options: { position: 'topright' }, // the left column is full on a phone
+    onAdd() {
+      const bar = L.DomUtil.create('div', 'leaflet-bar leaflet-control enlarge-tool');
+      button = L.DomUtil.create('a', '', bar);
+      button.href = '#';
+      button.id = 'map-enlarge';
+      button.setAttribute('role', 'button');
+      L.DomEvent.disableClickPropagation(bar);
+      L.DomEvent.on(button, 'click', (e) => { L.DomEvent.preventDefault(e); toggle(); });
+      mark();
+      return bar;
+    },
+  }))());
+}
 // Picking a draw, edit or removal tool puts the info tool down.
 map.on('pm:drawstart pm:globaleditmodetoggled pm:globalremovalmodetoggled', (e) => { if (e.enabled !== false) setInfo(false); });
 
