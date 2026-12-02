@@ -41,7 +41,7 @@ test('real layers sit in and around the working area; exercise layers are inside
 });
 
 test('context layers are drawn but not checked', () => {
-  assert.deepEqual(demoLayers.filter((l) => l.context).map((l) => l.id), ['act-bushfire-prone', 'ex-burnt-area']);
+  assert.deepEqual(demoLayers.filter((l) => l.context).map((l) => l.id), ['act-bushfire-prone', 'ex-assets', 'ex-burnt-area']);
   assert.ok(checkedLayers.every((l) => !l.context));
 });
 
