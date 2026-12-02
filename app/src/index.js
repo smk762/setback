@@ -372,6 +372,25 @@ resolver.define('linkRegister', async ({ payload, context }) => {
   return { links: results.filter(Boolean).length, linksFailed: results.filter((ok) => !ok).length };
 });
 
+// Delete a work item from the project page's table. The project comes from the context; the key from the page
+// must belong to it, and Jira is asked which project the item is really in before anything is removed. The
+// delete runs as the user, so Jira's own Delete issues permission decides.
+resolver.define('deleteWorkItem', async ({ payload, context }) => {
+  const project = projectOf(context);
+  const key = String(payload?.key ?? '');
+  if (!project?.id || !/^[A-Za-z][A-Za-z0-9_]{1,19}-\d{1,9}$/.test(key)) throw new Error('That work item is not in this project.');
+  const found = await jira(route`/rest/api/3/issue/${key}?fields=project`);
+  if (found.status === 404) return { deleted: key }; // already gone
+  if (!found.ok) throw new Error(`Jira could not read ${key} (HTTP ${found.status}).`);
+  const issue = await found.json();
+  if (String(issue.fields?.project?.id) !== String(project.id)) throw new Error('That work item is not in this project.');
+  const res = await jira(route`/rest/api/3/issue/${issue.id}`, { method: 'DELETE' });
+  if (res.status === 403 || res.status === 401) throw new Error('You need the Delete issues permission in this project.');
+  if (!res.ok) throw new Error(`Jira did not delete it (HTTP ${res.status}).`);
+  await kvs.delete(storageKey(issue.id));
+  return { deleted: key };
+});
+
 /** Every job in the project that has a location, for the project map. */
 resolver.define('listJobs', async ({ context }) => {
   const project = projectOf(context);

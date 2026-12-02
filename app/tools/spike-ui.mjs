@@ -194,6 +194,12 @@ imp.jobsTable = {
   title: await pp.locator('#jobs-title').textContent(),
   legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => k.textContent.trim())),
 };
+// Jump links, the map's side gutter, and deleting a row (with its second confirmation).
+await pp.click('#jobs-jump');
+await pp.waitForTimeout(500);
+imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
+await pp.click('#map-jump');
+await pp.waitForTimeout(400);
 const firstKey = () => pp.locator('#jobs-rows tr td:first-child').first().textContent();
 imp.sort = { byKey: await firstKey() };
 await pp.click('#jobs th[data-sort="findings"]');
@@ -299,6 +305,17 @@ await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
 await pp.click('#reg-create');
 await pp.waitForFunction(() => /already been imported/.test(document.getElementById('reg-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 imp.secondImportMsg = await pp.locator('#reg-msg').textContent();
+// Deleting a row asks a second time, then removes the work item (last, so the counts above are not disturbed).
+await pp.click('#reg-cancel').catch(() => {});
+const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
+await lastRow.locator('button', { hasText: 'Delete' }).click();
+imp.del = { stillThere: await pp.locator('#jobs-rows tr').count() };
+await lastRow.locator('button', { hasText: 'Keep' }).click();
+await lastRow.locator('button', { hasText: 'Delete' }).click();
+await lastRow.locator('button.danger').click();
+await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.del.after = await pp.locator('#jobs-rows tr').count();
+imp.del.msg = await pp.locator('#jobs-msg').textContent();
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 imp.errors = NO_TILES ? ppErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : ppErrors;
 
@@ -350,6 +367,8 @@ const checks = {
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
   'map data: an upload without a source, credit and licence tick is refused': /credited|licence/.test(imp.data?.refused ?? ''),
   'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Added "check reserves": 1 features/.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
+  'layout: Jobs table jumps to the table, and the map has a gutter on each side': imp.jump?.tableTop < 700 && imp.jump.gutter >= 20,
+  'jobs table: Delete asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,

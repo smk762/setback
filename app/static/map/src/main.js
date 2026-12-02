@@ -80,6 +80,7 @@ async function api(name, payload) {
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
   if (name === 'listJobs') return localJobs.read();
+  if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
     const from = payload.start ?? 0;
@@ -834,7 +835,36 @@ function listJobsUnderMap() {
       row.title = 'This job is outside the area this map covers';
       summary.append(Object.assign(document.createElement('div'), { className: 'bad', textContent: 'Outside the area this map covers, so it is not drawn. Open the work item to replace its location.' }));
     }
-    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus));
+    // Delete asks once more in the row itself: the work item is removed from Jira, not just from the map.
+    const actions = document.createElement('td');
+    const button = (text, cls, onClick) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: cls });
+      b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
+      return b;
+    };
+    const offer = () => actions.replaceChildren(button('Delete', '', () => {
+      actions.replaceChildren(
+        button(`Delete ${job.key}`, 'danger', async (b) => {
+          b.disabled = true;
+          b.classList.add('busy');
+          const note = document.getElementById('jobs-msg');
+          try {
+            await api('deleteWorkItem', { key: job.key });
+            note.className = 'muted';
+            note.textContent = `${job.key} was deleted from Jira.`;
+            await showProjectJobs({ keepView: true });
+          } catch (e) {
+            note.className = 'bad';
+            note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
+            offer();
+          }
+        }),
+        button('Keep', '', offer),
+      );
+    }));
+    offer();
+    actions.title = 'Delete this work item from Jira';
+    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), actions);
     const go = () => {
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
@@ -845,16 +875,20 @@ function listJobsUnderMap() {
     return row;
   }));
 }
-async function showProjectJobs() {
+async function showProjectJobs({ keepView = false } = {}) {
   projectJobs = await api('listJobs');
   spike.projectJobs = projectJobs.length;
   for (const update of countLabels) update(projectJobs);
   const bounds = drawJobs();
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+  if (bounds.isValid() && !keepView) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
   return projectJobs;
 }
 async function startProjectPage() {
   document.getElementById('app').classList.add('project');
+  const jump = document.getElementById('jobs-jump');
+  jump.hidden = false;
+  jump.addEventListener('click', () => document.getElementById('jobs').scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
   // Map data: adding and removing layers. Also for administrators only, and checked again on the server.
