@@ -27,7 +27,14 @@ const setStatus = () => {
 let local;
 async function api(name, payload) {
   // @forge/bridge throws on import outside Atlassian products, so load it only inside Forge.
-  if (IN_FORGE) return (await import('@forge/bridge')).invoke(name, payload);
+  if (IN_FORGE) {
+    try {
+      return await (await import('@forge/bridge')).invoke(name, payload);
+    } catch (e) {
+      // Forge puts its own wording in front of the message a resolver threw; show ours alone.
+      throw new Error(String(e?.message ?? e).replace(/^There was an error invoking the function - /, ''));
+    }
+  }
   local ??= await Promise.all([
     import('../../../src/geo/checks.js'),
     import('../../../src/geo/layers/index.js'),
@@ -73,7 +80,7 @@ async function api(name, payload) {
   }
   // Local stand-ins for field photos: records in localStorage, pictures kept by photo-ui.js.
   if (name === 'addPhoto') {
-    const record = { ...local.photos.cleanPhoto(payload), issueId: '1', issueKey: 'LOCAL-ISSUE', addedAt: new Date().toISOString() };
+    const record = { ...local.photos.cleanPhoto(payload), issueId: '1', issueKey: payload.issueKey ?? 'LOCAL-ISSUE', addedAt: new Date().toISOString() };
     localPhotos.write([...localPhotos.read(), record]);
     return { photo: record };
   }
@@ -277,7 +284,7 @@ const DASH = { solid: null, dashed: '8 5', dotted: '1 5', dashdot: '10 4 2 4' };
 const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, dashArray: DASH[style.line] ?? null });
 
 const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 5a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>';
-const photoIcon = (extra = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}">${CAMERA}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
 
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
@@ -292,7 +299,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     pointToLayer: (f, latlng) => {
       if (!f.properties?.photo) return L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 });
       // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
-      const pin = L.marker(latlng, { icon: photoIcon(), pmIgnore: true, keyboard: true, title: f.properties.name ?? 'Photo' });
+      const pin = L.marker(latlng, { icon: photoIcon('', color), pmIgnore: true, keyboard: true, title: f.properties.name ?? 'Photo' });
       pin.on('click', () => showInfo(latlng, { photosOnly: true }));
       return pin;
     },
@@ -528,7 +535,7 @@ let photoPick = null; // while a photo is being placed, map clicks set its posit
 // Info tool: with it on, a click lists everything under that point (jobs first, then layer features) in a
 // dialog over the map. It tests the click against the data, so faint area layers answer as well.
 let projectJobs = [];
-const PRETTY = { category: 'Kind', workItem: 'Work item', takenAt: 'Taken', addedAt: 'Added', positionFrom: 'Position', fileName: 'File', asset: 'Asset', severity: 'Severity', action: 'Action', ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
+const PRETTY = { category: 'Kind', workItem: 'Work item', takenAt: 'Taken', addedBy: 'Added by', addedAt: 'Added', positionFrom: 'Position', fileName: 'File', asset: 'Asset', severity: 'Severity', action: 'Action', ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
 const ruleText = (layer) => {
   if (layer.consult) return 'A job that meets this area gets advice to consult first. No site detail is held here.';
   if (layer.context) return 'Shown for context. Jobs are not checked against it.';
@@ -595,6 +602,37 @@ L.DomEvent.disableScrollPropagation(infoDialog);
 const closeInfo = () => { infoDialog.hidden = true; };
 infoDialog.addEventListener('click', (e) => { if (e.target === infoDialog) closeInfo(); }); // the dimmed surround
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInfo(); });
+// The two ways to take a field photo away, used in its dialog and in the photos table: off the map only (the
+// picture stays on the work item), or deleted from Jira as well, which asks a second time.
+function photoActions(attachmentId) {
+  const actions = Object.assign(document.createElement('div'), { className: 'actions' });
+  const act = (text, cls, onClick) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: cls });
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
+    return b;
+  };
+  const send = async (button, deleteAttachment) => {
+    for (const b of actions.querySelectorAll('button')) b.disabled = true;
+    button.classList.add('busy');
+    try {
+      await api('removePhoto', { attachmentId, deleteAttachment });
+      location.reload();
+    } catch (e) {
+      offer();
+      actions.append(Object.assign(document.createElement('p'), { className: 'bad', textContent: e?.message ?? String(e) }));
+    }
+  };
+  const offer = () => actions.replaceChildren(
+    Object.assign(act('Remove from map', '', (b) => send(b, false)), { title: 'Takes the photo off the map. The picture stays attached to the work item.' }),
+    Object.assign(act('Delete photo', '', () => actions.replaceChildren(
+      act('Delete the picture from Jira too', 'danger', (b) => send(b, true)),
+      act('Keep', '', offer),
+    )), { title: 'Takes the photo off the map and deletes the picture from the work item.' }),
+  );
+  offer();
+  return actions;
+}
+
 function showInfo(latlng, options) {
   const found = whatIsAt(latlng, options);
   spike.info = found.map((f) => f.title);
@@ -635,22 +673,8 @@ function showInfo(latlng, options) {
     const table = make('dl');
     for (const [k, v] of item.rows) if (v != null && v !== '') table.append(make('dt', k), make('dd', v));
     section.append(table, ...item.notes.map((n) => make('p', n)));
-    if (item.removePhoto) {
-      const remove = make('button', 'Remove from map');
-      remove.type = 'button';
-      remove.title = 'Takes the photo off the map. It stays attached to the work item.';
-      remove.addEventListener('click', async () => {
-        remove.disabled = true;
-        try {
-          await api('removePhoto', { attachmentId: item.removePhoto });
-          location.reload();
-        } catch (e) {
-          remove.disabled = false;
-          section.append(make('p', e?.message ?? String(e), 'bad'));
-        }
-      });
-      section.append(remove);
-    }
+    if (item.removePhoto) section.append(photoActions(item.removePhoto));
+    else if (item.photo) section.append(make('p', `This photo came in with the layer "${item.kind}". It goes when that layer is removed in Map data.`, 'muted'));
     card.append(section);
   }
   infoDialog.replaceChildren(card);
@@ -832,6 +856,41 @@ drawJobs = () => {
 // The same jobs as a table under the map. Clicking a row moves the map to that job.
 const STATUS_WORD = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' };
 const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+// Every photo on the map as a table: field photos first, then photos that came in with a layer. A row click
+// moves the map to the photo and opens it.
+const photoRows = layers.flatMap((layer) => layer.features.filter((f) => f.properties?.photo).map((feature) => ({ layer, feature })))
+  .sort((a, b) => Boolean(b.layer.photos) - Boolean(a.layer.photos));
+const photosByIssue = new Map();
+for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(feature.properties.workItem, (photosByIssue.get(feature.properties.workItem) ?? 0) + 1);
+{
+  const section = document.getElementById('photos');
+  section.hidden = !photoRows.length;
+  const field = photoRows.filter((r) => r.layer.photos).length;
+  document.getElementById('photos-title').textContent = `Photos on the map (${photoRows.length}${field < photoRows.length ? `: ${field} field photo${field === 1 ? '' : 's'}, ${photoRows.length - field} from layers` : ''})`;
+  const cell = (text) => Object.assign(document.createElement('td'), { textContent: text || '–' });
+  const time = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  document.getElementById('photos-rows').replaceChildren(...photoRows.map(({ layer, feature }) => {
+    const p = feature.properties;
+    const row = document.createElement('tr');
+    row.tabIndex = 0;
+    row.title = 'Show this photo on the map';
+    const actions = document.createElement('td');
+    if (layer.photos) actions.append(photoActions(p.photo.replace('attachment:', '')));
+    row.append(cell(p.name), cell(p.category ?? p.severity), cell(p.workItem), cell(time(p.takenAt)), cell(p.addedBy), cell(layer.photos ? 'Field photo' : `Layer: ${layer.name}`), actions);
+    const go = () => {
+      const [lon, lat] = feature.geometry.coordinates;
+      if (!map.hasLayer(overlays[layer.name])) map.addLayer(overlays[layer.name]);
+      map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false });
+      document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      showInfo(L.latLng(lat, lon), { photosOnly: true });
+      spike.photoRowWent = p.name;
+    };
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) go(); });
+    return row;
+  }));
+}
+
 // Click a column heading to sort by it; click again to reverse. Work item order is the default.
 const SORT_VALUE = {
   key: (j) => Number(String(j.key).split('-').pop()) || 0,
@@ -841,6 +900,7 @@ const SORT_VALUE = {
   due: (j) => j.dueDate ?? '9999', // soonest first, undated last
   summary: (j) => String(j.summary ?? '').toLowerCase(),
   status: (j) => String(j.workflowStatus ?? '').toLowerCase(),
+  photos: (j) => -(photosByIssue.get(j.key) ?? 0), // most first
 };
 const jobSort = { by: 'key', reverse: false };
 for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
@@ -925,7 +985,7 @@ function listJobsUnderMap() {
     }));
     offer();
     actions.title = 'Delete this work item from Jira';
-    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), actions);
+    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), cell(photosByIssue.get(job.key) ? String(photosByIssue.get(job.key)) : '–'), actions);
     const go = () => {
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
@@ -952,6 +1012,7 @@ async function startProjectPage() {
   document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
+  startAddPhoto(true);
   // Map data: adding and removing layers. Also for administrators only, and checked again on the server.
   api('getMapData')
     .then(async (data) => {
@@ -980,9 +1041,20 @@ async function startProjectPage() {
 const photosLayer = layers.find((l) => l.photos);
 if (photosLayer) import('./photo-ui.js').then(({ setupPhotoExport }) => setupPhotoExport(photosLayer));
 let photoMark = null;
-function startAddPhoto() {
+function startAddPhoto(project = false) {
   import('./photo-ui.js').then(({ setupAddPhoto }) => setupAddPhoto({
     api,
+    // On the project page: the jobs to choose from, and the one nearest a position (by its bounding box centre).
+    issues: project ? () => projectJobs : null,
+    nearestIssue: project ? (lon, lat) => {
+      let best = null;
+      for (const job of projectJobs) {
+        const [w, s, e, n] = turf.bbox(job.geojson);
+        const d = map.distance([lat, lon], [(s + n) / 2, (w + e) / 2]);
+        if (!best || d < best.d) best = { d, key: job.key };
+      }
+      return best?.key ?? null;
+    } : null,
     pickOnMap: (handler) => {
       photoPick = handler;
       if (handler) { map.pm.disableDraw(); setInfo(false); }

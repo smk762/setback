@@ -27,9 +27,14 @@ export function setupMapData({ api, data, getView }) {
   let working = false;
   let parsed = null; // features of the chosen file
 
-  const say = (text, bad = false) => {
-    msg.textContent = text;
-    msg.className = bad ? 'bad' : 'muted';
+  // Each part of the dialog reports beside its own buttons, so the result is in view where the click was:
+  // the catalogue at the top, the upload under its button, the layer list above Done.
+  const lines = { catalogue: msg, upload: document.getElementById('up-msg'), layers: document.getElementById('layers-msg') };
+  const say = (text, bad = false, where = 'catalogue') => {
+    for (const [name, line] of Object.entries(lines)) {
+      line.textContent = name === where ? text : '';
+      line.className = bad ? 'bad' : 'muted';
+    }
   };
   const show = (on) => {
     if (working) return;
@@ -38,7 +43,7 @@ export function setupMapData({ api, data, getView }) {
     else if (!on) open.focus();
   };
   // One request at a time: every button in the dialog is off while one runs.
-  async function run(button, task) {
+  async function run(button, task, where) {
     working = true;
     button.classList.add('busy');
     for (const b of dialog.querySelectorAll('button, input, select')) b.disabled = true;
@@ -48,7 +53,7 @@ export function setupMapData({ api, data, getView }) {
       data = await api('getMapData');
       render();
     } catch (e) {
-      say(e?.message ?? String(e), true);
+      say(e?.message ?? String(e), true, where);
     } finally {
       working = false;
       button.classList.remove('busy');
@@ -63,8 +68,8 @@ export function setupMapData({ api, data, getView }) {
         const remove = el('button', { type: 'button', textContent: 'Remove' });
         remove.addEventListener('click', () => run(remove, async () => {
           await api('removeSiteLayer', { id: l.id });
-          say(`Removed "${l.name}". Jobs already checked keep their findings until they are next saved.`);
-        }));
+          say(`Removed "${l.name}". Jobs already checked keep their findings until they are next saved.`, false, 'layers');
+        }, 'layers'));
         const origin = l.origin === 'catalogue' ? `Catalogue, fetched ${l.fetchedOn}` : 'Uploaded';
         return el('tr', {}, [el('td', { textContent: l.name }), el('td', { textContent: String(l.featureCount) }), el('td', { textContent: what(l) }),
           el('td', {}, [el('div', { textContent: origin }), el('div', { className: 'muted', textContent: l.attribution })]), el('td', {}, remove)]);
@@ -79,7 +84,7 @@ export function setupMapData({ api, data, getView }) {
         say(`Fetching ${c.name} for the area on the map…`);
         const { layer, skipped } = await api('addCatalogueLayer', { id: c.id, bbox: getView() });
         say(`Added "${layer.name}": ${layer.featureCount} features for the area on the map.${skipped ? ` ${skipped} could not be read and were left out.` : ''} Close this dialog to see it.`);
-      }));
+      }, 'catalogue'));
       return el('tr', {}, [
         el('td', {}, [el('strong', { textContent: c.name }), el('div', { className: 'muted', textContent: c.about })]),
         el('td', {}, [el('div', { textContent: `${c.licence} · ${c.attribution}` }), have ? el('div', { className: 'muted', textContent: `On this site: ${have.featureCount} features, fetched ${have.fetchedOn}` }) : '']),
@@ -102,14 +107,14 @@ export function setupMapData({ api, data, getView }) {
       const keys = [...new Set(features.slice(0, 200).flatMap((f) => Object.keys(f?.properties ?? {})))].slice(0, 40);
       for (const k of keys) form.nameField.append(el('option', { value: k, textContent: k }));
       form.name.value ||= file.name.replace(/\.(geo)?json$/i, '').replace(/[_-]+/g, ' ');
-      say(`${features.length} features read from ${file.name}.`);
+      say(`${features.length} features read from ${file.name}.`, false, 'upload');
     } catch {
-      say('That file is not GeoJSON with a FeatureCollection. Export the layer as GeoJSON (EPSG:4326 or EPSG:7844) and try again.', true);
+      say('That file is not GeoJSON with a FeatureCollection. Export the layer as GeoJSON (EPSG:4326 or EPSG:7844) and try again.', true, 'upload');
     }
   });
 
   form.send.addEventListener('click', () => {
-    if (!parsed) return say('Choose a GeoJSON file first.', true);
+    if (!parsed) return say('Choose a GeoJSON file first.', true, 'upload');
     const rule = form.rule.value;
     const layer = {
       name: form.name.value, rule: rule === 'context' ? 'info' : rule, context: rule === 'context', bufferM: Number(form.buffer.value) || 0,
@@ -131,11 +136,11 @@ export function setupMapData({ api, data, getView }) {
         await api('uploadLayer', { step: 'piece', uploadId, features: pieces[n], nameField: form.nameField.value });
       }
       const { layer: stored } = await api('uploadLayer', { step: 'finish', uploadId });
-      say(`Added "${stored.name}": ${stored.featureCount} features. Close this dialog to see it.`);
+      say(`Upload complete: "${stored.name}" added with ${stored.featureCount} feature${stored.featureCount === 1 ? '' : 's'}. Close this dialog to see it on the map.`, false, 'upload');
       form.file.value = '';
       form.name.value = '';
       parsed = null;
-    }).finally(() => { form.send.textContent = 'Upload layer'; });
+    }, 'upload').finally(() => { form.send.textContent = 'Upload layer'; });
   });
 
   open.addEventListener('click', () => {

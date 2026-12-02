@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PHOTO_LAYER_ID, cleanPhoto, isPhotoRef, photoFeature, photoLayer, readExif } from '../src/geo/photos.js';
 import { cleanFeatures } from '../src/geo/site-layers.js';
-import { jpegWithExif } from './helpers/exif-jpeg.js';
+import { geotagJpeg, jpegWithExif } from '../tools/exif-segment.mjs';
 
 test('readExif reads the position and time a phone writes into a JPEG', () => {
   // 35 + 15/60 + 30/3600 = 35.258333; 149 + 10/60 + 12/3600 = 149.17
@@ -20,6 +20,14 @@ test('readExif gives no position for a photo without one, a 0,0 fix, or a file t
   assert.deepEqual(readExif(new ArrayBuffer(0)), { lon: null, lat: null, takenAt: null });
 });
 
+test('geotagJpeg writes a decimal position that readExif gets back to within 0.3 m', () => {
+  const tagged = geotagJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 2, 0xff, 0xda, 0, 2]), { lon: 149.17587, lat: -35.25507, taken: '2026:12:02 10:15:00' });
+  const read = readExif(tagged);
+  assert.ok(Math.abs(read.lon - 149.17587) < 3e-6 && Math.abs(read.lat - -35.25507) < 3e-6, JSON.stringify(read));
+  assert.equal(read.takenAt, '2026-12-02T10:15:00');
+  assert.deepEqual([...tagged.slice(0, 4)], [0xff, 0xd8, 0xff, 0xe1]);
+});
+
 test('cleanPhoto requires an upload, a position and a caption, and normalises the rest', () => {
   const good = { attachmentId: '10042', lon: 149.1700004, lat: -35.2583331, caption: '  Burnt   guardrail at the bend ', kind: 'damage', takenAt: '2026-12-02T09:41:07', positionFrom: 'photo', fileName: 'IMG_1.jpg' };
   assert.deepEqual(cleanPhoto(good), { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail at the bend', kind: 'damage', takenAt: '2026-12-02T09:41:07', positionFrom: 'photo', fileName: 'IMG_1.jpg' });
@@ -32,11 +40,12 @@ test('cleanPhoto requires an upload, a position and a caption, and normalises th
 });
 
 test('a photo becomes a point feature that names its work item and its picture', () => {
-  const record = { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail', kind: 'damage', takenAt: null, positionFrom: 'map', fileName: 'a.jpg', issueKey: 'WORKS-6', addedAt: '2026-12-02T01:00:00.000Z' };
+  const record = { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail', kind: 'damage', takenAt: null, positionFrom: 'map', fileName: 'a.jpg', issueKey: 'WORKS-6', addedBy: { accountId: 'abc', name: 'Crew Two' }, addedAt: '2026-12-02T01:00:00.000Z' };
   const f = photoFeature(record);
   assert.deepEqual(f.geometry, { type: 'Point', coordinates: [149.17, -35.258333] });
   assert.equal(f.properties.photo, 'attachment:10042');
   assert.equal(f.properties.workItem, 'WORKS-6');
+  assert.equal(f.properties.addedBy, 'Crew Two'); // the name only; the account id stays on the server
   assert.equal(f.properties.category, 'Damage');
   const layer = photoLayer([record]);
   assert.equal(layer.id, PHOTO_LAYER_ID);

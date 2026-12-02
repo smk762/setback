@@ -43,6 +43,7 @@ export const photoFeature = (p) => ({
     category: KIND_LABEL[p.kind] ?? p.kind,
     workItem: p.issueKey,
     takenAt: p.takenAt ?? undefined,
+    addedBy: p.addedBy?.name ?? undefined,
     addedAt: p.addedAt,
     positionFrom: p.positionFrom === 'photo' ? "the photo's GPS tag" : 'placed on the map',
     fileName: p.fileName,

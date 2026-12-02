@@ -52,15 +52,16 @@ async function shrink(file) {
   return file;
 }
 
-async function upload(blob, fileName) {
+async function upload(blob, fileName, issueKey) {
   if (!IN_FORGE) {
     const id = String(Date.now());
     localFiles.write({ ...localFiles.read(), [id]: await dataUrl(blob) });
     return id;
   }
   const { requestJira, view } = await import('@forge/bridge');
-  const issueId = (await view.getContext())?.extension?.issue?.id;
-  if (!issueId) throw new Error('A photo can only be added from a work item.');
+  // From a work item the picture goes on that item; from the project page, on the one the user chose.
+  const issueId = issueKey || (await view.getContext())?.extension?.issue?.id;
+  if (!issueId) throw new Error('Choose the work item the photo belongs to.');
   const form = new FormData();
   form.append('file', new File([blob], fileName, { type: blob.type || 'image/jpeg' })); // Jira requires the field to be named "file"
   const res = await requestJira(`/rest/api/3/issue/${issueId}/attachments`, { method: 'POST', body: form, headers: { Accept: 'application/json' } });
@@ -75,7 +76,7 @@ async function upload(blob, fileName) {
  * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, issues = null, nearestIssue = null }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -85,6 +86,18 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
   const kind = document.getElementById('photo-kind');
   const save = document.getElementById('photo-save');
   const msg = document.getElementById('photo-msg');
+  // On the project page the form also asks which work item the photo belongs to, starting with the nearest job.
+  const issueField = document.getElementById('photo-issue-field');
+  const issue = document.getElementById('photo-issue');
+  let issueChosenByHand = false;
+  issue.addEventListener('change', () => { issueChosenByHand = true; });
+  const listIssues = () => {
+    if (!issues) return;
+    issueField.hidden = false;
+    const keep = issue.value;
+    issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').slice(0, 60)}` })));
+    if (keep) issue.value = keep;
+  };
   open.hidden = false;
   for (const k of PHOTO_KINDS) kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
 
@@ -99,6 +112,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
     where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${from === 'photo' ? "from the photo's GPS tag" : 'placed on the map'}. Click the map to move it.`;
     where.className = 'muted';
     showAt([lon, lat]);
+    if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
   };
   const close = () => {
     form.hidden = true;
@@ -114,6 +128,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
     if (!form.hidden) return close();
     form.hidden = false;
     say('');
+    listIssues();
+    issueChosenByHand = false;
     where.textContent = 'Choose a photo first.';
     file.click(); // on a phone this offers the camera
   });
@@ -143,15 +159,17 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent }) {
     if (!chosen) return say('Choose a photo first.', true);
     if (!position) return say('Click the map where the photo was taken.', true);
     if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
+    if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);
+    const issueKey = issues ? issue.value : undefined;
     save.disabled = true;
     save.classList.add('busy');
     try {
       say('Uploading the photo to the work item…');
       const blob = await shrink(chosen.file);
       const fileName = chosen.file.name.replace(/\.[^.]+$/, '') + (blob === chosen.file ? chosen.file.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
-      const attachmentId = await upload(blob, fileName);
+      const attachmentId = await upload(blob, fileName, issueKey);
       say('Placing it on the map…');
-      await api('addPhoto', { attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
+      await api('addPhoto', { issueKey, attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
       say('Photo added. Reloading the map…');
       location.reload();
     } catch (e) {
