@@ -355,3 +355,15 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #info-dialog .photos .thumb span { font-size: 12px; color: var(--muted); }
 #info-dialog .photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
 #map-note.link { pointer-events: auto; cursor: pointer; text-decoration: underline; }
+
+/* Cleared blocks, and the controls that clear them. */
+#findings li.cleared, #info-dialog ul.findings li.cleared { border-color: var(--ok); }
+#findings li.cleared .rule, #info-dialog ul.findings li.cleared .rule { color: var(--ok); }
+.signed { margin-top: 4px; font-size: 12px; color: var(--ok); font-weight: 600; }
+#info-dialog .clearance { margin-top: 6px; display: grid; gap: 6px; justify-items: start; }
+#info-dialog .clearance p { margin: 0; }
+#info-dialog .clearance .evidence { display: grid; gap: 4px; width: 100%; }
+#info-dialog .clearance .evidence label { display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+#info-dialog .clearance .evidence img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: #e8eef2; flex: none; }
+#info-dialog .clearance input[type='text'] { width: 100%; box-sizing: border-box; }
+#info-dialog .clearance button.primary { background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }

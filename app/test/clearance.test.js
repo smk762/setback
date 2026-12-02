@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as turf from '@turf/turf';
+import { clearFinding, clearanceLine, clearedCount, findingRef, openBlocks, unclearFinding } from '../src/geo/clearance.js';
+import { jobProperty, jobStatus } from '../src/geo/job-record.js';
+import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
+import { demoLayers } from '../src/geo/layers/index.js';
+
+const layers = new Map(demoLayers.map((l) => [l.id, l]));
+const trees = { rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: hazard trees, not yet assessed', featureName: 'Exercise hazard-tree zone: western track', lengthInsideM: 1155 };
+const cordon = { rule: 'block', kind: 'setback', layerId: 'ex-hotspot-cordon', layerName: 'Exercise: hotspot cordon', featureName: 'Exercise hotspot cordon 2', distanceM: 12, bufferM: 30 };
+const consult = { rule: 'warn', kind: 'consult', layerId: 'act-heritage-consult', layerName: 'Aboriginal heritage: consult before ground disturbance', advice: 'Consult first.' };
+const signed = { by: { accountId: 'abc', name: 'Planner One' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: '  Checked   against the arborist sheet ' };
+const geometry = turf.featureCollection([turf.polygon([[[149.1, -35.3], [149.101, -35.3], [149.101, -35.299], [149.1, -35.3]]])]);
+
+test('only the hazard-tree layer can be cleared in the demo; cordons, heritage and consult areas cannot', () => {
+  assert.deepEqual(demoLayers.filter((l) => l.clearable).map((l) => l.id), ['ex-hazard-trees']);
+  assert.ok(demoLayers.find((l) => l.id === 'ex-hazard-trees').clearBy);
+});
+
+test('clearing a hazard-tree block records who, when and on which photo, and stops it holding the job', () => {
+  const findings = clearFinding([trees, consult], findingRef(trees), signed, layers);
+  assert.deepEqual(findings[0].cleared, { by: { accountId: 'abc', name: 'Planner One' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: 'Checked against the arborist sheet' });
+  assert.equal(findings[0].lengthInsideM, 1155); // the finding itself is unchanged
+  assert.equal(openBlocks(findings).length, 0);
+  assert.equal(clearedCount(findings), 1);
+  assert.equal(jobStatus(findings), 'warn'); // the consult warning remains
+  assert.deepEqual(gateDecision({ geometry, findings }), { result: true });
+  assert.equal(jobStatus([trees, consult]), 'blocked'); // and the original array was not touched
+});
+
+test('a job with a second, unclearable block stays blocked after the first is cleared', () => {
+  const findings = clearFinding([cordon, trees], findingRef(trees), signed, layers);
+  assert.equal(jobStatus(findings), 'blocked');
+  const gate = gateDecision({ geometry, findings });
+  assert.equal(gate.result, false);
+  assert.match(gate.errorMessage, /^Blocked by Exercise: hotspot cordon: 12 m from Exercise hotspot cordon 2/);
+  assert.equal(dispatchVerdict('blocked', { blockCount: 1, clearedCount: 1 }), 'This job cannot pass the dispatch check: 1 blocking finding. 1 block was cleared on evidence.');
+});
+
+test('a block from a layer that is not clearable is refused, as is a warning or a missing photo', () => {
+  assert.throws(() => clearFinding([cordon], findingRef(cordon), signed, layers), /A block from "Exercise: hotspot cordon" cannot be cleared here/);
+  assert.throws(() => clearFinding([consult], findingRef(consult), signed, layers), /Only a blocking finding/);
+  assert.throws(() => clearFinding([trees], findingRef(trees), { ...signed, evidence: {} }, layers), /field photo that is the evidence/);
+  assert.throws(() => clearFinding([trees], findingRef(trees), { ...signed, by: {} }, layers), /signed with your name/);
+  assert.throws(() => clearFinding([trees], { layerId: 'ex-hazard-trees', featureName: 'another zone' }, signed, layers), /not on this job any more/);
+  const once = clearFinding([trees], findingRef(trees), signed, layers);
+  assert.throws(() => clearFinding(once, findingRef(trees), signed, layers), /already been cleared/);
+});
+
+test('withdrawing a clearance makes the finding block again', () => {
+  const cleared = clearFinding([trees], findingRef(trees), signed, layers);
+  const back = unclearFinding(cleared, findingRef(trees));
+  assert.equal(back[0].cleared, undefined);
+  assert.equal(jobStatus(back), 'blocked');
+  assert.throws(() => unclearFinding(back, findingRef(trees)), /no clearance to withdraw/);
+});
+
+test('the Jira property counts a cleared block separately and carries the clearance without the account id', () => {
+  const findings = clearFinding([trees, consult], findingRef(trees), signed, layers);
+  const p = jobProperty({ geometry, findings, savedAt: 'x' });
+  assert.deepEqual([p.status, p.blockCount, p.warnCount, p.clearedCount], ['warn', 0, 1, 1]);
+  assert.deepEqual(p.findings[0].cleared, { by: 'Planner One', at: '2026-12-03T02:00:00.000Z', attachmentId: '10042', caption: 'Trees assessed, two felled', note: 'Checked against the arborist sheet' });
+  assert.ok(!JSON.stringify(p).includes('abc'));
+  assert.equal(dispatchVerdict(p.status, p), 'This job can be dispatched. Read the warning first. 1 block was cleared on evidence.');
+  assert.equal(clearanceLine(findings[0].cleared), 'Cleared by Planner One, 2026-12-03T02:00:00.000Z, on the photo "Trees assessed, two felled". Checked against the arborist sheet');
+});

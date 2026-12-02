@@ -45,6 +45,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
+  src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
   src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested
   src/geo/sources/        catalogue.js (public datasets an admin can add; each needs a DATA.md row) and arcgis.js
@@ -120,6 +121,10 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
 
 - **Detection is deterministic:** no LLM in the checks. Every finding cites the layer, the feature and the measured
   distance, overlap area or length. Rovo and MCP only explain and query.
+- **Clearing a block:** a finding is never edited or deleted. A block from a layer marked `clearable` (only the
+  exercise hazard-tree zones in the demo) can be cleared by a person on a field photo from that work item; the
+  clearance records who, when and which photo, is signed by a comment on the work item, and can be withdrawn. It is
+  dropped when the job's shape changes. Consult areas, heritage and cordons are never clearable.
 - **Trust boundaries:** the issue key always comes from the resolver `context`, never from the payload.
 - **Geometry:** stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Web Mercator is display only.
   Every measure is taken on the MGA2020 grid of the zone under the job's centre (`crs.js`, `planar.js`); never call
