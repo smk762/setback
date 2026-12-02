@@ -65,14 +65,17 @@ export function validateJob(input) {
 export const partCount = (geometry) =>
   geometry?.type === 'FeatureCollection' ? (geometry.features?.length ?? 0) : geometry ? 1 : 0;
 
-/** 'blocked' if any block finding, else 'warn' if any warn finding, else 'clear'. */
+/**
+ * 'blocked' if any block finding that has not been cleared, else 'warn' if any warn finding, else 'clear'.
+ * A block cleared on evidence (see clearance.js) no longer holds the job.
+ */
 export function jobStatus(findings) {
-  if (findings.some((f) => f.rule === 'block')) return 'blocked';
+  if (findings.some((f) => f.rule === 'block' && !f.cleared)) return 'blocked';
   if (findings.some((f) => f.rule === 'warn')) return 'warn';
   return 'clear';
 }
 
-const count = (findings, rule) => findings.filter((f) => f.rule === rule).length;
+const count = (findings, rule) => findings.filter((f) => f.rule === rule && !f.cleared).length;
 
 const compactFinding = (f) => ({
   rule: f.rule,
@@ -86,6 +89,8 @@ const compactFinding = (f) => ({
   overlapM2: f.overlapM2,
   lengthInsideM: f.lengthInsideM,
   advice: f.advice ? String(f.advice).slice(0, 400) : undefined,
+  // Who cleared it, when, and on which photo. The account id stays in app storage.
+  cleared: f.cleared ? { by: f.cleared.by?.name, at: f.cleared.at, attachmentId: f.cleared.evidence?.attachmentId, caption: f.cleared.evidence?.caption, note: f.cleared.note } : undefined,
 });
 
 /**
@@ -105,6 +110,7 @@ export function jobProperty({ geometry, findings, savedAt, measureCrs }, maxByte
     blockCount: count(findings, 'block'),
     warnCount: count(findings, 'warn'),
     infoCount: count(findings, 'info'),
+    clearedCount: findings.filter((f) => f.cleared).length,
     findingsTotal: findings.length,
     findings: findings.slice(0, MAX_PROPERTY_FINDINGS).map(compactFinding),
     parts: job.features.length,

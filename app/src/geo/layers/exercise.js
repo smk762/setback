@@ -67,7 +67,12 @@ export const exerciseLayers = [
     corridor([[696900, 6096250], [697250, 6096700], [697450, 6097250]], 40, 'Exercise hazard-tree zone: western track'),
     corridor([[698300, 6095300], [698800, 6095800], [699050, 6096150]], 40, 'Exercise hazard-tree zone: summit road'),
     corridor([[697800, 6098150], [698300, 6098500]], 40, 'Exercise hazard-tree zone: northern saddle'),
-  ]),
+  ], {
+    // A planner may clear a block from this layer on evidence from the field: the zone is blocked only until
+    // its trees are assessed. Cordons, heritage and consult areas are not like that and cannot be cleared.
+    clearable: true,
+    clearBy: 'A hazard tree assessment of the zone, with a field photo as evidence.',
+  }),
   layer('ex-unstable-slopes', 'Exercise: unstable burnt slope', 'warn', 20, '#b26a00', [
     polygon([[697700, 6097500], [698050, 6097800], [698300, 6098250], [698000, 6098350], [697600, 6097950]], 'Exercise unstable slope: west face'),
     polygon([[698500, 6095700], [698900, 6095650], [699000, 6095950], [698650, 6096050]], 'Exercise unstable slope: southern gully'),

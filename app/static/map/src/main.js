@@ -7,6 +7,7 @@ import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
+import { clearanceLine, findingRef } from '../../../src/geo/clearance.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -107,6 +108,22 @@ async function api(name, payload) {
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
   if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read() };
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
+  // Local stand-ins for clearing a block: the same rules, signed "Local Planner", kept with the local jobs.
+  if (name === 'clearFinding' || name === 'withdrawClearance') {
+    const { clearFinding, unclearFinding } = await import('../../../src/geo/clearance.js');
+    const jobs = localJobs.read();
+    const job = jobs.find((j) => j.key === payload.issueKey);
+    if (!job) throw new Error('That work item is not in this project.');
+    if (name === 'clearFinding') {
+      const photo = localPhotos.read().find((p) => p.attachmentId === payload.attachmentId && p.issueKey === job.key);
+      if (!photo) throw new Error('The evidence must be a field photo on this work item.');
+      const known = new Map([...local.layers, ...siteLocal].map((l) => [l.id, l]));
+      job.findings = clearFinding(job.findings, payload.ref, { by: { accountId: 'local', name: 'Local Planner' }, at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload.note }, known);
+    } else job.findings = unclearFinding(job.findings, payload.ref);
+    job.status = local.r.jobStatus(job.findings);
+    localJobs.write(jobs);
+    return { key: job.key, status: job.status, findings: job.findings, findingsTotal: job.findings.length };
+  }
   // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
@@ -535,6 +552,10 @@ function describe(f) {
   return `${f.distanceM} m from ${f.featureName} (setback ${f.bufferM} m)`;
 }
 
+// A clearance as stored in full (by: { name }, evidence: { caption }) or as mirrored into the Jira property
+// (by: name, caption), in one shape for display.
+const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evidence: { caption: c.evidence?.caption ?? c.caption, attachmentId: c.evidence?.attachmentId ?? c.attachmentId }, note: c.note });
+
 function render(findings) {
   list.replaceChildren();
   const items = findings.length ? findings : [{ rule: 'ok' }];
@@ -543,10 +564,14 @@ function render(findings) {
     li.className = f.rule;
     const rule = document.createElement('div');
     rule.className = 'rule';
-    rule.textContent = f.rule === 'ok' ? 'Clear' : `${f.rule} · ${f.layerName}${f.part ? ` · shape ${f.part}` : ''}`;
+    rule.textContent = f.rule === 'ok' ? 'Clear' : `${f.cleared ? 'cleared block' : f.rule} · ${f.layerName}${f.part ? ` · shape ${f.part}` : ''}`;
     const text = document.createElement('div');
     text.textContent = f.rule === 'ok' ? 'No constraints within their setbacks.' : describe(f);
     li.append(rule, text);
+    if (f.cleared) {
+      li.className = 'cleared';
+      li.append(Object.assign(document.createElement('div'), { className: 'signed', textContent: clearanceLine(normalCleared(f.cleared), when) }));
+    }
     list.append(li);
   }
 }
@@ -807,7 +832,7 @@ const setSaved = (text) => {
   saved.textContent = text;
   saved.hidden = !text;
 };
-const savedLine = (savedAt, crs) => `Saved to this work item · ${when(savedAt)}${crs?.name ? ` · measured on ${crs.name}` : ''}`;
+const savedLine = (savedAt, crs, dropped = 0) => `Saved to this work item · ${when(savedAt)}${crs?.name ? ` · measured on ${crs.name}` : ''}${dropped ? ` · ${dropped} clearance${dropped === 1 ? ' was' : 's were'} dropped: the shape changed, so the job was checked afresh` : ''}`;
 const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 // A job is every shape drawn on the map, in drawing order. On a work item it is saved with each change;
@@ -853,9 +878,9 @@ async function syncNow() {
   if (!onIssue) return show(await api('checkGeometry', { geometry }));
   setSaved('Saving…');
   try {
-    const { findings, savedAt, measureCrs } = await api('saveJob', { geometry });
+    const { findings, savedAt, measureCrs, clearancesDropped } = await api('saveJob', { geometry });
     show(findings);
-    setSaved(savedLine(savedAt, measureCrs));
+    setSaved(savedLine(savedAt, measureCrs, clearancesDropped));
   } catch (e) {
     spike.saveError = String(e?.message ?? e);
     setSaved(`Not saved: ${e?.message ?? e}`);
@@ -1029,8 +1054,80 @@ function showItemPhotos() {
   strip.replaceChildren(Object.assign(document.createElement('div'), { className: 'rule', textContent: `Photos from the field (${thumbs.length})` }), ...thumbs);
 }
 
+spike.openJob = (key) => { const job = projectJobs.find((j) => j.key === key); if (job) showJobCard(job); return Boolean(job); }; // for the UI check
 // The card for one job, opened by clicking it on the project map. It answers the planner's question in order:
 // can this go, why not, and what has come back from the field.
+// What can be done about one blocking finding on a job card. A block from a clearable layer can be accepted as
+// cleared on a field photo from that job; the decision is signed and can be withdrawn. Any other block says
+// plainly that it cannot be cleared here.
+function clearanceControls(job, finding) {
+  const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+  const box = make('div', '', 'clearance');
+  const layer = layers.find((l) => l.id === finding.layerId);
+  const apply = async (button, name, payload) => {
+    for (const b of box.querySelectorAll('button, input')) b.disabled = true;
+    button.classList.add('busy');
+    try {
+      const update = await api(name, { issueKey: job.key, ref: findingRef(finding), ...payload });
+      Object.assign(job, { status: update.status, findings: update.findings, findingsTotal: update.findingsTotal });
+      for (const count of countLabels) count(projectJobs);
+      drawJobs();
+      showJobCard(job);
+      spike.cleared = job.findings.filter((f) => f.cleared).length;
+    } catch (e) {
+      for (const b of box.querySelectorAll('button, input')) b.disabled = false;
+      button.classList.remove('busy');
+      box.querySelector('.bad')?.remove();
+      box.append(make('p', e?.message ?? String(e), 'bad'));
+    }
+  };
+  if (finding.cleared) {
+    const withdraw = make('button', 'Withdraw');
+    withdraw.type = 'button';
+    withdraw.title = 'Withdraw the clearance: the block holds again. Recorded as a comment on the work item.';
+    withdraw.addEventListener('click', () => apply(withdraw, 'withdrawClearance', {}));
+    box.append(make('div', clearanceLine(normalCleared(finding.cleared), when), 'signed'), withdraw);
+    return box;
+  }
+  if (!layer?.clearable) {
+    box.append(make('div', 'This block cannot be cleared here. Change the job area, or wait for the layer to change.', 'muted'));
+    return box;
+  }
+  const photos = photosLayer.features.filter((f) => f.properties.workItem === job.key);
+  if (!photos.length) {
+    box.append(make('div', `Can be cleared on evidence. ${layer.clearBy ?? ''} No field photo has arrived for this job yet.`, 'muted'));
+    return box;
+  }
+  const start = make('button', 'Accept as cleared…');
+  start.type = 'button';
+  start.addEventListener('click', () => {
+    // Choose the photo that is the evidence, add a note if wanted, and sign.
+    const pick = make('div', '', 'evidence');
+    photos.forEach((photo, n) => {
+      const id = photo.properties.photo.replace('attachment:', '');
+      const option = make('label');
+      const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'evidence', value: id, checked: n === photos.length - 1 });
+      const img = Object.assign(document.createElement('img'), { alt: '' });
+      import('./photo-ui.js').then(({ loadPhoto }) => loadPhoto(photo.properties.photo)).then((url) => { img.src = url; }).catch(() => img.remove());
+      option.append(radio, img, make('span', `${photo.properties.name}${photo.properties.addedBy ? ` · ${photo.properties.addedBy}` : ''}`));
+      pick.append(option);
+    });
+    const note = Object.assign(document.createElement('input'), { type: 'text', maxLength: 200, placeholder: 'Note (optional)' });
+    note.setAttribute('aria-label', 'Note for the clearance');
+    const accept = make('button', 'Accept photo as evidence and clear', 'primary');
+    accept.type = 'button';
+    accept.addEventListener('click', () => apply(accept, 'clearFinding', { attachmentId: pick.querySelector('input:checked')?.value, note: note.value }));
+    const cancel = make('button', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => showJobCard(job));
+    const buttons = make('div', '', 'actions');
+    buttons.append(accept, cancel);
+    box.replaceChildren(make('div', `${layer.clearBy ?? 'Choose the evidence.'} Your name and the time are recorded with it, and a comment is added to the work item.`, 'muted'), pick, note, buttons);
+  });
+  box.append(start);
+  return box;
+}
+
 function showJobCard(job) {
   const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
   const findings = job.findings ?? [];
@@ -1055,13 +1152,14 @@ function showJobCard(job) {
   if (job.dueDate) badges.append(make('span', `Due ${shortDate(job.dueDate)}`, 'plain'));
   if (job.workflowStatus) badges.append(make('span', job.workflowStatus, 'plain'));
   // The same sentence the agent and the MCP tool give for this job.
-  const counts = { blockCount: findings.filter((f) => f.rule === 'block').length, warnCount: findings.filter((f) => f.rule === 'warn').length };
+  const counts = { blockCount: findings.filter((f) => f.rule === 'block' && !f.cleared).length, warnCount: findings.filter((f) => f.rule === 'warn').length, clearedCount: findings.filter((f) => f.cleared).length };
   card.append(close, title, badges, make('p', dispatchVerdict(job.status, counts), `verdict ${job.status}`));
   if (findings.length) {
     const list = make('ul', '', 'findings');
     for (const f of findings) {
-      const li = make('li', '', f.rule);
-      li.append(make('div', `${f.rule} · ${f.layerName}`, 'rule'), make('div', describe(f)));
+      const li = make('li', '', f.cleared ? 'cleared' : f.rule);
+      li.append(make('div', `${f.cleared ? 'cleared block' : f.rule} · ${f.layerName}`, 'rule'), make('div', describe(f)));
+      if (f.rule === 'block') li.append(clearanceControls(job, f));
       list.append(li);
     }
     card.append(list);

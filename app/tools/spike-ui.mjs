@@ -478,6 +478,46 @@ await pp.waitForSelector('#info-dialog .card', { timeout: 3000 }).catch(() => {}
 imp.jobCard = await pp.locator('#info-dialog').innerText().catch(() => '');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-job-card.png'), fullPage: true });
 await pp.keyboard.press('Escape');
+// Clearing a block on evidence. LOCAL-2 is blocked only by a hazard-tree zone; LOCAL-3 by a zone and a hotspot
+// cordon. Photos arrive for both. Accepting the photo clears LOCAL-2; LOCAL-3 stays blocked by its cordon, which
+// cannot be cleared. Withdrawing puts LOCAL-2's block back.
+const jobsBefore = await pp.evaluate(() => localStorage.getItem('geo-jobs-local'));
+await pp.evaluate(() => {
+  const photo = (id, key, caption) => ({ attachmentId: id, lon: 149.168, lat: -35.253, caption, kind: 'after', takenAt: null, positionFrom: 'map', fileName: `${id}.jpg`, issueId: '1', issueKey: key, addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() });
+  localStorage.setItem('geo-photos-local', JSON.stringify([photo('881', 'LOCAL-2', 'Western track: trees assessed, two felled'), photo('882', 'LOCAL-3', 'Summit road: trees assessed')]));
+});
+await pp.evaluate(() => window.__spike.checkPhotos());
+const card = () => pp.locator('#info-dialog').innerText().catch(() => '');
+const legendCounts = () => pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => k.textContent.trim()).join(', '));
+imp.clear = { countsBefore: await legendCounts() };
+await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
+imp.clear.before = await card();
+await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).click();
+await pp.fill('#info-dialog .clearance input[type=text]', 'Checked against the arborist sheet');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-choose.png'), fullPage: true });
+await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and clear' }).click();
+await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
+imp.clear.after = await card();
+imp.clear.countsAfter = await legendCounts();
+imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-2\t' }).first().innerText().catch(() => '');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-done.png'), fullPage: true });
+await pp.evaluate(() => { window.__spike.cleared = 0; window.__spike.openJob('LOCAL-3'); });
+imp.clear.second = { before: await card() };
+await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).click();
+await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and clear' }).click();
+await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
+imp.clear.second.after = await card();
+imp.clear.second.acceptButtons = await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).count();
+await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
+await pp.locator('#info-dialog button', { hasText: 'Withdraw' }).click();
+await pp.waitForFunction(() => /cannot pass the dispatch check/.test(document.getElementById('info-dialog').innerText), null, { timeout: 5000 }).catch(() => {});
+imp.clear.withdrawn = await card();
+await pp.keyboard.press('Escape');
+await pp.evaluate((jobs) => { localStorage.setItem('geo-jobs-local', jobs); localStorage.removeItem('geo-photos-local'); }, jobsBefore);
+await pp.waitForLoadState('networkidle');
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.waitForTimeout(900);
 // Info tool: click the middle of the first job's first shape and read the dialog.
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
@@ -620,6 +660,11 @@ const checks = {
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
+  'clearance: a hazard-tree block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
+  'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
+  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked (5), Warnings (18), Clear (1)' && imp.clear.countsAfter === 'Blocked (4), Warnings (19), Clear (1)' && /WARNINGS/.test(imp.clear.row),
+  'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
+  'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,

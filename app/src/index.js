@@ -12,6 +12,7 @@ import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
+import { clearFinding, unclearFinding } from './geo/clearance.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -105,21 +106,72 @@ async function projectPhotos(context) {
 // added shows up on the office's map without a reload.
 resolver.define('getPhotos', async ({ context }) => photoLayer(await projectPhotos(context)).features);
 
-resolver.define('addPhoto', async ({ payload, context }) => {
+// The work item an action is about. On a work item it comes from the context. On the project page the user
+// names one, and Jira is asked whether it is in this project before anything is done.
+async function issueFor(context, payload) {
   const projectId = projectIdOf(context);
-  if (!projectId) throw new Error('A photo can only be added from a work item or a project page.');
-  // On a work item the item comes from the context. On the project page the user names one, and Jira is
-  // asked whether it is in this project before anything is recorded.
-  let issue = context?.extension?.issue;
-  if (!issue?.id) {
-    const key = String(payload?.issueKey ?? '');
-    if (!/^[A-Za-z][A-Za-z0-9_]{1,19}-\d{1,9}$/.test(key)) throw new Error('Choose the work item the photo belongs to.');
-    const found = await jira(route`/rest/api/3/issue/${key}?fields=project`);
-    if (!found.ok) throw new Error(`Jira could not read ${key} (HTTP ${found.status}).`);
-    const body = await found.json();
-    if (String(body.fields?.project?.id) !== String(projectId)) throw new Error('That work item is not in this project.');
-    issue = { id: body.id, key: body.key };
-  }
+  if (!projectId) throw new Error('This can only be done from a work item or a project page.');
+  const here = context?.extension?.issue;
+  if (here?.id) return { id: String(here.id), key: here.key, projectId };
+  const key = String(payload?.issueKey ?? '');
+  if (!/^[A-Za-z][A-Za-z0-9_]{1,19}-\d{1,9}$/.test(key)) throw new Error('Choose the work item.');
+  const found = await jira(route`/rest/api/3/issue/${key}?fields=project`);
+  if (!found.ok) throw new Error(`Jira could not read ${key} (HTTP ${found.status}).`);
+  const body = await found.json();
+  if (String(body.fields?.project?.id) !== String(projectId)) throw new Error('That work item is not in this project.');
+  return { id: String(body.id), key: body.key, projectId };
+}
+
+// --- Clearing a block on evidence ---------------------------------------------------------------------
+// The decision is signed by posting a comment on the work item as the user: Jira's own history then holds it,
+// and the comment's author is the name recorded against the finding. Posting needs the user's own permission
+// to comment, and saving the job needs their permission to edit it.
+const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+async function signWithComment(issueId, lines) {
+  const res = await jira(route`/rest/api/3/issue/${issueId}/comment`, { method: 'POST', body: JSON.stringify({ body: { type: 'doc', version: 1, content: lines.map(paragraph) } }) });
+  if (res.status === 403 || res.status === 401) throw new Error('You need permission to comment on this work item to record the decision.');
+  if (!res.ok) throw new Error(`Jira did not record the decision (HTTP ${res.status}).`);
+  const author = (await res.json()).author ?? {};
+  return { accountId: String(author.accountId ?? ''), name: String(author.displayName ?? '').slice(0, 80) };
+}
+const jobSummary = (record) => { const p = jobProperty(record); return { status: p.status, findings: p.findings, findingsTotal: p.findingsTotal }; };
+
+resolver.define('clearFinding', async ({ payload, context }) => {
+  const issue = await issueFor(context, payload);
+  const record = await kvs.get(storageKey(issue.id));
+  if (!record?.findings) throw new Error('This work item has no checked job location.');
+  const photo = (await projectPhotos(context)).find((p) => p.attachmentId === String(payload?.attachmentId ?? '') && p.issueId === issue.id);
+  if (!photo) throw new Error('The evidence must be a field photo on this work item.');
+  const layers = new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
+  const draft = { at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload?.note };
+  // Checked in full before anything is written, so a refusal leaves no comment behind.
+  const [finding] = clearFinding(record.findings, payload?.ref, { ...draft, by: { name: 'check' } }, layers).filter((f) => f.cleared && f.cleared.at === draft.at);
+  const by = await signWithComment(issue.id, [
+    `Cleared a block on evidence: ${finding.layerName}: ${describe(finding)}.`,
+    `Evidence: field photo "${photo.caption}" (${photo.fileName}).${finding.cleared.note ? ` Note: ${finding.cleared.note}` : ''}`,
+  ]);
+  const next = { ...record, findings: clearFinding(record.findings, payload.ref, { ...draft, by }, layers) };
+  await writeProperty(issue.id, jobProperty(next));
+  await kvs.set(storageKey(issue.id), next);
+  return { key: issue.key, ...jobSummary(next) };
+});
+
+resolver.define('withdrawClearance', async ({ payload, context }) => {
+  const issue = await issueFor(context, payload);
+  const record = await kvs.get(storageKey(issue.id));
+  if (!record?.findings) throw new Error('This work item has no checked job location.');
+  const findings = unclearFinding(record.findings, payload?.ref);
+  const was = record.findings.find((f) => f.cleared && !findings.includes(f));
+  await signWithComment(issue.id, [`Withdrew the clearance of: ${was.layerName}: ${describe(was)}. The block holds again.`]);
+  const next = { ...record, findings };
+  await writeProperty(issue.id, jobProperty(next));
+  await kvs.set(storageKey(issue.id), next);
+  return { key: issue.key, ...jobSummary(next) };
+});
+
+resolver.define('addPhoto', async ({ payload, context }) => {
+  const issue = await issueFor(context, payload);
+  const projectId = issue.projectId;
   const photo = cleanPhoto(payload);
   // The attachment must really be on this work item, as Jira shows it to this user.
   const res = await forgeApi.asUser().requestJira(route`/rest/api/3/issue/${issue.id}?fields=attachment`, { headers: { Accept: 'application/json' } });
@@ -295,9 +347,12 @@ resolver.define('saveJob', async ({ payload, context }) => {
     measureCrs: measureCrsOf(geometry),
     savedAt: new Date().toISOString(),
   };
+  // A new shape is checked from scratch, so a clearance given for the old shape does not carry over.
+  const before = await kvs.get(storageKey(id));
+  const clearancesDropped = (before?.findings ?? []).filter((f) => f.cleared).length;
   await writeProperty(id, jobProperty(record));
   await kvs.set(storageKey(id), record);
-  return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs };
+  return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs, clearancesDropped };
 });
 
 resolver.define('deleteJob', async ({ context }) => {
@@ -542,7 +597,8 @@ const jobView = (key, p, extra = {}, origin = null) => ({
   measuredIn: p.measureCrs ?? undefined,
   parts: p.parts ?? 1,
   findingsTotal: p.findingsTotal,
-  findings: (p.findings ?? []).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f) })),
+  findings: (p.findings ?? []).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f),
+    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}) })),
 });
 
 export async function jobFindings(payload) {
