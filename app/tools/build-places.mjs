@@ -100,20 +100,10 @@ const suburbOf = (box) => {
   }
   return best?.name ?? '';
 };
-// The repository's pre-commit scan (tools/opsec-scan.sh) blocks some text from being committed. Where its
-// untracked pattern file is present, names that would trip it are left out of the list, and only a count is printed.
-const blocked = (() => {
-  try {
-    return fs.readFileSync(new URL('../../.opsec-patterns', import.meta.url), 'utf8').split('\n')
-      .filter((line) => line && !line.startsWith('#'))
-      .flatMap((line) => { try { return [new RegExp(line.replace(/^\(\?i\)/, ''), /^\(\?i\)/.test(line) ? 'i' : '')]; } catch { return []; } });
-  } catch { return []; }
-})();
-const allowed = (e) => !blocked.some((re) => re.test(e.name) || re.test(`"${e.name}","${e.kind}"`));
 const inside = (b) => b[2] >= EXTENT[0] && b[0] <= EXTENT[2] && b[3] >= EXTENT[1] && b[1] <= EXTENT[3];
 const round = (v) => Math.round(v * 1e5) / 1e5;
 const rows = entries
-  .filter((e) => inside(e.box) && allowed(e))
+  .filter((e) => inside(e.box))
   .sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind) || a.box[0] - b.box[0])
   .map((e) => [e.name, e.kind, e.kind === 'Suburb' ? '' : suburbOf(e.box), ...e.box.map(round)]);
 
@@ -123,7 +113,5 @@ fs.writeFileSync(out, JSON.stringify({
   columns: ['name', 'kind', 'nearestSuburb', 'west', 'south', 'east', 'north'],
   places: rows,
 }).replace(/\],\[/g, '],\n['));
-const left = entries.filter((e) => inside(e.box) && !allowed(e)).length;
-if (left) console.log(`${left} name(s) left out by the publish filter.`);
 const count = (kind) => rows.filter((r) => r[1] === kind).length;
 console.log(`${rows.length} names: ${count('Street')} streets, ${count('Suburb')} suburbs, ${rows.length - count('Street') - count('Suburb')} other. ${(fs.statSync(out).size / 1024).toFixed(0)} kB → ${out.pathname}`);
