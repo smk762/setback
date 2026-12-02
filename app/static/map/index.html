@@ -7,7 +7,82 @@
   </head>
   <body>
     <div id="app">
+      <div id="bar">
+        <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
+        <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
+        <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
+        <span id="reg-msg" class="muted" role="status"></span>
+      </div>
+      <div id="legend" aria-label="Map legend"></div>
+      <div id="styles" class="modal" role="dialog" aria-modal="true" aria-labelledby="styles-title" hidden>
+        <div class="card wide">
+          <button type="button" class="close" id="styles-close" aria-label="Close">×</button>
+          <h2 id="styles-title">Layer styles</h2>
+          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
+              <tbody id="styles-rows"></tbody>
+            </table>
+          </div>
+          <p id="styles-msg" class="muted" role="status"></p>
+          <div class="controls">
+            <button type="button" id="styles-save" class="primary">Save for everyone</button>
+            <button type="button" id="styles-reset">Defaults</button>
+            <button type="button" id="styles-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <div id="import" class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title" hidden>
+        <div class="card">
+          <button type="button" class="close" id="reg-close" aria-label="Close">×</button>
+          <h2 id="import-title">Import a risk register</h2>
+          <p class="muted">A CSV in the rapid risk assessment layout. The Value/Asset, Risk and Proposed Risk Treatment columns are required. Each row becomes a work item with a due date from its priority, and a location if its asset name matches a mapped asset. Nothing is created until you review the rows and confirm.</p>
+          <label><span>Register (CSV)</span> <input type="file" id="reg-file" accept=".csv,text/csv" /></label>
+          <label><span>Assessment date <span class="tip" tabindex="0" data-tip="The day the assessment was made. Due dates count from it: as soon as possible, within 3 months or within 12 months, as each row's priority says.">i</span></span> <input type="date" id="reg-date" /></label>
+          <label><span>"As soon as possible" means within (days) <span class="tip" tabindex="0" data-tip="Registers mark the most urgent treatments 'as soon as possible' without a date. Those rows are due this many days after the assessment date.">i</span></span> <input type="number" id="reg-asap" value="14" min="1" max="90" /></label>
+          <p id="reg-form-msg" class="muted" role="status"></p>
+          <div class="controls">
+            <button type="button" id="reg-read" class="primary">Read register</button>
+            <button type="button" id="reg-form-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
       <div id="map" aria-label="Map"></div>
+      <section id="reg-review" hidden>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Row <span class="tip" tabindex="0" data-tip="The register's own reference for the row. It is kept on the work item and can be searched in JQL as geoRegisterRef.">i</span></th>
+              <th>Risk <span class="tip" tabindex="0" data-tip="The rating from the register's Risk column. It can be searched in JQL as geoRisk.">i</span></th>
+              <th>Due <span class="tip" tabindex="0" data-tip="The assessment date plus the row's priority: as soon as possible (the days set above), within 3 months or within 12 months.">i</span></th>
+              <th>Value or asset, and treatment <span class="tip" tabindex="0" data-tip="What is at risk and the work proposed for it, as written in the register. The asset becomes the work item's title and the treatment goes in its description.">i</span></th>
+              <th>Location <span class="tip end" tabindex="0" data-tip="The mapped asset the work item takes its shape from. 'exact' means the names match; 'likely' is a reworded match. Weaker matches are listed but not selected. 'Place later' creates the work item without a shape, and the dispatch check holds it until one is drawn.">i</span></th>
+              <th>Waits for <span class="tip end" tabindex="0" data-tip="Rows whose work must be done first, read from the treatment text. Each becomes an 'is blocked by' link between the work items.">i</span></th>
+            </tr></thead>
+            <tbody id="reg-rows"></tbody>
+          </table>
+        </div>
+        <div class="controls">
+          <button type="button" id="reg-create" class="primary">Create work items</button>
+          <button type="button" id="reg-cancel">Cancel</button>
+          <span id="reg-tally" class="muted" role="status"></span>
+        </div>
+      </section>
+      <section id="jobs" hidden>
+        <h2 id="jobs-title">Jobs on the map</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th data-sort="key">Work item</th>
+              <th data-sort="check">Check <span class="tip" tabindex="0" data-tip="The result of the constraint check on the job's location: blocked, warnings or clear. It can be searched in JQL as geoStatus.">i</span></th>
+              <th data-sort="findings">Findings <span class="tip" tabindex="0" data-tip="How many constraints the job meets. Open the work item, or use the info tool on the map, to read them.">i</span></th>
+              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th>
+            </tr></thead>
+            <tbody id="jobs-rows"></tbody>
+          </table>
+        </div>
+      </section>
       <aside id="panel">
         <header>
           <h2>Constraint check</h2>

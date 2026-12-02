@@ -101,7 +101,175 @@ const restore = await page.evaluate(() => ({
   jobError: window.__spike.jobError,
 }));
 await page.screenshot({ path: shot.replace(/\.png$/, '-reload.png') });
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors };
+// A job saved outside the area the map covers: the panel says so and offers to clear it.
+await page.evaluate(() => localStorage.setItem('geo-job-local', JSON.stringify({
+  geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[174.77, -41.29], [174.78, -41.29], [174.78, -41.28], [174.77, -41.29]]] } }] },
+  findings: [{ rule: 'block', kind: 'intersects', layerName: 'Old layer', featureName: 'Old feature', overlapM2: 10 }], savedAt: '2026-12-01T00:00:00.000Z',
+})));
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__spike?.offMap, null, { timeout: 5000 }).catch(() => {});
+const offMap = { text: await page.locator('#saved').textContent(), centre: await page.evaluate(() => window.__spike.map.getCenter().lat) };
+await page.click('#saved button');
+await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
+offMap.after = await page.locator('#saved').textContent();
+offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
+// Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
+const pp = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+const ppErrors = [];
+pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
+pp.on('pageerror', (e) => ppErrors.push(String(e)));
+if (NO_TILES) await pp.route('**/*.pmtiles', (r) => r.abort());
+await pp.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+const formHiddenAtStart = await pp.locator('#import').isHidden();
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
+await pp.fill('#reg-date', '2026-12-04');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-form.png'), fullPage: true });
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+const imp = {
+  dialog: { hiddenAtStart: formHiddenAtStart, closedAfterRead: await pp.locator('#import').isHidden() },
+  rows: await pp.locator('#reg-rows tr').count(),
+  readMsg: await pp.locator('#reg-msg').textContent(),
+  tally: await pp.locator('#reg-tally').textContent(),
+  r01: await pp.locator('#reg-rows tr').first().innerText(),
+  r06Choice: await pp.locator('select[data-ref="R06"]').inputValue(),
+  r17Choice: await pp.locator('select[data-ref="R17"]').inputValue(),
+};
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-review.png'), fullPage: true });
+// Backing out of the review creates nothing; the register is then read again.
+await pp.click('#reg-cancel');
+imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg: await pp.locator('#reg-msg').textContent() };
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+imp.legendKeys = await pp.locator('#legend .key').count();
+imp.legendColumns = await pp.evaluate(() => getComputedStyle(document.getElementById('legend')).gridTemplateColumns.split(' ').length);
+imp.patterns = await pp.evaluate(() => ({ defined: document.querySelectorAll('#patterns pattern').length, used: document.querySelectorAll('#map path[fill^="url(#pat-"]').length }));
+await pp.click('#legend-toggle');
+imp.legendFolded = await pp.locator('#legend').isHidden();
+await pp.click('#legend-toggle');
+imp.tips = await pp.locator('#reg-review th .tip').count();
+imp.order = await pp.evaluate(() => {
+  const top = (id) => document.getElementById(id).getBoundingClientRect().top;
+  const gap = document.getElementById('reg-review').getBoundingClientRect().top - document.getElementById('map').getBoundingClientRect().bottom;
+  return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap };
+});
+await pp.fill('#geo-search', 'quarry dam');
+imp.searchHits = await pp.locator('.geo-search li').count();
+await pp.press('#geo-search', 'Enter');
+imp.searchedFor = await pp.evaluate(() => window.__spike.searchedFor);
+await pp.fill('#geo-search', 'patey');
+await pp.waitForFunction(() => window.__spike.places > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.fill('#geo-search', 'patey str');
+imp.streetHit = await pp.locator('.geo-search li').first().innerText().catch(() => '');
+await pp.press('#geo-search', 'Enter');
+imp.streetView = await pp.evaluate(() => ({ found: window.__spike.searchedFor, places: window.__spike.places }));
+await pp.selectOption('select[data-ref="R17"]', 'summit-lookout'); // the planner places a row the names did not
+imp.tallyAfterChoice = await pp.locator('#reg-tally').textContent();
+await pp.evaluate(() => {
+  // Record the button's state when the spinner comes on, before the import returns.
+  const button = document.getElementById('reg-create');
+  // The count on the button must go up while the import runs.
+  const seen = new Set();
+  new MutationObserver(() => {
+    seen.add(button.textContent);
+    if (window.__spike.createBusy) window.__spike.createBusy.counted = seen.has('Creating… 3 / 27') && seen.has('Creating… 24 / 27');
+  }).observe(button, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => {
+    if (!button.classList.contains('busy') || window.__spike.createBusy) return;
+    window.__spike.createBusy = { spinner: true, disabled: button.disabled, cancelOff: document.getElementById('reg-cancel').disabled, text: button.textContent };
+  }).observe(button, { attributes: true, attributeFilter: ['class'] });
+});
+await pp.click('#reg-create');
+await pp.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+imp.createdMsg = await pp.locator('#reg-msg').textContent();
+imp.jobsOnMap = await pp.evaluate(() => window.__spike.projectJobs);
+imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
+// Jobs table under the map, and the status counts in the legend.
+imp.jobsTable = {
+  rows: await pp.locator('#jobs-rows tr').count(),
+  title: await pp.locator('#jobs-title').textContent(),
+  legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => k.textContent.trim())),
+};
+const firstKey = () => pp.locator('#jobs-rows tr td:first-child').first().textContent();
+imp.sort = { byKey: await firstKey() };
+await pp.click('#jobs th[data-sort="findings"]');
+imp.sort.byFindings = await pp.locator('#jobs-rows tr td:nth-child(3)').first().textContent();
+await pp.click('#jobs th[data-sort="findings"]');
+imp.sort.reversed = await pp.locator('#jobs-rows tr td:nth-child(3)').first().textContent();
+await pp.click('#jobs th[data-sort="key"]');
+imp.sort.back = await firstKey();
+await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
+await pp.waitForTimeout(600);
+imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searchedFor, zoom: window.__spike.map.getZoom() }));
+// Style editor: change a layer's colour and fill, save, and the reloaded map and legend use them.
+await pp.click('#styles-open');
+imp.styles = { rows: await pp.locator('#styles-rows tr').count() };
+const accessRow = pp.locator('#styles-rows tr', { hasText: 'Access restrictions' });
+await accessRow.locator('input[type=color]').fill('#0055aa');
+await accessRow.locator('select').nth(1).selectOption('cross');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-styles.png'), fullPage: true });
+await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.styles.applied = await pp.evaluate(() => ({
+  pattern: Boolean(document.getElementById('pat-cross-0055aa')),
+  onMap: document.querySelectorAll('#map path[stroke="#0055aa"]').length,
+}));
+await pp.click('#styles-open');
+await pp.click('#styles-reset');
+await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.styles.afterReset = await pp.evaluate(() => document.querySelectorAll('#map path[stroke="#0055aa"]').length);
+await pp.waitForTimeout(800);
+// Info tool: click the middle of the first job's first shape and read the dialog.
+await pp.waitForTimeout(800); // let the view settle on the new jobs
+// Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
+const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
+const heritageBox = pp.locator('#legend .key', { hasText: 'Heritage Register' }).locator('input');
+const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
+imp.toggle = { jobsBefore: await pp.evaluate(() => window.__spike.jobsDrawn), shapesBefore: await shapes() };
+await warnBox.uncheck();
+await heritageBox.uncheck();
+imp.toggle.jobsWithoutWarn = await pp.evaluate(() => window.__spike.jobsDrawn);
+imp.toggle.shapesWithoutHeritage = await shapes();
+await warnBox.check();
+await heritageBox.check();
+imp.toggle.jobsAfter = await pp.evaluate(() => window.__spike.jobsDrawn);
+await pp.click('#info-tool');
+const at = await pp.evaluate(() => {
+  const map = window.__spike.map;
+  map.setView([-35.262, 149.165], 14, { animate: false });
+  return map.latLngToContainerPoint([-35.262, 149.165]);
+});
+await pp.waitForTimeout(300);
+const mapBox2 = await pp.locator('#map').boundingBox();
+await pp.mouse.click(mapBox2.x + at.x, mapBox2.y + at.y);
+imp.info = { titles: await pp.evaluate(() => window.__spike.info), open: await pp.locator('#info-dialog .card').isVisible().catch(() => false), text: await pp.locator('#info-dialog').innerText().catch(() => '') };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-info.png') });
+await pp.keyboard.press('Escape');
+imp.infoClosed = await pp.locator('#info-dialog').isHidden();
+await pp.click('#info-tool');
+await pp.fill('#geo-search', 'LOCAL-3');
+await pp.press('#geo-search', 'Enter');
+imp.jobSearch = await pp.evaluate(() => window.__spike.searchedFor);
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-done.png'), fullPage: true });
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.jobsAfterReload = await pp.evaluate(() => window.__spike.projectJobs);
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
+await pp.fill('#reg-date', '2026-12-04');
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+await pp.click('#reg-create');
+await pp.waitForFunction(() => /already been imported/.test(document.getElementById('reg-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.secondImportMsg = await pp.locator('#reg-msg').textContent();
+imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
+imp.errors = NO_TILES ? ppErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : ppErrors;
+
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, import: imp };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -125,6 +293,35 @@ const checks = {
   'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
   'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
+  'a job saved outside the map area is reported, the view stays on the working area, and it can be cleared': /outside the area this map covers/.test(offMap.text) && offMap.centre > -35.4 && /removed/.test(offMap.after) && offMap.stored === null,
+  'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
+    imp.rows === 27 && /^27 treatments read: 9 extreme, 14 high, 4 medium, 0 low\./.test(imp.readMsg ?? ''),
+  'import: 23 rows get a location by name, 4 are left to place': imp.tally === '27 work items: 23 with a location, 4 to place later.',
+  'import: row R01 shows its risk, due date and asset': /R01/.test(imp.r01) && /EXTREME/i.test(imp.r01) && /18 Dec 2026/.test(imp.r01) && /Saddle Fire Trail/.test(imp.r01),
+  'import: a reworded name is pre-selected, a weak one is not': imp.r06Choice === 'eastern-boundary-fence' && imp.r17Choice === '',
+  'import: the planner can place a row by hand': imp.tallyAfterChoice === '27 work items: 24 with a location, 3 to place later.',
+  'import: 27 work items are created, 24 on the map, with 4 links':
+    /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
+  'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
+  'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
+  'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
+  'import: the controls are above the map and the table starts within 12 px under it': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
+  'import: every column heading has an info tip': imp.tips === 6,
+  'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
+  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 14 && imp.legendColumns >= 3,
+  'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
+  'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
+  'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
+  'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
+  'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
+  'legend: the Legend button folds it away': imp.legendFolded === true,
+  'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
+  'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
+  'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
+  'info tool: a click opens a dialog listing what is at that point, and Escape closes it': imp.info?.open && imp.info.titles?.length > 0 && /Rule/.test(imp.info.text) && imp.infoClosed,
+  'search: finds a street by name, with its suburb': /Patey Street/.test(imp.streetHit) && /Street · Campbell/.test(imp.streetHit) && imp.streetView?.found === 'Patey Street' && imp.streetView.places > 5000,
+  'import: no console errors on the project page': imp.errors.length === 0,
+  'import: no broken images on the map': NO_TILES || imp.brokenImages === 0,
 };
 const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);

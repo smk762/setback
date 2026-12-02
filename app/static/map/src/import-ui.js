@@ -1,0 +1,189 @@
+// The register import on the project page: a dialog to choose the file, then a review under the map of what
+// each row becomes and where it goes, then the work items are created. The server parses the file; this only shows the result and collects choices.
+const el = (tag, props = {}, children = []) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...[].concat(children));
+  return node;
+};
+const fmtDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function setupImport({ api, onImported }) {
+  const dialog = document.getElementById('import');
+  const open = document.getElementById('reg-open');
+  const formMsg = document.getElementById('reg-form-msg');
+  const file = document.getElementById('reg-file');
+  const date = document.getElementById('reg-date');
+  const asap = document.getElementById('reg-asap');
+  const read = document.getElementById('reg-read');
+  const msg = document.getElementById('reg-msg');
+  const review = document.getElementById('reg-review');
+  const body = document.getElementById('reg-rows');
+  const create = document.getElementById('reg-create');
+  const cancel = document.getElementById('reg-cancel');
+  const tally = document.getElementById('reg-tally');
+  open.hidden = false;
+  const show = (on) => {
+    dialog.hidden = !on;
+    if (on) file.focus();
+    else open.focus();
+  };
+  open.addEventListener('click', () => { say(''); show(true); });
+  document.getElementById('reg-close').addEventListener('click', () => show(false));
+  document.getElementById('reg-form-cancel').addEventListener('click', () => show(false));
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) show(false); }); // the dimmed surround
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dialog.hidden && !read.classList.contains('busy')) show(false); });
+  date.value ||= new Date().toISOString().slice(0, 10);
+
+  let csv = '';
+  let preview = null;
+  const say = (text, bad = false) => {
+    // Shown in the bar above the map, and in the dialog while it is open.
+    for (const line of [msg, formMsg]) {
+      line.textContent = text;
+      line.className = bad ? 'bad' : 'muted';
+    }
+  };
+  // While a request runs: a spinner on its button, and every control that could start another one is off.
+  const busy = (button, on) => {
+    button.classList.toggle('busy', on);
+    for (const control of [read, create, cancel, file, date, asap, ...body.querySelectorAll('select')]) control.disabled = on;
+  };
+  const request = () => ({ csv, fileName: file.files[0]?.name ?? '', assessmentDate: date.value, asapDays: Number(asap.value) });
+  const choices = () => Object.fromEntries([...body.querySelectorAll('select')].map((s) => [s.dataset.ref, s.value || null]));
+
+  function updateTally() {
+    const placed = Object.values(choices()).filter(Boolean).length;
+    const total = preview.items.length;
+    tally.className = 'muted';
+    tally.textContent = `${plural(total, 'work item')}: ${placed} with a location, ${total - placed} to place later.`;
+    create.textContent = `Create ${plural(total, 'work item')}`;
+  }
+
+  function locationSelect(item) {
+    const best = item.candidates.find((c) => c.confidence === 'exact' || c.confidence === 'likely');
+    const select = el('select', { ariaLabel: `Location for ${item.ref}` });
+    select.dataset.ref = item.ref;
+    select.append(el('option', { value: '', textContent: 'Place later' }));
+    if (item.candidates.length) {
+      const group = el('optgroup', { label: 'Suggested by name' });
+      for (const c of item.candidates) group.append(el('option', { value: c.assetId, textContent: `${c.name} (${c.confidence})` }));
+      select.append(group);
+    }
+    const suggested = new Set(item.candidates.map((c) => c.assetId));
+    const rest = el('optgroup', { label: 'All assets' });
+    for (const a of preview.assets) if (!suggested.has(a.id)) rest.append(el('option', { value: a.id, textContent: a.name }));
+    select.append(rest);
+    select.value = best?.assetId ?? '';
+    select.addEventListener('change', updateTally);
+    return select;
+  }
+
+  function render() {
+    body.replaceChildren(
+      ...preview.items.map((item) =>
+        el('tr', {}, [
+          el('td', { textContent: item.ref }),
+          el('td', {}, el('span', { className: `risk ${String(item.risk).toLowerCase()}`, textContent: item.risk ?? '?' })),
+          el('td', { textContent: fmtDate(item.dueDate) }),
+          el('td', {}, [
+            el('strong', { textContent: item.asset }),
+            el('div', { className: 'muted', textContent: item.treatment }),
+            ...item.warnings.filter((w) => !/^No asset/.test(w)).map((w) => el('div', { className: 'bad', textContent: w })),
+          ]),
+          el('td', {}, locationSelect(item)),
+          el('td', { textContent: item.waitsFor.join(', ') || '–' }),
+        ]),
+      ),
+    );
+    review.hidden = false;
+    updateTally();
+  }
+
+  read.addEventListener('click', async () => {
+    review.hidden = true;
+    if (!file.files[0]) return say('Choose a register file first.', true);
+    say('Reading…');
+    busy(read, true);
+    try {
+      csv = await file.files[0].text();
+      preview = await api('previewRegister', request());
+      if (preview.problems.length) return say(preview.problems.join(' '), true);
+      const count = (risk) => preview.items.filter((i) => i.risk === risk).length;
+      say(`${plural(preview.items.length, 'treatment')} read: ${count('Extreme')} extreme, ${count('High')} high, ${count('Medium')} medium, ${count('Low')} low. Check each location, then create the work items.`);
+      render();
+      show(false);
+    } catch (e) {
+      say(e?.message ?? String(e), true);
+    } finally {
+      busy(read, false);
+    }
+  });
+
+  // Back out of a review: nothing has been created at this point.
+  cancel.addEventListener('click', () => {
+    review.hidden = true;
+    preview = null;
+    file.value = '';
+    say('Import cancelled. Nothing was created.');
+  });
+
+  create.addEventListener('click', async () => {
+    busy(create, true);
+    const total = preview.items.length;
+    const progress = (done) => { create.textContent = `Creating… ${done} / ${total}`; };
+    progress(0);
+    tally.textContent = 'Creating the work items and checking each location. Keep this page open until it finishes.';
+    say('Creating work items…');
+    // Sent a few rows at a time so the button can count up. The links go on last, once every key is known.
+    const BATCH = 3;
+    const picked = choices();
+    const result = { created: [], failed: [], links: 0, linksFailed: 0, workType: '' };
+    try {
+      for (let start = 0; start < total; start += BATCH) {
+        const part = await api('importRegister', { ...request(), choices: picked, start, count: BATCH });
+        if (part.alreadyImported) {
+          say(`This file has already been imported: ${plural(part.count, 'work item')} carry its label (${part.label}). Nothing was created.`, true);
+          review.hidden = true;
+          return;
+        }
+        result.created.push(...part.created);
+        result.failed.push(...part.failed);
+        result.workType = part.workType;
+        progress(Math.min(start + BATCH, total));
+      }
+      create.textContent = 'Adding links…';
+      const keys = Object.fromEntries(result.created.map((c) => [c.ref, c.key]));
+      Object.assign(result, await api('linkRegister', { ...request(), keys }).catch(() => ({ links: 0, linksFailed: -1 })));
+      const made = result.created;
+      const by = (status) => made.filter((c) => c.status === status).length;
+      const parts = [
+        `Created ${plural(made.length, 'work item')}${made.length ? ` (${made[0].key} to ${made.at(-1).key})` : ''} as ${result.workType}.`,
+        `${made.filter((c) => c.placed).length} are on the map: ${by('blocked')} blocked, ${by('warn')} with warnings, ${by('clear')} clear.`,
+        `${made.filter((c) => !c.placed).length} still need a location.`,
+        `${plural(result.links, 'link')} added for work that waits on other work.`,
+      ];
+      if (result.failed.length) parts.push(`${plural(result.failed.length, 'row')} failed: ${result.failed.map((f) => `${f.ref} (${f.message})`).join('; ')}.`);
+      if (result.linksFailed > 0) parts.push(`${plural(result.linksFailed, 'link')} could not be added.`);
+      if (result.linksFailed < 0) parts.push('The links between work items could not be added.');
+      say(parts.join(' '), result.failed.length > 0);
+      review.hidden = true;
+      await onImported();
+    } catch (e) {
+      // The review stays open, so the reason is shown beside the button as well as at the top.
+      // The review stays open, so the reason is shown beside the button as well as at the top.
+      const made = result.created.length;
+      const text = made
+        ? `Stopped after ${plural(made, 'work item')} (${result.created[0].key} to ${result.created.at(-1).key}): ${e?.message ?? e}. The rest were not created, and this file now counts as imported.`
+        : `Not created: ${e?.message ?? e}`;
+      say(text, true);
+      updateTally();
+      tally.className = 'bad';
+      tally.textContent = text;
+      if (made) await onImported().catch(() => {});
+    } finally {
+      busy(create, false);
+      if (preview) create.textContent = `Create ${plural(preview.items.length, 'work item')}`;
+    }
+  });
+}

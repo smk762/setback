@@ -16,6 +16,8 @@ document.addEventListener('securitypolicyviolation', (e) =>
 );
 
 const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
+// Local runs stand in for a work item; add ?view=project to stand in for the project page instead.
+const LOCAL_PROJECT = !IN_FORGE && new URLSearchParams(location.search).get('view') === 'project';
 const status = document.getElementById('status');
 const setStatus = () => {
   status.textContent = `engine: ${spike.engine} · tiles ${spike.tilesLoaded} ok / ${spike.tileErrors} err · CSP violations: ${spike.cspViolations.length}`;
@@ -30,11 +32,50 @@ async function api(name, payload) {
     import('../../../src/geo/checks.js'),
     import('../../../src/geo/layers/index.js'),
     import('../../../src/geo/job-record.js'),
-  ]).then(([c, l, r]) => ({ c, r, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
-  if (name === 'getLayers') return local.layers;
+    import('../../../src/import/register.js'),
+    import('../../../src/import/create.js'),
+    import('../../../src/geo/layers/exercise-assets.js'),
+    import('../../../src/geo/layers/styles.js'),
+  ]).then(([c, l, r, reg, make, assets, styles]) => ({ c, r, reg, make, assets, styles, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
+  if (name === 'getLayers') return local.styles.applyStyles(local.layers, localStyles.read());
+  // Local stand-ins for the site style settings: kept in localStorage, and anyone may edit.
+  if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(local.layers.map((l) => [l.id, l.style])) };
+  if (name === 'saveStyles') {
+    const styles = payload.styles == null ? null : local.styles.cleanStyles(payload.styles, local.layers.map((l) => l.id));
+    localStyles.write(styles);
+    return { saved: Object.keys(styles ?? {}).length };
+  }
   if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), local.indexed);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
-  if (name === 'getJob') return { onIssue: true, job: localJob.read() };
+  if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, job: localJob.read() };
+  // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
+  const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
+  if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
+  if (name === 'listJobs') return localJobs.read();
+  if (name === 'importRegister') {
+    const all = readLocal(payload).items;
+    const from = payload.start ?? 0;
+    const items = all.slice(from, from + (payload.count ?? all.length));
+    const label = await local.make.registerLabel(payload.csv);
+    const existing = localJobs.read().filter((j) => j.label === label);
+    if (existing.length && from === 0) return { alreadyImported: true, count: existing.length, label, keys: existing.map((j) => j.key) };
+    const placed = local.make.chooseGeometry(items, payload.choices, local.assets.exerciseAssets.features);
+    const jobs = items.map((item, n) => {
+      const geometry = placed[n].geometry;
+      const findings = geometry ? local.c.checkJobParts(geometry, local.indexed) : null;
+      return { key: `LOCAL-${from + n + 1}`, url: null, summary: item.summary, dueDate: item.dueDate, risk: item.risk, ref: item.ref, label,
+        status: findings ? local.r.jobStatus(findings) : null, findingsTotal: findings?.length ?? 0, findings: findings ?? [], geojson: geometry };
+    });
+    localJobs.write([...localJobs.read(), ...jobs.filter((j) => j.geojson)]);
+    return {
+      total: all.length, label, workType: 'Task', failed: [], linksFailed: 0, links: 0,
+      created: jobs.map((j) => ({ ref: j.ref, key: j.key, placed: Boolean(j.geojson), status: j.status })),
+    };
+  }
+  if (name === 'linkRegister') {
+    const links = readLocal(payload).items.flatMap((item) => item.waitsFor.map((ref) => [payload.keys[ref], payload.keys[item.ref]])).filter(([a, b]) => a && b);
+    return { links: links.length, linksFailed: 0 };
+  }
   if (name === 'saveJob') {
     const geometry = local.r.validateJob(payload.geometry);
     const record = { geometry, findings: local.c.checkJobParts(geometry, local.indexed), measureCrs: local.c.measureCrsOf(geometry), savedAt: new Date().toISOString() };
@@ -45,6 +86,25 @@ async function api(name, payload) {
   if (name === 'deleteJob') return localJob.write(null), { deleted: true };
   throw new Error(`no local stub for ${name}`);
 }
+const localStyles = {
+  read() {
+    try { return JSON.parse(localStorage.getItem('geo-styles-local')); } catch { return null; }
+  },
+  write(styles) {
+    try {
+      if (styles) localStorage.setItem('geo-styles-local', JSON.stringify(styles));
+      else localStorage.removeItem('geo-styles-local');
+    } catch { /* storage unavailable */ }
+  },
+};
+const localJobs = {
+  read() {
+    try { return JSON.parse(localStorage.getItem('geo-jobs-local')) ?? []; } catch { return []; }
+  },
+  write(jobs) {
+    try { localStorage.setItem('geo-jobs-local', JSON.stringify(jobs)); } catch { /* storage unavailable */ }
+  },
+};
 const localJob = {
   read() {
     try { return JSON.parse(localStorage.getItem('geo-job-local')); } catch { return null; }
@@ -122,29 +182,163 @@ try {
   spike.layerError = String(e);
   document.getElementById('hint').textContent = `Could not load constraint layers: ${e.message ?? e}`;
 }
-// Context layers (burnt area, bushfire prone area) go underneath and stay faint; checked layers sit on top.
+// Fill patterns live in one hidden SVG; map shapes and legend swatches both point at them by id.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+};
+const defs = svgEl('defs');
+document.body.append(Object.assign(svgEl('svg', { width: 0, height: 0, 'aria-hidden': 'true' }), { id: 'patterns' }));
+document.getElementById('patterns').style.position = 'absolute';
+document.getElementById('patterns').append(defs);
+const PATTERN_LINES = {
+  diagonal: ['M-2,2 l4,-4 M0,8 l8,-8 M6,10 l4,-4'],
+  backdiagonal: ['M-2,6 l4,4 M0,0 l8,8 M6,-2 l4,4'],
+  horizontal: ['M0,4 h8'],
+  vertical: ['M4,0 v8'],
+  cross: ['M0,4 h8', 'M4,0 v8'],
+};
+/** The SVG fill for a style: a pattern reference, a colour, or none. One pattern is made per look and reused. */
+function fillOf({ style }) {
+  const { pattern, color, fillOpacity } = style;
+  if (pattern === 'none') return { fill: false };
+  if (pattern === 'solid' || !pattern) return { fillColor: color, fillOpacity: fillOpacity ?? 0.15 };
+  const id = `pat-${pattern}-${color.slice(1)}`;
+  if (!document.getElementById(id)) {
+    const tile = svgEl('pattern', { id, width: 8, height: 8, patternUnits: 'userSpaceOnUse' });
+    tile.append(svgEl('rect', { width: 8, height: 8, fill: color, 'fill-opacity': 0.06 }));
+    if (pattern === 'dots') tile.append(svgEl('circle', { cx: 4, cy: 4, r: 1.1, fill: color, 'fill-opacity': 0.7 }));
+    for (const d of PATTERN_LINES[pattern] ?? []) tile.append(svgEl('path', { d, stroke: color, 'stroke-width': 1.1, 'stroke-opacity': 0.7 }));
+    defs.append(tile);
+  }
+  return { fillColor: `url(#${id})`, fillOpacity: 1 };
+}
+const DASH = { solid: null, dashed: '8 5', dotted: '1 5', dashdot: '10 4 2 4' };
+const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, dashArray: DASH[style.line] ?? null });
+
+// Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
-// Area layers (context and consult areas) cover much of the map, so they go underneath, faint and non-interactive.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
 for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
-  const color = layer.style?.color ?? '#555';
+  const { color } = layer.style;
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
-    style: layer.consult
-      ? { color, weight: 1.5, dashArray: '6 4', fillOpacity: 0.07 }
-      : layer.context ? { color, weight: 1, fillOpacity: 0.08 } : { color, weight: 2, fillOpacity: 0.15 },
+    style: { ...strokeOf(layer), ...fillOf(layer) },
     interactive: !isArea(layer),
+    // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
+    pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 }),
     onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
   }).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
-      style: { color, weight: 1, dashArray: '4 4', fillOpacity: 0.05 },
+      style: { color, weight: 1, dashArray: '3 4', fill: false },
       interactive: false,
     }).addTo(group);
   }
   group.addTo(map);
   overlays[layer.name] = group;
 }
+
+// Search: names of mapped features and of the project's jobs, or a "latitude, longitude" pair. It reads only what
+// the page already holds, because the Custom UI cannot call an outside geocoder.
+const searchIndex = []; // { label, sub, text, feature }
+for (const layer of layers) {
+  for (const feature of layer.features) {
+    const name = feature.properties?.name;
+    if (name) searchIndex.push({ label: name, sub: layer.name, text: `${name} ${layer.name}`.toLowerCase(), feature });
+  }
+}
+let jobIndex = [];
+// Street, suburb and place names from the basemap's own data (tools/build-places.mjs), fetched on first use.
+let placeIndex = [];
+let placesAsked;
+const loadPlaces = () => (placesAsked ??= fetch(new URL('places.json', document.baseURI))
+  .then((r) => (r.ok ? r.json() : { places: [] }))
+  .then(({ places }) => {
+    placeIndex = places.map(([name, kind, suburb, w, s, e, n]) => ({
+      label: name, sub: suburb ? `${kind} · ${suburb}` : kind, text: `${name} ${suburb}`.toLowerCase(), box: [w, s, e, n],
+    }));
+    spike.places = placeIndex.length;
+  })
+  .catch(() => {}));
+function searchFor(query) {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const pair = q.match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/);
+  if (pair) {
+    let [lat, lon] = [Number(pair[1]), Number(pair[2])];
+    if (Math.abs(lat) > 90) [lat, lon] = [lon, lat];
+    if (!BASEMAP_EXTENT.contains([lat, lon])) return [{ label: 'That position is outside this map', sub: 'Enter latitude, longitude' }];
+    return [{ label: `${lat}, ${lon}`, sub: 'Position (latitude, longitude)', feature: turf.point([lon, lat]) }];
+  }
+  const words = q.split(/\s+/);
+  // Jobs and mapped features come first; names from the basemap fill the rest of the list.
+  const match = (list) => list.filter((e) => words.every((w) => e.text.includes(w))).sort((a, b) => b.text.startsWith(q) - a.text.startsWith(q));
+  return [...match([...jobIndex, ...searchIndex]).slice(0, 8), ...match(placeIndex)].slice(0, 10);
+}
+let found;
+function goTo(entry) {
+  if (!entry?.feature && !entry?.box) return;
+  found?.remove();
+  // A basemap name has only the box it covers: ring a point, and outline the extent of a street or area.
+  const [w, s, e, n] = entry.box ?? [];
+  const shape = entry.feature ?? (e - w < 1e-4 && n - s < 1e-4 ? turf.point([w, s]) : turf.bboxPolygon(entry.box));
+  found = L.geoJSON(shape, {
+    pmIgnore: true, interactive: false,
+    style: entry.box ? { color: '#0c66e4', weight: 2, dashArray: '6 5', fillOpacity: 0 } : { color: '#0c66e4', weight: 6, opacity: 0.8, fillOpacity: 0 },
+    pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 12, color: '#0c66e4', weight: 4, fillOpacity: 0 }),
+  }).addTo(map);
+  map.fitBounds(found.getBounds(), { padding: [60, 60], maxZoom: entry.box ? 17 : 16 });
+  const mark = found;
+  setTimeout(() => mark.remove(), 4000);
+  spike.searchedFor = entry.label;
+}
+const SearchControl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const box = L.DomUtil.create('div', 'geo-search leaflet-control');
+    const input = L.DomUtil.create('input', '', box);
+    input.type = 'search';
+    input.id = 'geo-search';
+    input.placeholder = 'Find a street, place, asset or job';
+    input.setAttribute('aria-label', 'Find a street, place, asset or job on the map, or enter latitude, longitude');
+    input.title = 'Searches this project\'s jobs, mapped features, and the street, suburb and place names on the map. A "latitude, longitude" pair also works. House numbers are not searched.';
+    const results = L.DomUtil.create('ul', '', box);
+    let hits = [];
+    const pick = (entry) => {
+      if (!entry?.feature && !entry?.box) return;
+      goTo(entry);
+      results.replaceChildren();
+    };
+    const draw = () => {
+      hits = searchFor(input.value);
+      if (!hits.length && input.value.trim().length >= 2) hits = [{ label: 'Nothing on this map has that name', sub: 'Try a street, suburb, asset or work item key' }];
+      results.replaceChildren(...hits.map((hit, i) => {
+        const li = document.createElement('li');
+        li.className = i === 0 && (hit.feature || hit.box) ? 'active' : '';
+        li.textContent = hit.label;
+        const sub = document.createElement('small');
+        sub.textContent = hit.sub;
+        li.append(sub);
+        li.addEventListener('click', () => pick(hit));
+        return li;
+      }));
+    };
+    input.addEventListener('input', draw);
+    input.addEventListener('focus', () => loadPlaces().then(() => input.value && draw()));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') pick(hits[0]);
+      if (e.key === 'Escape') { input.value = ''; draw(); }
+    });
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    return box;
+  },
+});
+map.addControl(new SearchControl());
+
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 map.pm.addControls({
@@ -160,6 +354,81 @@ map.attributionControl.getContainer().addEventListener('click', (e) => {
 
 const list = document.getElementById('findings');
 const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
+const hiddenStatuses = new Set(); // job statuses unticked in the legend
+const countLabels = []; // legend labels that show how many jobs have each status
+let drawJobs = () => {};
+let swatchFor = () => document.createElement('span');
+
+// Legend above the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
+// shows or hides it. The Legend button folds the whole grid away, and the choice is remembered.
+{
+  const legend = document.getElementById('legend');
+  const toggle = document.getElementById('legend-toggle');
+  const swatch = (stroke, fill) => {
+    const svg = svgEl('svg', { width: 26, height: 16, viewBox: '0 0 26 16' });
+    svg.append(svgEl('rect', { x: 2, y: 2, width: 22, height: 12, rx: 2, 'stroke-width': Math.min(stroke.weight, 3), stroke: stroke.color,
+      'stroke-dasharray': stroke.dashArray ?? '', fill: fill.fill === false ? 'none' : fill.fillColor, 'fill-opacity': fill.fillOpacity ?? 1 }));
+    return svg;
+  };
+  // Each key is a tick box: untick it to take that layer, or jobs of that status, off the map.
+  const boxes = [];
+  const key = (svg, text, isOn, set) => {
+    const node = document.createElement('label');
+    node.className = 'key';
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: isOn() });
+    box.addEventListener('change', () => set(box.checked));
+    boxes.push({ box, isOn, set });
+    node.append(box, svg, Object.assign(document.createElement('span'), { textContent: text }));
+    return node;
+  };
+  // Legend swatches are also used by the style editor's preview.
+  swatchFor = (style) => swatch(strokeOf({ style }), fillOf({ style }));
+  const head = (text) => Object.assign(document.createElement('b'), { textContent: text });
+  const job = (status, rule, text) => {
+    const node = key(
+      swatch({ color: RULE_COLOR[rule], weight: 3 }, { fillColor: RULE_COLOR[rule], fillOpacity: 0.2 }), text,
+      () => !hiddenStatuses.has(status),
+      (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); drawJobs(); },
+    );
+    const label = node.querySelector('span');
+    countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
+    return node;
+  };
+  const overlay = (svg, name, title) => {
+    const group = overlays[name];
+    const node = key(svg, name, () => map.hasLayer(group), (on) => (on ? map.addLayer(group) : map.removeLayer(group)));
+    node.title = title;
+    // The layer control on the map switches the same layers; keep the tick in step with it.
+    map.on('layeradd layerremove', (e) => { if (e.layer === group) node.querySelector('input').checked = map.hasLayer(group); });
+    return node;
+  };
+  const all = (text, on) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+    button.addEventListener('click', () => { for (const b of boxes) if (b.isOn() !== on) { b.set(on); b.box.checked = on; } });
+    return button;
+  };
+  const jobsHead = head('Jobs (thick outline) ');
+  jobsHead.append(all('Show everything', true), all('Hide everything', false));
+  legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'));
+  if (layers.length) legend.append(head('Layers'));
+  for (const layer of layers) {
+    const rule = layer.consult ? 'consult first' : layer.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[layer.rule];
+    legend.append(overlay(swatch(strokeOf(layer), fillOf(layer)), layer.name,
+      `${layer.name}: ${rule}${layer.bufferM ? `, with a ${layer.bufferM} m setback (thin dashed outline)` : ''}.`));
+  }
+  if (overlays['Terrain relief']) {
+    legend.append(overlay(swatch({ color: '#8590a2', weight: 1 }, { fillColor: '#8590a2', fillOpacity: 0.35 }), 'Terrain relief', 'Shaded terrain under the map.'));
+  }
+  const fold = (open) => {
+    legend.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    try { localStorage.setItem('geo-legend', open ? 'open' : 'closed'); } catch { /* not remembered */ }
+  };
+  toggle.addEventListener('click', () => fold(legend.hidden));
+  let remembered = null;
+  try { remembered = localStorage.getItem('geo-legend'); } catch { /* storage unavailable */ }
+  fold(remembered !== 'closed');
+}
 
 function describe(f) {
   if (f.kind === 'consult') return f.advice ?? 'Consult before works. Details of this layer are restricted.';
@@ -187,6 +456,153 @@ function render(findings) {
     list.append(li);
   }
 }
+
+// Info tool: with it on, a click lists everything under that point (jobs first, then layer features) in a
+// dialog over the map. It tests the click against the data, so faint area layers answer as well.
+let projectJobs = [];
+const PRETTY = { ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
+const ruleText = (layer) => {
+  if (layer.consult) return 'A job that meets this area gets advice to consult first. No site detail is held here.';
+  if (layer.context) return 'Shown for context. Jobs are not checked against it.';
+  const verb = { block: 'Blocks dispatch of', warn: 'Warns on', info: 'Notes' }[layer.rule] ?? 'Checks';
+  return `${verb} a job that ${layer.bufferM ? `comes within ${layer.bufferM} m of` : 'touches'} a feature.`;
+};
+// Display-only hit test: polygons by containment, lines and points by distance from the click in screen pixels.
+function hits(feature, latlng, tolM) {
+  const point = [latlng.lng, latlng.lat];
+  return turf.flatten(feature).features.some((part) => {
+    const type = part.geometry.type;
+    if (type === 'Polygon') return turf.booleanPointInPolygon(point, part);
+    if (type === 'LineString') return turf.pointToLineDistance(point, part, { units: 'meters' }) <= tolM;
+    return map.distance(latlng, L.latLng(part.geometry.coordinates[1], part.geometry.coordinates[0])) <= tolM;
+  });
+}
+function whatIsAt(latlng) {
+  const centre = map.latLngToContainerPoint(latlng);
+  const tolM = map.distance(latlng, map.containerPointToLatLng(centre.add([8, 0]))); // 8 px on screen
+  const found = [];
+  for (const job of projectJobs) {
+    if (hiddenStatuses.has(job.status) || !hits(job.geojson, latlng, tolM)) continue;
+    const state = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' }[job.status] ?? job.status;
+    found.push({
+      title: `${job.key} · ${job.summary ?? ''}`, kind: 'Work item', url: job.url,
+      rows: [['Constraint check', `${state}${job.findingsTotal ? ` (${job.findingsTotal} finding${job.findingsTotal === 1 ? '' : 's'})` : ''}`],
+        ['Risk', job.risk], ['Register row', job.ref], ['Due', job.dueDate ? new Date(`${job.dueDate}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null], ['Workflow status', job.workflowStatus]],
+      notes: (job.findings ?? []).map((f) => `${f.rule.toUpperCase()} · ${f.layerName}: ${describe(f)}`),
+    });
+  }
+  for (const layer of layers) {
+    if (!map.hasLayer(overlays[layer.name])) continue;
+    for (const feature of layer.features) {
+      if (!hits(feature, latlng, tolM)) continue;
+      const props = layer.consult ? {} : (feature.properties ?? {}); // a consult area never shows attributes
+      found.push({
+        title: props.name ?? layer.name, kind: layer.name,
+        rows: [
+          ...Object.entries(props).filter(([k, v]) => !['name', 'id', 'kind'].includes(k) && v != null && v !== '')
+            .map(([k, v]) => [PRETTY[k] ?? k, typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)]),
+          ['Rule', ruleText(layer)],
+          ['Positional accuracy', layer.accuracyM ? `about ${layer.accuracyM} m` : null],
+          ['Source', layer.attribution ?? layer.source],
+          ['Fetched', layer.fetchedOn],
+        ],
+        notes: layer.consult && layer.advice ? [layer.advice] : [],
+      });
+    }
+  }
+  return found;
+}
+const infoDialog = document.createElement('div');
+infoDialog.id = 'info-dialog';
+infoDialog.hidden = true;
+infoDialog.setAttribute('role', 'dialog');
+infoDialog.setAttribute('aria-label', 'What is here');
+map.getContainer().append(infoDialog);
+L.DomEvent.disableClickPropagation(infoDialog);
+L.DomEvent.disableScrollPropagation(infoDialog);
+const closeInfo = () => { infoDialog.hidden = true; };
+infoDialog.addEventListener('click', (e) => { if (e.target === infoDialog) closeInfo(); }); // the dimmed surround
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInfo(); });
+function showInfo(latlng) {
+  const found = whatIsAt(latlng);
+  spike.info = found.map((f) => f.title);
+  const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+  const card = make('div', '', 'card');
+  const close = make('button', '×', 'close');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', closeInfo);
+  card.append(close, make('h3', found.length ? `${found.length} thing${found.length === 1 ? '' : 's'} here` : 'Nothing mapped here'),
+    make('p', `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)} (GDA2020)${found.length ? '' : '. Layers that are switched off are not searched.'}`, 'muted'));
+  for (const item of found) {
+    const section = make('section');
+    const title = make('h4');
+    if (item.url) {
+      const link = make('a', item.title);
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      // Inside Jira the iframe cannot open a tab by itself; the bridge does it.
+      link.addEventListener('click', async (e) => {
+        if (!IN_FORGE) return;
+        e.preventDefault();
+        (await import('@forge/bridge')).router.open(item.url);
+      });
+      title.append(link);
+    } else title.textContent = item.title;
+    section.append(title, make('div', item.kind, 'muted'));
+    const table = make('dl');
+    for (const [k, v] of item.rows) if (v != null && v !== '') table.append(make('dt', k), make('dd', v));
+    section.append(table, ...item.notes.map((n) => make('p', n)));
+    card.append(section);
+  }
+  infoDialog.replaceChildren(card);
+  infoDialog.hidden = false;
+  close.focus();
+}
+let infoOn = false;
+let infoButton;
+function setInfo(on) {
+  infoOn = on;
+  infoButton?.classList.toggle('on', on);
+  infoButton?.setAttribute('aria-pressed', String(on));
+  map.getContainer().classList.toggle('info-mode', on);
+  if (on) {
+    map.pm.disableDraw();
+    if (map.pm.globalEditModeEnabled()) map.pm.disableGlobalEditMode();
+    if (map.pm.globalRemovalModeEnabled()) map.pm.disableGlobalRemovalMode();
+  }
+}
+map.addControl(new (L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd() {
+    const bar = L.DomUtil.create('div', 'leaflet-bar leaflet-control info-tool');
+    infoButton = L.DomUtil.create('a', '', bar);
+    infoButton.href = '#';
+    infoButton.id = 'info-tool';
+    infoButton.textContent = 'i';
+    infoButton.title = 'What is here? Turn this on, then click the map to see the jobs and layer features at that point.';
+    infoButton.setAttribute('role', 'button');
+    infoButton.setAttribute('aria-pressed', 'false');
+    L.DomEvent.disableClickPropagation(bar);
+    L.DomEvent.on(infoButton, 'click', (e) => { L.DomEvent.preventDefault(e); setInfo(!infoOn); });
+    return bar;
+  },
+}))());
+// Listen on the container, not with map.on('click'): Leaflet gives a click on a shape to that shape only.
+// A press that moved was a pan, not a click.
+{
+  const box = map.getContainer();
+  let down = null;
+  box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
+  box.addEventListener('click', (e) => {
+    if (!infoOn || e.target.closest('.leaflet-control, #info-dialog')) return;
+    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    showInfo(map.mouseEventToLatLng(e));
+  });
+}
+// Picking a draw, edit or removal tool puts the info tool down.
+map.on('pm:drawstart pm:globaleditmodetoggled pm:globalremovalmodetoggled', (e) => { if (e.enabled !== false) setInfo(false); });
 
 const hint = document.getElementById('hint');
 const saved = document.getElementById('saved');
@@ -272,6 +688,7 @@ map.getContainer().addEventListener('contextmenu', (e) => {
   map.pm.disableDraw();
   if (map.pm.globalEditModeEnabled()) map.pm.disableGlobalEditMode();
   if (map.pm.globalRemovalModeEnabled()) map.pm.disableGlobalRemovalMode();
+  setInfo(false);
 });
 
 map.on('pm:create', ({ layer }) => {
@@ -279,10 +696,146 @@ map.on('pm:create', ({ layer }) => {
   sync();
 });
 
+// Project page: every job in the project, coloured by its check status, and the register import.
+const jobsOnMap = L.featureGroup().addTo(map);
+// Draws the listed jobs, leaving out any status unticked in the legend. Returns the bounds of what it drew.
+drawJobs = () => {
+  jobsOnMap.clearLayers();
+  jobIndex = [];
+  const bounds = L.latLngBounds([]);
+  for (const job of projectJobs) {
+    if (hiddenStatuses.has(job.status)) continue;
+    const color = RULE_COLOR[{ blocked: 'block', warn: 'warn' }[job.status] ?? 'ok'];
+    const label = `${job.key} · ${job.summary ?? ''}`;
+    jobIndex.push({ label, sub: `Work item${job.risk ? ` · ${job.risk} risk` : ''}`, text: label.toLowerCase(), feature: job.geojson });
+    // A white casing under the status colour sets a job apart from the layers around it.
+    L.geoJSON(job.geojson, {
+      pmIgnore: true, interactive: false,
+      style: { color: '#fff', weight: 8, opacity: 0.9, fill: false },
+      pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 9, color: '#fff', weight: 3, fill: false }),
+    }).addTo(jobsOnMap);
+    const drawn = L.geoJSON(job.geojson, {
+      pmIgnore: true, // shown, not edited: a job is changed from its own work item
+      style: { color, weight: 4, fillOpacity: 0.2 },
+      pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 7, color, weight: 3, fillOpacity: 0.6 }),
+    })
+      .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
+      .addTo(jobsOnMap);
+    // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
+    job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
+    if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
+  }
+  spike.jobsDrawn = jobIndex.length;
+  listJobsUnderMap();
+  return bounds;
+};
+
+// The same jobs as a table under the map. Clicking a row moves the map to that job.
+const STATUS_WORD = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' };
+const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
+// Click a column heading to sort by it; click again to reverse. Work item order is the default.
+const SORT_VALUE = {
+  key: (j) => Number(String(j.key).split('-').pop()) || 0,
+  check: (j) => ({ blocked: 0, warn: 1, clear: 2 })[j.status] ?? 3, // worst first
+  findings: (j) => -(j.findingsTotal ?? 0), // most first
+  risk: (j) => ({ extreme: 0, high: 1, medium: 2, low: 3 })[String(j.risk).toLowerCase()] ?? 4, // highest first
+  due: (j) => j.dueDate ?? '9999', // soonest first, undated last
+  summary: (j) => String(j.summary ?? '').toLowerCase(),
+  status: (j) => String(j.workflowStatus ?? '').toLowerCase(),
+};
+const jobSort = { by: 'key', reverse: false };
+for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
+  th.tabIndex = 0;
+  th.title = 'Sort by this column';
+  const sortBy = (e) => {
+    if (e.target.closest('.tip')) return; // the info tip is not a sort click
+    jobSort.reverse = jobSort.by === th.dataset.sort ? !jobSort.reverse : false;
+    jobSort.by = th.dataset.sort;
+    listJobsUnderMap();
+  };
+  th.addEventListener('click', sortBy);
+  th.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === th) sortBy(e); });
+}
+function listJobsUnderMap() {
+  const section = document.getElementById('jobs');
+  const value = SORT_VALUE[jobSort.by];
+  const shown = projectJobs
+    .filter((j) => !hiddenStatuses.has(j.status))
+    .sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
+    });
+  for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
+    th.setAttribute('aria-sort', th.dataset.sort !== jobSort.by ? 'none' : jobSort.reverse ? 'descending' : 'ascending');
+  }
+  section.hidden = !projectJobs.length;
+  document.getElementById('jobs-title').textContent =
+    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}; the rest are unticked in the legend` : ''})`;
+  const cell = (text, cls) => Object.assign(document.createElement('td'), { textContent: text ?? '–', className: cls ?? '' });
+  document.getElementById('jobs-rows').replaceChildren(...shown.map((job) => {
+    const row = document.createElement('tr');
+    row.tabIndex = 0;
+    row.title = 'Show this job on the map';
+    const key = document.createElement('td');
+    if (job.url) {
+      const link = Object.assign(document.createElement('a'), { textContent: job.key, href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
+      link.addEventListener('click', async (e) => {
+        e.stopPropagation(); // the link opens the work item; the rest of the row moves the map
+        if (!IN_FORGE) return;
+        e.preventDefault();
+        (await import('@forge/bridge')).router.open(job.url);
+      });
+      key.append(link);
+    } else key.textContent = job.key;
+    const check = document.createElement('td');
+    check.append(Object.assign(document.createElement('span'), { className: `check ${job.status}`, textContent: STATUS_WORD[job.status] ?? job.status }));
+    const risk = document.createElement('td');
+    if (job.risk) risk.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk }));
+    else risk.textContent = '–';
+    const summary = cell(job.summary);
+    if (job.offMap) {
+      row.title = 'This job is outside the area this map covers';
+      summary.append(Object.assign(document.createElement('div'), { className: 'bad', textContent: 'Outside the area this map covers, so it is not drawn. Open the work item to replace its location.' }));
+    }
+    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus));
+    const go = () => {
+      if (job.offMap) return;
+      goTo({ label: job.key, feature: job.geojson });
+      document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    row.addEventListener('click', go);
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    return row;
+  }));
+}
+async function showProjectJobs() {
+  projectJobs = await api('listJobs');
+  spike.projectJobs = projectJobs.length;
+  for (const update of countLabels) update(projectJobs);
+  const bounds = drawJobs();
+  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+  return projectJobs;
+}
+async function startProjectPage() {
+  document.getElementById('app').classList.add('project');
+  const { setupImport } = await import('./import-ui.js');
+  setupImport({ api, onImported: showProjectJobs });
+  // Layer styles: the button appears for Jira administrators only; the server checks again on save.
+  api('getStyleSettings')
+    .then(async (settings) => {
+      if (!settings?.canEdit) return;
+      const { setupStyles } = await import('./style-ui.js');
+      setupStyles({ api, layers, settings, swatchFor });
+    })
+    .catch(() => {});
+  await showProjectJobs();
+}
+
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
 api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
+    if (r?.onProject) return startProjectPage();
     const job = r?.job;
     if (!job?.geometry || shapes.size) return;
     const restored = L.geoJSON(job.geometry).getLayers(); // a FeatureCollection, or one Feature in older records
@@ -295,9 +848,22 @@ api('getJob')
     }
     show(job.findings ?? []);
     hint.hidden = true;
+    spike.restored = restored.length;
+    if (!BASEMAP_EXTENT.intersects(bounds)) {
+      // Saved somewhere this map does not cover: say so, and offer to clear it, instead of showing an empty corner.
+      spike.offMap = true;
+      setSaved('This work item has a saved job location outside the area this map covers, so it cannot be shown here. Its findings below are from when it was saved. ');
+      const clear = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove the saved location' });
+      clear.addEventListener('click', () => {
+        for (const layer of [...shapes]) layer.remove();
+        shapes.clear();
+        sync();
+      });
+      saved.append(clear);
+      return;
+    }
     setSaved(savedLine(job.savedAt, job.measureCrs));
     map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
-    spike.restored = restored.length;
   })
   .catch((e) => {
     spike.jobError = String(e?.message ?? e);
