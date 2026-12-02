@@ -1182,7 +1182,7 @@ async function startProjectPage() {
   });
   mark();
 }
-// A short message over the map, for things that happen on it (finding the device, a refusal).
+// A short message over the map, for things that happen on it (a photo added, a photo arriving).
 const mapNote = Object.assign(document.createElement('div'), { id: 'map-note', hidden: true });
 mapNote.setAttribute('role', 'status');
 map.getContainer().append(mapNote);
@@ -1192,45 +1192,6 @@ function noteOnMap(text, ms = 5000) {
   mapNote.hidden = false;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { mapNote.hidden = true; }, ms);
-}
-// "Where am I": a dot at the device's position with a ring for its accuracy. Asked for only when pressed.
-{
-  let dot;
-  let ring;
-  const locate = () => {
-    if (!navigator.geolocation) return noteOnMap('This device does not offer its position here.');
-    noteOnMap('Finding this device…', 12_000);
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const at = L.latLng(coords.latitude, coords.longitude);
-        spike.located = [coords.longitude, coords.latitude];
-        if (!BASEMAP_EXTENT.contains(at)) return noteOnMap('This device is outside the area this map covers.');
-        dot?.remove();
-        ring?.remove();
-        ring = L.circle(at, { radius: coords.accuracy, color: '#0c66e4', weight: 1, fillOpacity: 0.12, interactive: false, pmIgnore: true }).addTo(map);
-        dot = L.circleMarker(at, { radius: 8, color: '#fff', weight: 3, fillColor: '#0c66e4', fillOpacity: 1, interactive: false, pmIgnore: true }).addTo(map);
-        map.setView(at, Math.max(map.getZoom(), 16));
-        noteOnMap(`You are here, to within about ${Math.round(coords.accuracy)} m.`);
-      },
-      () => noteOnMap('The position of this device is not available here. Check that location is allowed for this site.'),
-      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 },
-    );
-  };
-  map.addControl(new (L.Control.extend({
-    options: { position: 'topright' },
-    onAdd() {
-      const bar = L.DomUtil.create('div', 'leaflet-bar leaflet-control locate-tool');
-      const button = L.DomUtil.create('a', '', bar);
-      button.href = '#';
-      button.id = 'map-locate';
-      button.textContent = '◎';
-      button.title = 'Show where this device is';
-      button.setAttribute('role', 'button');
-      L.DomEvent.disableClickPropagation(bar);
-      L.DomEvent.on(button, 'click', (e) => { L.DomEvent.preventDefault(e); locate(); });
-      return bar;
-    },
-  }))());
 }
 // Directions to the job, in the phone's own maps app. Shown on a work item that has a location.
 function offerDirections(bounds) {

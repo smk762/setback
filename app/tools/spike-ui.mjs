@@ -147,8 +147,7 @@ photo.pinsAfterRemove = await page.locator('.photo-pin').count();
 
 // Photo capture on a phone (the field screen): one column, large touch targets, the map straight under the
 // buttons, camera and gallery as separate choices, and the device's position for a photo without a GPS tag.
-const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU',
-  geolocation: { latitude: -35.2551, longitude: 149.1759, accuracy: 8 }, permissions: ['geolocation'] });
+const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU' });
 const phone = await phoneContext.newPage();
 const phoneErrors = [];
 phone.on('pageerror', (e) => phoneErrors.push(String(e)));
@@ -160,24 +159,22 @@ const boxOf = (sel) => phone.locator(sel).boundingBox();
 const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
 const field = {
   on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
-  shown: await shownOn(['#photo-open', '#view-toggle', '#map-locate', '#map-enlarge', '#map']),
+  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map']),
   hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#styles-open', '#status', '#jobs', '#photos']),
   open: await boxOf('#photo-open'), map: await boxOf('#map'),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
 };
-await phone.tap('#map-locate');
-await phone.waitForFunction(() => /You are here/.test(document.getElementById('map-note').textContent), null, { timeout: 5000 }).catch(() => {});
-field.located = await phone.locator('#map-note').textContent();
 // Add a photo with no GPS tag: it is placed under the fixed pin, first at the device's position, then wherever
 // the crew moves the map to. The kind is a row of buttons.
 await phone.tap('#photo-open');
 await phone.setInputFiles('#photo-file', { name: 'IMG_0003.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
-await phone.waitForFunction(() => /from this device's position/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
-field.atDevice = await phone.locator('#photo-where').textContent();
+await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+field.atStart = await phone.locator('#photo-where').textContent();
+field.startCentre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
 field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
-await phone.waitForTimeout(700); // let the map finish moving to the device position
+await phone.waitForTimeout(700); // let the map settle on the starting position
 await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
-await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+await phone.waitForFunction((was) => !document.getElementById('photo-where').textContent.startsWith(was), field.startCentre, { timeout: 4000 }).catch(() => {});
 field.afterMove = await phone.locator('#photo-where').textContent();
 field.centre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
 await phone.locator('#photo-kinds button', { hasText: 'Hazard' }).tap();
@@ -228,8 +225,8 @@ mobile.choose = await boxOf('#photo-choose');
 await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
 await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 mobile.noGps = await phone.locator('#photo-where').textContent();
-await phone.tap('#photo-here');
-await phone.waitForFunction(() => /from this device's position/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+await phone.locator('#map').click({ position: { x: 200, y: 200 } }); // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
+await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
 mobile.where = await phone.locator('#photo-where').textContent();
 await phone.fill('#photo-caption', 'Sign down at the trailhead');
 mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
@@ -571,9 +568,8 @@ const checks = {
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
   'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
   'field view: Add photo is the first thing, at least 56 px tall, and the map is at least 440 px': field.open?.height >= 56 && field.open.width >= 350 && field.open.y < field.map.y && field.map.height >= 440,
-  'field view: the locate button shows where the device is': /You are here, to within about 8 m/.test(field.located ?? ''),
-  'field view: a photo with no GPS tag starts at the device position under a fixed pin': /35\.25510, 149\.17590 · from this device's position/.test(field.atDevice ?? '') && field.pinShown === true,
-  'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && !(field.afterMove ?? '').startsWith('-35.25510, 149.17590'),
+  'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
+  'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
   'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
   'field view: Office view switches the page over': field.officeAfterSwitch === true,
@@ -582,9 +578,9 @@ const checks = {
   'phone: the legend opens under its button and above the map, no taller than 230 px': mobile.legend?.shown && mobile.legend.aboveMap && mobile.legend.underButton && mobile.legend.height <= 231,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: camera and gallery are separate buttons of at least 44 px': mobile.take?.height >= 44 && mobile.choose?.height >= 44 && mobile.take.width > 100,
-  'phone: a photo without a GPS tag can take the position of the device': /no GPS position/.test(mobile.noGps ?? '') && /35\.25510, 149\.17590 · from this device's position/.test(mobile.where ?? ''),
+  'phone: a photo without a GPS tag is placed by a tap on the map': /no GPS position/.test(mobile.noGps ?? '') && /placed on the map/.test(mobile.where ?? ''),
   'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
-  'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /device's position/.test(mobile.dialog.text),
+  'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,
   'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
     imp.rows === 27 && /^27 treatments read: 9 extreme, 14 high, 4 medium, 0 low\./.test(imp.readMsg ?? ''),
