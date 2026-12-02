@@ -321,3 +321,16 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
 #navigate { display: none; }
 #app.field #navigate:not([hidden]) { display: inline-block; }
+
+/* A photo that has just arrived: its pin pulses for a while, and its table row is tinted. */
+.photo-pin.fresh { animation: arrive 1.4s ease-out 6; }
+@keyframes arrive { 0% { box-shadow: 0 0 0 0 rgba(12, 102, 228, .7); } 100% { box-shadow: 0 0 0 22px rgba(12, 102, 228, 0); } }
+#photos tr.arrived { background: #e9f2ff; }
+/* A work item's own photos, beside its findings. */
+#item-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 8px 0; }
+#item-photos .rule { flex-basis: 100%; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#item-photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; max-width: 340px; background: #f7f8f9 !important; }
+#item-photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: #e8eef2; }
+#item-photos .thumb span { font-size: 12px; color: var(--muted); }
+#item-photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
+#app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
