@@ -2,7 +2,7 @@ import * as ResolverModule from '@forge/resolver';
 import * as ForgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
-import { gateDecision } from './geo/gate.js';
+import { dispatchVerdict, gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
 import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
@@ -534,6 +534,9 @@ const jobView = (key, p, extra = {}, origin = null) => ({
   ...(origin ? { url: `${origin}/browse/${key}` } : {}),
   ...extra,
   status: p.status,
+  // Whether the dispatch check holds this job, in the same sentence the job card shows.
+  dispatch: p.status === 'blocked' ? 'held' : 'can be dispatched',
+  dispatchReason: dispatchVerdict(p.status, p),
   checkedAt: p.savedAt,
   crs: p.crs,
   measuredIn: p.measureCrs ?? undefined,

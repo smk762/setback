@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gateDecision } from '../src/geo/gate.js';
+import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 
 const geometry = { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [149.16, -35.27] } };
 const block = { rule: 'block', kind: 'intersects', layerName: 'Heritage sites', featureName: 'Site A', overlapM2: 212 };
@@ -31,4 +31,12 @@ test('a blocking finding fails the gate and the message cites layer, feature and
 test('several blocking findings are counted', () => {
   const d = gateDecision({ geometry, findings: [block, { ...block, featureName: 'Site B' }, { ...block, featureName: 'Site C' }] });
   assert.match(d.errorMessage, /212 m² inside Site A and 2 more\./);
+});
+
+test('dispatchVerdict gives one sentence per status, with the right count and plural', () => {
+  assert.equal(dispatchVerdict('blocked', { blockCount: 1, warnCount: 2 }), 'This job cannot pass the dispatch check: 1 blocking finding.');
+  assert.equal(dispatchVerdict('blocked', { blockCount: 3 }), 'This job cannot pass the dispatch check: 3 blocking findings.');
+  assert.equal(dispatchVerdict('warn', { warnCount: 1 }), 'This job can be dispatched. Read the warning first.');
+  assert.equal(dispatchVerdict('warn', { warnCount: 4 }), 'This job can be dispatched. Read the 4 warnings first.');
+  assert.equal(dispatchVerdict('clear'), 'Nothing in the way: this job can be dispatched.');
 });

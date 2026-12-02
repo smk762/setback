@@ -21,3 +21,14 @@ export function gateDecision(job) {
     errorMessage: `Blocked by ${first.layerName}: ${describe(first)}${more}. Change the job area in ${PANEL} to clear it.`,
   };
 }
+
+/**
+ * The one-sentence answer to "can this job be dispatched?", from its check status and finding counts.
+ * The job card, the Rovo agent's action and the MCP tool all use this, so they say the same words.
+ * @param status 'blocked' | 'warn' | 'clear'
+ */
+export function dispatchVerdict(status, { blockCount = 0, warnCount = 0 } = {}) {
+  if (status === 'blocked') return `This job cannot pass the dispatch check: ${blockCount} blocking finding${blockCount === 1 ? '' : 's'}.`;
+  if (status === 'warn') return `This job can be dispatched. Read the ${warnCount === 1 ? 'warning' : `${warnCount} warnings`} first.`;
+  return 'Nothing in the way: this job can be dispatched.';
+}
