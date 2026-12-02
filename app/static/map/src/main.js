@@ -918,7 +918,7 @@ drawJobs = () => {
       .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
       .addTo(jobsOnMap);
     // A click on a job opens its card: the check result and the reason, with no tool to switch on.
-    drawn.on('click', (e) => { if (!infoOn && !fieldView && !photoPick) showInfo(e.latlng); });
+    drawn.on('click', () => { if (!infoOn && !fieldView && !photoPick) showJobCard(job); });
     // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
     job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
@@ -995,7 +995,7 @@ async function checkPhotos() {
   const fresh = features.filter((f) => addFieldPhoto(f, { arrived: true }));
   if (fresh.length) {
     const last = fresh.at(-1);
-    noteOnMap(fresh.length === 1 ? `New photo on ${last.properties.workItem}: ${last.properties.name}` : `${fresh.length} new photos have arrived`, 12_000);
+    noteOnMap(fresh.length === 1 ? `New photo on ${last.properties.workItem}: ${last.properties.name}` : `${fresh.length} new photos have arrived`, 20_000, () => showPhoto(last));
     spike.arrived = (spike.arrived ?? 0) + fresh.length;
   }
   return fresh.length;
@@ -1006,13 +1006,9 @@ document.addEventListener('visibilitychange', checkPhotos);
 
 // On a work item: its own photos as thumbnails beside the findings, so the hold and the picture read together.
 let itemKey = null;
-function showItemPhotos() {
-  const strip = document.getElementById('item-photos');
-  const mine = itemKey ? photosLayer.features.filter((f) => f.properties.workItem === itemKey) : [];
-  strip.hidden = !mine.length;
-  if (!mine.length) return;
-  const title = Object.assign(document.createElement('div'), { className: 'rule', textContent: `Photos from the field (${mine.length})` });
-  strip.replaceChildren(title, ...mine.map((feature) => {
+/** Thumbnail buttons for a work item's field photos. A click moves the map to the photo and opens it. */
+function photoThumbs(key) {
+  return photosLayer.features.filter((f) => f.properties.workItem === key).map((feature) => {
     const p = feature.properties;
     const card = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb', title: 'Show this photo on the map' });
     const img = Object.assign(document.createElement('img'), { alt: p.name });
@@ -1022,7 +1018,68 @@ function showItemPhotos() {
     card.addEventListener('click', () => showPhoto(feature));
     import('./photo-ui.js').then(({ loadPhoto }) => loadPhoto(p.photo)).then((url) => { img.src = url; }).catch(() => { img.remove(); });
     return card;
-  }));
+  });
+}
+function showItemPhotos() {
+  const strip = document.getElementById('item-photos');
+  const thumbs = itemKey ? photoThumbs(itemKey) : [];
+  strip.hidden = !thumbs.length;
+  if (!thumbs.length) return;
+  strip.replaceChildren(Object.assign(document.createElement('div'), { className: 'rule', textContent: `Photos from the field (${thumbs.length})` }), ...thumbs);
+}
+
+// The card for one job, opened by clicking it on the project map. It answers the planner's question in order:
+// can this go, why not, and what has come back from the field.
+const VERDICT = {
+  blocked: (n) => `This job cannot pass the dispatch check: ${n} blocking finding${n === 1 ? '' : 's'}.`,
+  warn: (n) => `This job can be dispatched. Read the ${n === 1 ? 'warning' : `${n} warnings`} first.`,
+  clear: () => 'Nothing in the way: this job can be dispatched.',
+};
+function showJobCard(job) {
+  const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+  const findings = job.findings ?? [];
+  const card = make('div', '', 'card job');
+  const close = make('button', '×', 'close');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => { infoDialog.hidden = true; });
+  const title = make('h3');
+  if (job.url) {
+    const link = Object.assign(make('a', job.key), { href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
+    link.addEventListener('click', async (e) => {
+      if (!IN_FORGE) return;
+      e.preventDefault();
+      (await import('@forge/bridge')).router.open(job.url);
+    });
+    title.append(link, ` · ${job.summary ?? ''}`);
+  } else title.textContent = `${job.key} · ${job.summary ?? ''}`;
+  const badges = make('p', '', 'badges');
+  badges.append(make('span', STATUS_WORD[job.status] ?? job.status, `check ${job.status}`));
+  if (job.risk) badges.append(make('span', `${job.risk} risk`, `risk ${job.risk.toLowerCase()}`));
+  if (job.dueDate) badges.append(make('span', `Due ${shortDate(job.dueDate)}`, 'plain'));
+  if (job.workflowStatus) badges.append(make('span', job.workflowStatus, 'plain'));
+  const count = findings.filter((f) => f.rule === (job.status === 'blocked' ? 'block' : 'warn')).length;
+  card.append(close, title, badges, make('p', (VERDICT[job.status] ?? VERDICT.clear)(count), `verdict ${job.status}`));
+  if (findings.length) {
+    const list = make('ul', '', 'findings');
+    for (const f of findings) {
+      const li = make('li', '', f.rule);
+      li.append(make('div', `${f.rule} · ${f.layerName}`, 'rule'), make('div', describe(f)));
+      list.append(li);
+    }
+    card.append(list);
+    if (job.findingsTotal > findings.length) card.append(make('p', `${job.findingsTotal - findings.length} more on the work item.`, 'muted'));
+  }
+  const thumbs = photoThumbs(job.key);
+  if (thumbs.length) {
+    const strip = make('div', '', 'photos');
+    strip.append(make('div', `Photos from the field (${thumbs.length})`, 'rule'), ...thumbs);
+    card.append(strip);
+  }
+  infoDialog.replaceChildren(card);
+  infoDialog.hidden = false;
+  spike.jobCard = job.key;
+  close.focus();
 }
 
 // Click a column heading to sort by it; click again to reverse. Work item order is the default.
@@ -1187,9 +1244,12 @@ const mapNote = Object.assign(document.createElement('div'), { id: 'map-note', h
 mapNote.setAttribute('role', 'status');
 map.getContainer().append(mapNote);
 let noteTimer;
-function noteOnMap(text, ms = 5000) {
+function noteOnMap(text, ms = 5000, onClick = null) {
   mapNote.textContent = text;
   mapNote.hidden = false;
+  // A note about something on the map can be pressed to go to it.
+  mapNote.classList.toggle('link', Boolean(onClick));
+  mapNote.onclick = onClick ? (e) => { e.stopPropagation(); mapNote.hidden = true; onClick(); } : null;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { mapNote.hidden = true; }, ms);
 }

@@ -455,6 +455,10 @@ imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-12\t'
 imp.arrival.noReload = await pp.evaluate(() => window.__sameLoad === true);
 imp.arrival.again = await pp.evaluate(() => window.__spike.checkPhotos()); // nothing new the second time
 await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-arrived.png'), fullPage: true });
+await pp.click('#map-note');
+await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 3000 }).catch(() => {});
+imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
+await pp.keyboard.press('Escape');
 await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
 await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
 await pp.waitForTimeout(600);
@@ -614,7 +618,8 @@ const checks = {
   'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
   'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
-  'office: a click on a blocked job opens its card with the reason': /LOCAL-\d+ ·/.test(imp.jobCard ?? '') && /Constraint check\nBlocked/.test(imp.jobCard) && /BLOCK ·/.test(imp.jobCard),
+  'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
+  'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
