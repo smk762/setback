@@ -367,3 +367,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #info-dialog .clearance .evidence img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: #e8eef2; flex: none; }
 #info-dialog .clearance input[type='text'] { width: 100%; box-sizing: border-box; }
 #info-dialog .clearance button.primary { background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
+
+/* The product name, small, at the start of the bar. */
+#brand { font-weight: 700; font-size: 14px; letter-spacing: .01em; color: var(--fg); margin-right: 4px; }
+#app.field #brand { display: none; } /* field view keeps the bar for the one button that matters */
