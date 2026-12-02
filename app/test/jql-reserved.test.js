@@ -16,7 +16,7 @@ test('no JQL search alias or property key in the manifest is a reserved word', (
   const aliases = [...manifest.matchAll(/searchAlias:\s*(\S+)/g)].map((m) => m[1]);
   const propertyKeys = [...manifest.matchAll(/propertyKey:\s*(\S+)/g)].map((m) => m[1]);
   assert.ok(aliases.length >= 4);
-  assert.deepEqual(propertyKeys, [JOB_PROPERTY_KEY]);
+  assert.deepEqual(propertyKeys, [JOB_PROPERTY_KEY, 'geo-register']);
   for (const name of [...aliases, ...propertyKeys]) assert.ok(!isJqlReserved(name), `${name} is a JQL reserved word`);
 });
 

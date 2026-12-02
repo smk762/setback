@@ -37,7 +37,9 @@ against this list, and raise a conflict with the user instead of working around 
 
 ```
 app/                      Forge app (manifest.yml, package.json, .env)
-  src/index.js            resolver: getLayers, checkGeometry, getJob, saveJob
+  src/index.js            resolvers (panel: getLayers, checkGeometry, getJob, saveJob, deleteJob; project page:
+                          previewRegister, importRegister, listJobs), the workflow validator and the Rovo actions
+  src/import/create.js    builds the Jira work items for a register import; pure, unit-tested
   src/geo/checks.js       geometry engine (turf predicates + flatbush index); pure, unit-tested
   src/geo/crs.js          measurement grid: MGA2020 zone from the job's centre, via proj4
   src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
@@ -51,6 +53,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   test/                   node --test unit tests
   tools/spike-ui.mjs      Playwright UI check under a Forge-like CSP (npm run test:ui)
   tools/check-bundle.mjs  Custom UI resource size check
+  tools/build-places.mjs  rebuild static/map/public/places.json (search names) from the basemap tiles
   tools/fetch-act-layers.mjs  regenerate src/geo/layers/act-*.js from the ACT Government services
 tools/fetch-tiles.sh      rebuild basemap and relief tiles
 tools/opsec-scan.sh       pre-commit scan for text that must not be published (tools/hooks/)
@@ -72,7 +75,7 @@ forge logs -e development --since 30m      # first stop when the UI shows nothin
 UI check (same CSP Forge applies; exits 1 on any regression; needs `npm run build:ui` first):
 
 ```bash
-npm run test:ui                  # full check with tiles; screenshots in test-results/
+npm run test:ui                  # full check with tiles (panel, then the project page import at ?view=project)
 npm run test:ui -- --no-tiles    # what CI runs (tiles are gitignored); screenshots end in -no-tiles.png
 npm run check:size               # Custom UI resource size against the 80 MB budget
 ```
