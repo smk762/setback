@@ -154,6 +154,28 @@ await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catc
 const boxOf = (sel) => phone.locator(sel).boundingBox();
 const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
+// The legend opens under its button, above the map; the enlarge button makes the map fill the screen's height.
+await phone.tap('#legend-toggle');
+mobile.legend = await phone.evaluate(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  return { shown: !document.getElementById('legend').hidden, aboveMap: r('legend').bottom <= r('map').top + 1, underButton: r('legend').top >= r('legend-toggle').bottom - 1, height: Math.round(r('legend').height) };
+});
+await phone.tap('#legend-toggle');
+// Every map tool must be inside the map and reachable on a phone.
+mobile.toolsFit = await phone.evaluate(() => {
+  const box = document.getElementById('map').getBoundingClientRect();
+  return [...document.querySelectorAll('#map .leaflet-control:not(.leaflet-control-attribution) a, #map .leaflet-buttons-control-button')].filter((e) => e.offsetParent).filter((e) => { const r = e.getBoundingClientRect(); return !(r.bottom <= box.bottom - 16 && r.top >= box.top); }).map((e) => `${e.id || e.className || e.title}:${Math.round(e.getBoundingClientRect().bottom - box.top)}`);
+});
+const mapHeight = () => phone.evaluate(() => Math.round(document.getElementById('map').getBoundingClientRect().height));
+mobile.enlarge = { before: await mapHeight() };
+await phone.evaluate(() => { document.getElementById('map').requestFullscreen = undefined; }); // as on a phone without full screen
+await phone.tap('#map-enlarge');
+await phone.waitForTimeout(500);
+mobile.enlarge.big = await mapHeight();
+mobile.enlarge.flag = await phone.evaluate(() => window.__spike.mapBig);
+await phone.tap('#map-enlarge');
+await phone.waitForTimeout(300);
+mobile.enlarge.after = await mapHeight();
 await phone.tap('#photo-open');
 mobile.take = await boxOf('#photo-take');
 mobile.choose = await boxOf('#photo-choose');
@@ -461,6 +483,8 @@ const checks = {
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
   'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
+  'phone: the legend opens under its button and above the map, no taller than 230 px': mobile.legend?.shown && mobile.legend.aboveMap && mobile.legend.underButton && mobile.legend.height <= 231,
+  'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: camera and gallery are separate buttons of at least 44 px': mobile.take?.height >= 44 && mobile.choose?.height >= 44 && mobile.take.width > 100,
   'phone: a photo without a GPS tag can take the position of the device': /no GPS position/.test(mobile.noGps ?? '') && /35\.25510, 149\.17590 · from this device's position/.test(mobile.where ?? ''),
   'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,

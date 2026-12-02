@@ -228,9 +228,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    and scroll sideways where they must. */
 @media (max-width: 640px) {
   #bar { order: 0; gap: 8px; padding: 8px 12px; }
-  #map { order: 1; height: 360px; margin: 0 12px; }
-  #photo-form { order: 2; }
-  #legend { order: 3; }
+  /* The legend opens right under its button, above the map, so pressing the button visibly does something.
+     It scrolls inside a fixed height rather than pushing the map off the screen. */
+  #legend { order: 1; max-height: 230px; box-sizing: border-box; overflow-y: auto; }
+  #map { order: 2; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
+  #photo-form { order: 3; }
   #reg-review { order: 4; }
   #jobs { order: 5; }
   #photos { order: 6; }
@@ -258,9 +260,16 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #info-dialog .close { font-size: 28px !important; padding: 6px 12px !important; }
   #info-dialog section button { min-height: 44px; font-size: 15px !important; padding: 6px 12px !important; }
   #photos td button, #jobs td button { min-height: 40px; font-size: 14px !important; }
-  .leaflet-touch .leaflet-bar a, .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 36px !important; height: 36px !important; line-height: 36px !important; }
+  .leaflet-touch .leaflet-bar a, .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 34px !important; height: 34px !important; line-height: 34px !important; }
+  .leaflet-top .leaflet-control { margin-top: 8px; }
   .geo-search { width: 170px; }
   .geo-search input { font-size: 16px !important; min-height: 40px; }
   #legend { grid-template-columns: 1fr; font-size: 14px; }
   #legend .key { min-height: 32px; }
 }
+
+/* Enlarged map: full screen where the browser allows it, otherwise a tall map that fills the screen's height. */
+.enlarge-tool a { font-size: 18px; line-height: 30px; text-align: center; color: #172b4d; }
+.enlarge-tool a.on { background: #0c66e4; color: #fff; }
+#map.tall { margin: 0; }
+#map:fullscreen { margin: 0; width: 100%; height: 100% !important; }
