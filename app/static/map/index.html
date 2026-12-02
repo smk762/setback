@@ -8,6 +8,7 @@
   <body>
     <div id="app">
       <div id="bar">
+        <button type="button" id="navigate" title="Open directions to this job in the phone's maps app" hidden>Directions</button>
         <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
         <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
         <button type="button" id="data-open" title="Add layers for your area from public datasets or your own files, and remove them. Jira administrators only." hidden>Map data</button>
@@ -15,6 +16,7 @@
         <button type="button" id="photo-open" title="Add a geotagged photo to the map. It is saved as an attachment on a work item. On a phone this opens the camera." hidden>Add photo</button>
         <button type="button" id="photo-export" title="Download the field photos as a GeoJSON file of points. It can be opened in a GIS, or uploaded as a layer in Map data." hidden>Export photos</button>
         <button type="button" id="jobs-jump" title="Scroll down to the table of jobs under the map" hidden>Jobs table ↓</button>
+        <button type="button" id="view-toggle" title="Field view is a simple map for crews on a phone. Office view has the tables, import, legend and drawing tools.">Office view</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
       <section id="photo-form" hidden>
@@ -29,7 +31,7 @@
           <p id="photo-where" class="muted" role="status"></p>
           <div class="controls">
             <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
-            <label><span>Kind</span> <select id="photo-kind"></select></label>
+            <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
             <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select></label>
             <button type="button" id="photo-save" class="primary">Add to map</button>
             <button type="button" id="photo-cancel">Cancel</button>

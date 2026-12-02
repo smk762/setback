@@ -19,6 +19,15 @@ const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
 // Local runs stand in for a work item; add ?view=project to stand in for the project page instead.
 const LOCAL_PROJECT = !IN_FORGE && new URLSearchParams(location.search).get('view') === 'project';
 const status = document.getElementById('status');
+// Two views of the same page. Field view is for a crew on a phone: the map, where they are, their job's findings
+// and one button to add a photo. Office view has everything else. A phone starts in field view, a wide screen in
+// office view; the button switches, and the choice is remembered on that device.
+const appBox = document.getElementById('app');
+let fieldView = (() => {
+  try { const saved = localStorage.getItem('geo-view'); if (saved) return saved === 'field'; } catch { /* not remembered */ }
+  return window.matchMedia('(max-width: 640px)').matches;
+})();
+appBox.classList.toggle('field', fieldView);
 const setStatus = () => {
   status.textContent = `engine: ${spike.engine} · tiles ${spike.tilesLoaded} ok / ${spike.tileErrors} err · CSP violations: ${spike.cspViolations.length}`;
 };
@@ -416,7 +425,8 @@ map.addControl(new SearchControl());
 
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
-map.pm.addControls({
+// Drawing tools are for the office: a crew in the field looks at the job, and should not reshape it by accident.
+if (!fieldView) map.pm.addControls({
   position: 'topleft',
   drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: true,
   cutPolygon: false, rotateMode: false, dragMode: false,
@@ -554,7 +564,7 @@ function hits(feature, latlng, tolM) {
     return map.distance(latlng, L.latLng(part.geometry.coordinates[1], part.geometry.coordinates[0])) <= tolM;
   });
 }
-function whatIsAt(latlng, { photosOnly = false } = {}) {
+function whatIsAt(latlng, { photosOnly = false, skipBackground = false } = {}) {
   const centre = map.latLngToContainerPoint(latlng);
   const tolM = map.distance(latlng, map.containerPointToLatLng(centre.add([8, 0]))); // 8 px on screen
   const pinM = tolM * 1.8; // a camera pin is bigger than a dot
@@ -571,6 +581,8 @@ function whatIsAt(latlng, { photosOnly = false } = {}) {
   }
   for (const layer of layers) {
     if (!map.hasLayer(overlays[layer.name])) continue;
+    // Field view: broad background areas (burnt area, bushfire prone area) cover everything and say little.
+    if (skipBackground && layer.context && layer.features.every((f) => /Polygon$/.test(f.geometry.type))) continue;
     for (const feature of layer.features) {
       const picture = !layer.consult && feature.properties?.photo;
       if (photosOnly && !picture) continue;
@@ -637,6 +649,7 @@ function photoActions(attachmentId) {
 
 function showInfo(latlng, options) {
   const found = whatIsAt(latlng, options);
+  if (!found.length && options?.quietIfEmpty) return;
   spike.info = found.map((f) => f.title);
   const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
   const card = make('div', '', 'card');
@@ -719,11 +732,13 @@ map.addControl(new (L.Control.extend({
   let down = null;
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
-    if (e.target.closest('.leaflet-control, #info-dialog')) return;
+    if (e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
-    if (photoPick) return photoPick(at.lng, at.lat); // a photo is being placed: the click sets its position
+    if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
+    if (photoPick) return; // field view: the position is the middle of the map, under the fixed pin
     if (infoOn) showInfo(at);
+    else if (fieldView) showInfo(at, { quietIfEmpty: true, skipBackground: true }); // field view: a tap on a thing says what it is
   });
 }
 // Enlarge the map. Real full screen is used where the browser and the page Jira puts the app in allow it.
@@ -1088,10 +1103,92 @@ async function startProjectPage() {
 }
 
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
+// Switch between field view and office view.
+{
+  const toggle = document.getElementById('view-toggle');
+  const mark = () => { toggle.textContent = fieldView ? 'Office view' : 'Field view'; spike.fieldView = fieldView; };
+  toggle.addEventListener('click', () => {
+    fieldView = !fieldView;
+    try { localStorage.setItem('geo-view', fieldView ? 'field' : 'office'); } catch { /* not remembered */ }
+    location.reload(); // tools, legend and tables are set up for one view or the other
+  });
+  mark();
+}
+// A short message over the map, for things that happen on it (finding the device, a refusal).
+const mapNote = Object.assign(document.createElement('div'), { id: 'map-note', hidden: true });
+mapNote.setAttribute('role', 'status');
+map.getContainer().append(mapNote);
+let noteTimer;
+function noteOnMap(text, ms = 5000) {
+  mapNote.textContent = text;
+  mapNote.hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { mapNote.hidden = true; }, ms);
+}
+// "Where am I": a dot at the device's position with a ring for its accuracy. Asked for only when pressed.
+{
+  let dot;
+  let ring;
+  const locate = () => {
+    if (!navigator.geolocation) return noteOnMap('This device does not offer its position here.');
+    noteOnMap('Finding this device…', 12_000);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const at = L.latLng(coords.latitude, coords.longitude);
+        spike.located = [coords.longitude, coords.latitude];
+        if (!BASEMAP_EXTENT.contains(at)) return noteOnMap('This device is outside the area this map covers.');
+        dot?.remove();
+        ring?.remove();
+        ring = L.circle(at, { radius: coords.accuracy, color: '#0c66e4', weight: 1, fillOpacity: 0.12, interactive: false, pmIgnore: true }).addTo(map);
+        dot = L.circleMarker(at, { radius: 8, color: '#fff', weight: 3, fillColor: '#0c66e4', fillOpacity: 1, interactive: false, pmIgnore: true }).addTo(map);
+        map.setView(at, Math.max(map.getZoom(), 16));
+        noteOnMap(`You are here, to within about ${Math.round(coords.accuracy)} m.`);
+      },
+      () => noteOnMap('The position of this device is not available here. Check that location is allowed for this site.'),
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 },
+    );
+  };
+  map.addControl(new (L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const bar = L.DomUtil.create('div', 'leaflet-bar leaflet-control locate-tool');
+      const button = L.DomUtil.create('a', '', bar);
+      button.href = '#';
+      button.id = 'map-locate';
+      button.textContent = '◎';
+      button.title = 'Show where this device is';
+      button.setAttribute('role', 'button');
+      L.DomEvent.disableClickPropagation(bar);
+      L.DomEvent.on(button, 'click', (e) => { L.DomEvent.preventDefault(e); locate(); });
+      return bar;
+    },
+  }))());
+}
+// Directions to the job, in the phone's own maps app. Shown on a work item that has a location.
+function offerDirections(bounds) {
+  const button = document.getElementById('navigate');
+  if (!bounds?.isValid() || !BASEMAP_EXTENT.intersects(bounds)) return;
+  const { lat, lng } = bounds.getCenter();
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  button.hidden = false;
+  spike.directions = url;
+  button.addEventListener('click', async () => {
+    if (IN_FORGE) (await import('@forge/bridge')).router.open(url);
+    else window.open(url, '_blank', 'noopener');
+  });
+}
+
 // Field photos: export for everyone once there are some; adding is from a work item.
 const photosLayer = layers.find((l) => l.photos);
 if (photosLayer) import('./photo-ui.js').then(({ setupPhotoExport }) => setupPhotoExport(photosLayer));
 let photoMark = null;
+// Field view places a photo by moving the map under a fixed pin. Each time the map comes to rest, its middle
+// is the photo's position, unless the app itself moved the map to show a position it was given.
+let movedByApp = false;
+function followCentre() {
+  if (movedByApp) { movedByApp = false; return; }
+  if (photoPick && fieldView) photoPick(map.getCenter().lng, map.getCenter().lat);
+}
 function startAddPhoto(project = false) {
   import('./photo-ui.js').then(({ setupAddPhoto }) => setupAddPhoto({
     api,
@@ -1106,15 +1203,28 @@ function startAddPhoto(project = false) {
       }
       return best?.key ?? null;
     } : null,
+    fieldView: () => fieldView,
+    mapCentre: () => [map.getCenter().lng, map.getCenter().lat],
     pickOnMap: (handler) => {
       photoPick = handler;
       if (handler) { map.pm.disableDraw(); setInfo(false); }
       map.getContainer().classList.toggle('placing', Boolean(handler));
+      map.off('moveend', followCentre);
+      if (handler) map.on('moveend', followCentre);
     },
     showAt: (lonLat) => {
       photoMark?.remove();
       photoMark = null;
       if (!lonLat) return;
+      if (fieldView) {
+        // The fixed pin in the middle of the map is the marker: bring the position under it.
+        const to = L.latLng(lonLat[1], lonLat[0]);
+        const zoom = Math.max(map.getZoom(), 17);
+        if (map.getZoom() === zoom && map.latLngToContainerPoint(to).distanceTo(map.latLngToContainerPoint(map.getCenter())) < 2) return;
+        movedByApp = true; // this move is ours, not the crew's finger
+        map.setView(to, zoom, { animate: false });
+        return;
+      }
       photoMark = L.marker([lonLat[1], lonLat[0]], { icon: photoIcon('new'), pmIgnore: true, interactive: false }).addTo(map);
       // Close enough to see what the photo is beside; a position already in view at that scale is left alone.
       if (map.getZoom() < 16 || !map.getBounds().pad(-0.2).contains(photoMark.getLatLng())) map.setView(photoMark.getLatLng(), Math.max(map.getZoom(), 16));
@@ -1156,6 +1266,7 @@ api('getJob')
     }
     setSaved(savedLine(job.savedAt, job.measureCrs));
     map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
+    offerDirections(bounds);
   })
   .catch((e) => {
     spike.jobError = String(e?.message ?? e);
