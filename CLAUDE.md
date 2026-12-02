@@ -1,5 +1,9 @@
 # Codegeist 2026: spatial checks for field work in Jira
 
+The app is named **SetBack** (decided by the user on 2026-12-02), with the line "Checks before a crew is sent." The
+Rovo agent keeps the name "Field constraints". The panel is "Location & constraints" and the project page "Field map".
+The registered Forge app name is changed in Atlassian's developer console, not in this repo.
+
 An Atlassian Forge app for Jira. Work items get real geometry and a time window; the app flags jobs that enter
 hazard or protected zones, sit inside a setback, or clash with other crews, and gates dispatch on a cleared check.
 The demo is a scenario exercise: recovery works after a fictional bushfire.
