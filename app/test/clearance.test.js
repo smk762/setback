@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { clearFinding, clearanceLine, clearedCount, findingRef, openBlocks, unclearFinding } from '../src/geo/clearance.js';
+import { clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, unclearFinding } from '../src/geo/clearance.js';
 import { jobProperty, jobStatus } from '../src/geo/job-record.js';
 import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
@@ -64,4 +64,12 @@ test('the Jira property counts a cleared block separately and carries the cleara
   assert.ok(!JSON.stringify(p).includes('abc'));
   assert.equal(dispatchVerdict(p.status, p), 'This job can be dispatched. Read the warning first. 1 block was cleared on evidence.');
   assert.equal(clearanceLine(findings[0].cleared), 'Cleared by Planner One, 2026-12-03T02:00:00.000Z, on the photo "Trees assessed, two felled". Checked against the arborist sheet');
+});
+
+test('what would clear a block: the layer\'s requirement for a clearable layer, a plain no for the rest', () => {
+  assert.match(howToClear(trees, layers.get('ex-hazard-trees')), /An assessment of the fire-damaged trees in the zone, with a field photo as evidence\./);
+  assert.match(howToClear({ rule: 'block', layerId: 'ex-hotspot-cordon' }, layers.get('ex-hotspot-cordon')), /^Cannot be cleared in the app\./);
+  assert.match(howToClear({ rule: 'block', layerId: 'gone' }, undefined), /^Cannot be cleared in the app\./);
+  assert.equal(howToClear({ rule: 'warn', layerId: 'ex-hazard-trees' }, layers.get('ex-hazard-trees')), null);
+  assert.equal(howToClear({ ...trees, cleared: { by: 'A Planner' } }, layers.get('ex-hazard-trees')), null);
 });

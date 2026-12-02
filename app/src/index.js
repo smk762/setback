@@ -12,7 +12,7 @@ import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
-import { clearFinding, unclearFinding } from './geo/clearance.js';
+import { clearFinding, howToClear, unclearFinding } from './geo/clearance.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -584,7 +584,8 @@ async function siteOrigin(payload) {
   return cachedOrigin;
 }
 
-const jobView = (key, p, extra = {}, origin = null) => ({
+const layersById = async () => new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
+const jobView = (key, p, extra = {}, origin = null, layers = new Map()) => ({
   workItem: key,
   ...(origin ? { url: `${origin}/browse/${key}` } : {}),
   ...extra,
@@ -598,7 +599,9 @@ const jobView = (key, p, extra = {}, origin = null) => ({
   parts: p.parts ?? 1,
   findingsTotal: p.findingsTotal,
   findings: (p.findings ?? []).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f),
-    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}) })),
+    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}),
+    // What would release this block, so "what is needed to unblock it?" has an exact answer.
+    ...(howToClear(f, layers.get(f.layerId)) ? { toClear: howToClear(f, layers.get(f.layerId)) } : {}) })),
 });
 
 export async function jobFindings(payload) {
@@ -609,7 +612,7 @@ export async function jobFindings(payload) {
   });
   if (res.status === 404) return { workItem: key, error: 'No saved job location on this work item, or you cannot view it.' };
   if (!res.ok) return { workItem: key, error: `Jira returned HTTP ${res.status}.` };
-  return jobView(key, (await res.json()).value, {}, await siteOrigin(payload));
+  return jobView(key, (await res.json()).value, {}, await siteOrigin(payload), await layersById());
 }
 
 export async function flaggedJobs(payload) {
@@ -625,6 +628,7 @@ export async function flaggedJobs(payload) {
   if (!res.ok) return { error: `Jira returned HTTP ${res.status}.` };
   const { issues = [] } = await res.json();
   const origin = await siteOrigin(payload);
+  const layers = await layersById();
   return {
     status,
     project: project || 'all projects you can view',
@@ -636,7 +640,7 @@ export async function flaggedJobs(payload) {
           summary: i.fields?.summary,
           workflowStatus: i.fields?.status?.name,
           dueDate: i.fields?.duedate ?? null,
-        }, origin),
+        }, origin, layers),
       ),
   };
 }

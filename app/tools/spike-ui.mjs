@@ -145,6 +145,31 @@ await Promise.all([page.waitForEvent('load'), page.locator('#info-dialog button'
 await page.waitForTimeout(500);
 photo.pinsAfterRemove = await page.locator('.photo-pin').count();
 
+// Clearing a block from the work item itself: the panel offers "Accept as cleared" beside the block once a
+// field photo is on the work item, and the cleared finding is signed in place. Own context: own storage.
+const clearContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-AU' });
+const cp = await clearContext.newPage();
+await cp.addInitScript(() => {
+  if (sessionStorage.getItem('seeded')) return;
+  sessionStorage.setItem('seeded', '1');
+  localStorage.setItem('geo-job-local', JSON.stringify({
+    geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
+    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: fire-damaged trees, not yet assessed', featureName: 'Exercise fire-damaged trees: western track', lengthInsideM: 1155 }],
+    savedAt: new Date().toISOString(),
+  }));
+  localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'after', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
+});
+await cp.goto(url, { waitUntil: 'networkidle' });
+const panelClear = {};
+await cp.waitForSelector('#findings .clearance button', { timeout: 5000 }).catch(() => {});
+panelClear.before = await cp.locator('#findings').innerText().catch(() => '');
+await cp.locator('#findings .clearance button', { hasText: 'Accept as cleared' }).click().catch(() => {});
+await cp.locator('#findings .clearance button.primary').click().catch(() => {});
+await cp.waitForSelector('#findings li.cleared', { timeout: 5000 }).catch(() => {});
+panelClear.after = await cp.locator('#findings').innerText().catch(() => '');
+await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
+await clearContext.close();
+
 // Photo capture on a phone (the field screen): one column, large touch targets, the map straight under the
 // buttons, camera and gallery as separate choices, and the device's position for a photo without a GPS tag.
 const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU' });
@@ -601,6 +626,8 @@ const checks = {
   'the finish buttons sit at the bottom-left of the map':
     !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
   'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
+  'clearance on the work item: the block offers "Accept as cleared" when a field photo is there': /Accept as cleared/.test(panelClear.before ?? ''),
+  'clearance on the work item: accepting signs the finding in place and offers Withdraw': /CLEARED BLOCK/i.test(panelClear.after ?? '') && /Cleared by Local Planner/.test(panelClear.after) && /Withdraw/.test(panelClear.after),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
   'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
   'a job saved outside the map area is reported, the view stays on the working area, and it can be cleared': /outside the area this map covers/.test(offMap.text) && offMap.centre > -35.4 && /removed/.test(offMap.after) && offMap.stored === null,
