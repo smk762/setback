@@ -1,5 +1,5 @@
 // Clearing a block on evidence. A finding is computed from geometry and cannot be argued with, but some layers
-// describe a condition a person can resolve: a hazard-tree zone is blocked "until assessed". For those layers
+// describe a condition a person can resolve: a zone of fire-damaged trees is blocked "until assessed". For those layers
 // only (`clearable: true`), a planner may accept a field photo as evidence and clear that one finding. The
 // clearance is a recorded decision: who, when, which photo. The finding stays on the job, marked cleared.
 // A clearance does not survive a change of the job's shape, because the finding it answered is recomputed.
