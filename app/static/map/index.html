@@ -18,9 +18,14 @@
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
       <section id="photo-form" hidden>
-        <input type="file" id="photo-file" accept="image/*" capture="environment" hidden />
+        <input type="file" id="photo-file" accept="image/*" hidden />
         <img id="photo-preview" alt="The chosen photo" />
         <div class="fields">
+          <div class="controls source">
+            <button type="button" id="photo-take" class="primary">Take photo</button>
+            <button type="button" id="photo-choose">Choose a photo</button>
+            <button type="button" id="photo-here" title="Place the photo at this device's current position">Use my position</button>
+          </div>
           <p id="photo-where" class="muted" role="status"></p>
           <div class="controls">
             <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>

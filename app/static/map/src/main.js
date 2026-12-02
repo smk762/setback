@@ -284,7 +284,8 @@ const DASH = { solid: null, dashed: '8 5', dotted: '1 5', dashdot: '10 4 2 4' };
 const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, dashArray: DASH[style.line] ?? null });
 
 const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 5a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>';
-const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+const PIN = window.matchMedia('(max-width: 640px)').matches ? [36, 36] : [26, 26]; // a bigger target for a finger
+const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: PIN, iconAnchor: [PIN[0] / 2, PIN[1] / 2] });
 
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
@@ -501,7 +502,8 @@ let swatchFor = () => document.createElement('span');
   toggle.addEventListener('click', () => fold(legend.hidden));
   let remembered = null;
   try { remembered = localStorage.getItem('geo-legend'); } catch { /* storage unavailable */ }
-  fold(remembered !== 'closed');
+  // Open by default on a wide screen; on a phone it starts folded, so the map is the first thing on the page.
+  fold(remembered ? remembered !== 'closed' : !window.matchMedia('(max-width: 640px)').matches);
 }
 
 function describe(f) {
@@ -1065,7 +1067,8 @@ function startAddPhoto(project = false) {
       photoMark = null;
       if (!lonLat) return;
       photoMark = L.marker([lonLat[1], lonLat[0]], { icon: photoIcon('new'), pmIgnore: true, interactive: false }).addTo(map);
-      if (!map.getBounds().pad(-0.2).contains(photoMark.getLatLng())) map.setView(photoMark.getLatLng(), Math.max(map.getZoom(), 16));
+      // Close enough to see what the photo is beside; a position already in view at that scale is left alone.
+      if (map.getZoom() < 16 || !map.getBounds().pad(-0.2).contains(photoMark.getLatLng())) map.setView(photoMark.getLatLng(), Math.max(map.getZoom(), 16));
     },
     inExtent: (lon, lat) => BASEMAP_EXTENT.contains([lat, lon]),
   }));
