@@ -51,6 +51,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
   src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
   demo/exercise-damage-photos.geojson  sample photo-point layer for Map data upload (tools/make-sample-photos.mjs)
+  demo/exercise-photo-culvert.jpg  sample JPEG with a GPS tag in the working area, for "Add photo" (same tool)
   demo/exercise-register.csv  synthetic 27-row register for the exercise (format of public RRAT registers)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)

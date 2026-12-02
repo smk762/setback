@@ -198,3 +198,20 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #info-dialog img.photo { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 4px; background: #e8eef2; margin: 6px 0; }
 #info-dialog section button { margin-top: 4px; font-size: 12px !important; padding: 2px 8px !important; }
 #map.placing, #map.placing .leaflet-interactive { cursor: crosshair; }
+#data p[role='status'] { margin: 0; }
+#data p[role='status']:empty { display: none; }
+#info-dialog .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#info-dialog .actions p { flex-basis: 100%; margin: 0; }
+#info-dialog button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
+/* Photos table under the map */
+#photos { padding: 8px 14px; }
+#photos h2 { font-size: 13px; margin: 0 0 6px; }
+#photos p:empty { display: none; }
+#photos .table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+#photos tbody tr { cursor: pointer; }
+#photos tbody tr:hover, #photos tbody tr:focus { background: #e9f2ff; outline: none; }
+#photos td:last-child { white-space: nowrap; }
+#photos .actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+#photos .actions p { flex-basis: 100%; margin: 0; white-space: normal; }
+#photos td button { padding: 2px 8px !important; font-size: 12px !important; }
+#photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }

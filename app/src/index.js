@@ -102,9 +102,20 @@ async function projectPhotos(context) {
 }
 
 resolver.define('addPhoto', async ({ payload, context }) => {
-  const issue = context?.extension?.issue;
   const projectId = projectIdOf(context);
-  if (!issue?.id || !projectId) throw new Error('A photo can only be added from a work item.');
+  if (!projectId) throw new Error('A photo can only be added from a work item or a project page.');
+  // On a work item the item comes from the context. On the project page the user names one, and Jira is
+  // asked whether it is in this project before anything is recorded.
+  let issue = context?.extension?.issue;
+  if (!issue?.id) {
+    const key = String(payload?.issueKey ?? '');
+    if (!/^[A-Za-z][A-Za-z0-9_]{1,19}-\d{1,9}$/.test(key)) throw new Error('Choose the work item the photo belongs to.');
+    const found = await jira(route`/rest/api/3/issue/${key}?fields=project`);
+    if (!found.ok) throw new Error(`Jira could not read ${key} (HTTP ${found.status}).`);
+    const body = await found.json();
+    if (String(body.fields?.project?.id) !== String(projectId)) throw new Error('That work item is not in this project.');
+    issue = { id: body.id, key: body.key };
+  }
   const photo = cleanPhoto(payload);
   // The attachment must really be on this work item, as Jira shows it to this user.
   const res = await forgeApi.asUser().requestJira(route`/rest/api/3/issue/${issue.id}?fields=attachment`, { headers: { Accept: 'application/json' } });
@@ -114,12 +125,15 @@ resolver.define('addPhoto', async ({ payload, context }) => {
   if (!/^image\//.test(attached.mimeType ?? '')) throw new Error('That attachment is not an image.');
   const items = await projectPhotos(context);
   if (items.length >= MAX_PHOTOS) throw new Error(`This project already has ${MAX_PHOTOS} photos on the map. Remove some first.`);
-  const record = { ...photo, fileName: attached.filename ?? photo.fileName, issueId: String(issue.id), issueKey: issue.key, addedAt: new Date().toISOString() };
+  // Who added it: the person Jira records as the attachment's author. No extra permission is needed to read that.
+  const addedBy = attached.author?.displayName ? { accountId: String(attached.author.accountId ?? ''), name: String(attached.author.displayName).slice(0, 80) } : null;
+  const record = { ...photo, fileName: attached.filename ?? photo.fileName, issueId: String(issue.id), issueKey: issue.key, addedBy, addedAt: new Date().toISOString() };
   await kvs.set(photosKey(projectId), { items: [...items.filter((p) => p.attachmentId !== photo.attachmentId), record] });
   return { photo: record, count: items.length + 1 };
 });
 
-// Takes a photo off the map. The attachment stays on the work item; removing that is done in Jira.
+// Takes a photo off the map. With `deleteAttachment` the picture is also deleted from the work item, as the
+// user, so Jira's own permission to delete attachments decides; otherwise it stays attached.
 resolver.define('removePhoto', async ({ payload, context }) => {
   const projectId = projectIdOf(context);
   const items = await projectPhotos(context);
@@ -127,8 +141,15 @@ resolver.define('removePhoto', async ({ payload, context }) => {
   if (!projectId || !photo) throw new Error('That photo is not on this project\'s map.');
   const res = await forgeApi.asUser().requestJira(route`/rest/api/3/mypermissions?issueId=${photo.issueId}&permissions=EDIT_ISSUES`, { headers: { Accept: 'application/json' } });
   if (!res.ok || (await res.json()).permissions?.EDIT_ISSUES?.havePermission !== true) throw new Error(`You need the Edit issues permission on ${photo.issueKey} to remove its photo from the map.`);
+  let deleted = false;
+  if (payload?.deleteAttachment === true) {
+    const gone = await forgeApi.asUser().requestJira(route`/rest/api/3/attachment/${photo.attachmentId}`, { method: 'DELETE' });
+    if (gone.status === 403 || gone.status === 401) throw new Error(`You do not have permission to delete this attachment from ${photo.issueKey}. You can still remove it from the map.`);
+    if (!gone.ok && gone.status !== 404) throw new Error(`Jira did not delete the picture (HTTP ${gone.status}).`);
+    deleted = true;
+  }
   await kvs.set(photosKey(projectId), { items: items.filter((p) => p !== photo) });
-  return { removed: photo.attachmentId };
+  return { removed: photo.attachmentId, deleted };
 });
 
 const summary = ({ features, ...meta }) => meta;

@@ -115,7 +115,7 @@ offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
 // Field photo from a work item: the position comes from the photo's GPS tag, the photo gets a camera pin,
 // its picture opens from the pin, it exports as GeoJSON, and it can be taken off the map.
-const { jpegWithExif } = await import('../test/helpers/exif-jpeg.js');
+const { jpegWithExif } = await import('./exif-segment.mjs');
 await page.setInputFiles('#photo-file', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif()) });
 await page.evaluate(() => { document.getElementById('photo-form').hidden = false; }); // the button opens it, with the file chooser
 await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
@@ -267,24 +267,25 @@ await pp.setInputFiles('#up-file', { name: 'check-reserves.geojson', mimeType: '
 await pp.waitForFunction(() => document.querySelectorAll('#up-namefield option').length > 1, null, { timeout: 3000 }).catch(() => {});
 await pp.selectOption('#up-namefield', 'SiteName');
 await pp.click('#up-send');
-await pp.waitForFunction(() => /licence|credited/.test(document.getElementById('data-msg').textContent), null, { timeout: 3000 }).catch(() => {});
-imp.data.refused = await pp.locator('#data-msg').textContent(); // no source, credit or licence tick yet
+await pp.waitForFunction(() => /licence|credited/.test(document.getElementById('up-msg').textContent), null, { timeout: 3000 }).catch(() => {});
+imp.data.refused = await pp.locator('#up-msg').textContent();
+imp.data.refusedBelowButton = await pp.evaluate(() => document.getElementById('up-msg').getBoundingClientRect().top >= document.getElementById('up-send').getBoundingClientRect().bottom); // no source, credit or licence tick yet
 await pp.fill('#up-source', 'UI check');
 await pp.fill('#up-credit', '© UI check');
 await pp.check('#up-licence');
 await pp.selectOption('#up-rule', 'block');
 await pp.click('#up-send');
-await pp.waitForFunction(() => /^Added/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
-imp.data.added = await pp.locator('#data-msg').textContent();
+await pp.waitForFunction(() => /^Upload complete/.test(document.getElementById('up-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.data.added = await pp.locator('#up-msg').textContent();
 await pp.screenshot({ path: shot.replace(/\.png$/, '-data.png'), fullPage: true });
 // A layer whose points carry pictures: the sample damage photos. Each gets a camera pin that opens its picture.
 await pp.setInputFiles('#up-file', new URL('../demo/exercise-damage-photos.geojson', import.meta.url).pathname);
-await pp.waitForFunction(() => /10 features read/.test(document.getElementById('data-msg').textContent), null, { timeout: 3000 }).catch(() => {});
+await pp.waitForFunction(() => /10 features read/.test(document.getElementById('up-msg').textContent), null, { timeout: 3000 }).catch(() => {});
 await pp.fill('#up-name', 'Sample damage photos');
 await pp.selectOption('#up-rule', 'context');
 await pp.click('#up-send');
-await pp.waitForFunction(() => /^Added "Sample damage photos"/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
-imp.data.photosAdded = await pp.locator('#data-msg').textContent();
+await pp.waitForFunction(() => /^Upload complete: "Sample damage photos"/.test(document.getElementById('up-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.data.photosAdded = await pp.locator('#up-msg').textContent();
 await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 imp.data.inLegend = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
@@ -301,12 +302,39 @@ await pp.screenshot({ path: shot.replace(/\.png$/, '-sample-photos.png') });
 await pp.keyboard.press('Escape');
 await pp.click('#data-open');
 await pp.locator('#data-layers tr', { hasText: 'Sample damage photos' }).locator('button').click();
-await pp.waitForFunction(() => /^Removed "Sample/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+await pp.waitForFunction(() => /^Removed "Sample/.test(document.getElementById('layers-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 await pp.locator('#data-layers tr', { hasText: 'check reserves' }).locator('button').click();
-await pp.waitForFunction(() => /^Removed/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+await pp.waitForFunction(() => /^Removed/.test(document.getElementById('layers-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 imp.data.afterRemove = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
+await pp.waitForTimeout(800);
+// Add photo from the project page with the sample geotagged JPEG: the nearest job is offered as its work item,
+// the picture shows from its pin, and "Delete photo" asks again before removing it.
+await pp.click('#photo-open');
+await pp.setInputFiles('#photo-file', new URL('../demo/exercise-photo-culvert.jpg', import.meta.url).pathname);
+await pp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+imp.photo = { where: await pp.locator('#photo-where').textContent(), issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count() };
+await pp.fill('#photo-caption', 'Culvert inlet half blocked');
+await Promise.all([pp.waitForEvent('load'), pp.click('#photo-save')]);
+await pp.waitForSelector('.photo-pin', { timeout: 5000 }).catch(() => {});
+imp.photo.pins = await pp.locator('.photo-pin').count();
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+// The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
+imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
+  jobCount: await pp.locator('#jobs-rows tr', { hasText: imp.photo.issue + '\t' }).first().locator('td').nth(7).textContent().catch(() => null) };
+await pp.waitForTimeout(900); // the view settles on the jobs first
+await pp.locator('#photos-rows tr td').first().click();
+await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+imp.photo.table.went = await pp.evaluate(() => ({ name: window.__spike.photoRowWent, zoom: window.__spike.map.getZoom() }));
+imp.photo.picture = await pp.locator('#info-dialog img.photo').evaluate((i) => i.decode().then(() => i.naturalWidth, () => 0)).catch(() => 0);
+imp.photo.text = await pp.locator('#info-dialog').innerText().catch(() => '');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-project-photo.png') });
+await pp.locator('#info-dialog button', { hasText: 'Delete photo' }).click();
+imp.photo.asksAgain = await pp.locator('#info-dialog button.danger').count();
+await Promise.all([pp.waitForEvent('load'), pp.locator('#info-dialog button.danger').click()]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.photo.pinsAfterDelete = await pp.locator('.photo-pin').count();
 await pp.waitForTimeout(800);
 // Info tool: click the middle of the first job's first shape and read the dialog.
 await pp.waitForTimeout(800); // let the view settle on the new jobs
@@ -415,11 +443,15 @@ const checks = {
   'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
-  'map data: an upload without a source, credit and licence tick is refused': /credited|licence/.test(imp.data?.refused ?? ''),
-  'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Added "check reserves": 1 features/.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
+  'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
+  'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Upload complete: "check reserves" added with 1 feature\./.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
   'layout: Jobs table jumps to the table, and the map has a gutter on each side': imp.jump?.tableTop < 700 && imp.jump.gutter >= 20,
   'jobs table: Delete asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
   'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
+  'photo (project page): the sample JPEG is placed from its GPS tag and the nearest job is offered': /35\.25507, 149\.17587 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
+  'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
+  'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
+  'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,

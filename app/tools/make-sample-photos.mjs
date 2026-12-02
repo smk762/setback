@@ -1,11 +1,14 @@
-// Write demo/exercise-damage-photos.geojson: a sample point layer of geotagged asset damage photos for the
-// Map data upload. Run from app/:  node tools/make-sample-photos.mjs
+// Write the sample photo data in demo/. Run from app/:  node tools/make-sample-photos.mjs
+//   exercise-damage-photos.geojson   a point layer of asset damage photos, for the Map data upload
+//   exercise-photo-culvert.jpg       one JPEG with a GPS tag inside the working area, for "Add photo"
 //
 // The pictures are drawings made here, embedded in the file, and labelled as exercise images. No real
 // photograph, place damage or event is shown. Each point sits on a fictional exercise asset.
 import { writeFileSync } from 'node:fs';
 import { exerciseAssets } from '../src/geo/layers/exercise-assets.js';
-import { isPhotoRef } from '../src/geo/photos.js';
+import { isPhotoRef, readExif } from '../src/geo/photos.js';
+import { geotagJpeg } from './exif-segment.mjs';
+import { chromium } from 'playwright';
 
 const asset = (id) => exerciseAssets.features.find((f) => f.properties.id === id);
 // A position on the asset: the point itself, a vertex part-way along a line, or a polygon corner.
@@ -61,3 +64,24 @@ const features = PHOTOS.map(([id, fraction, scene, name, severity, action], n) =
 const out = new URL('../demo/exercise-damage-photos.geojson', import.meta.url);
 writeFileSync(out, `${JSON.stringify({ type: 'FeatureCollection', name: 'Exercise asset damage photos', features }, null, 1)}\n`);
 console.log(`${features.length} photo points, ${(JSON.stringify(features).length / 1024).toFixed(0)} kB → ${out.pathname}`);
+
+// One real JPEG with a GPS tag, as a phone would write it: the culvert drawing, placed on the exercise culvert.
+// The drawing is turned into a JPEG by a headless browser; the EXIF block is added to the bytes afterwards.
+const [lon, lat] = on('gully-creek-crossing');
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const jpegDataUrl = await page.evaluate(async (src) => {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 800 });
+  canvas.getContext('2d').drawImage(img, 0, 0, 1280, 800);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}, picture('culvert', 'culvert inlet'));
+await browser.close();
+const jpeg = geotagJpeg(new Uint8Array(Buffer.from(jpegDataUrl.split(',')[1], 'base64')), { lon, lat, taken: '2026:12:02 10:15:00' });
+const read = readExif(jpeg);
+if (Math.abs(read.lon - lon) > 1e-5 || Math.abs(read.lat - lat) > 1e-5) throw new Error(`the GPS tag reads back as ${read.lat}, ${read.lon}`);
+const photoOut = new URL('../demo/exercise-photo-culvert.jpg', import.meta.url);
+writeFileSync(photoOut, jpeg);
+console.log(`geotagged JPEG at ${read.lat}, ${read.lon} (the exercise culvert), ${(jpeg.length / 1024).toFixed(0)} kB → ${photoOut.pathname}`);
