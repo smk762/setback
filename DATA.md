@@ -6,6 +6,7 @@ Public government portals come first (data.gov.au and the state and territory po
 | Layer | Source | Licence | Attribution | Status |
 |---|---|---|---|---|
 | Basemap (vector) | Protomaps daily build of OpenStreetMap | ODbL | © OpenStreetMap contributors · Protomaps | in use |
+| Search names (streets, suburbs, places) | The same basemap extract, read by `app/tools/build-places.mjs` into `places.json` | ODbL | © OpenStreetMap contributors · Protomaps (the map's credit line) | in use |
 | Relief overlay | argus-atlas, derived from Copernicus GLO-30 DEM | Copernicus DEM licence (free; GLO-30 may be distributed to the public, adapted or not) | Relief: argus-atlas, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved | in use |
 | Weather forecast | Open-Meteo | Data: CC BY 4.0. Free API tier: non-commercial use only, under 10,000 calls a day | "Weather data by Open-Meteo.com", as a link to https://open-meteo.com/ next to wherever the data is shown | deferred (not in the app; revisit at polish) |
 | ACTGOV Heritage Register | ACTmapi via data.gov.au | CC BY 4.0 (ACT) | ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory | in use |
