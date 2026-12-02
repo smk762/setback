@@ -1,0 +1,89 @@
+// Build the Jira work items for a risk register import. Pure: the resolver sends what this returns.
+import { validateJob } from '../geo/job-record.js';
+
+export const REGISTER_PROPERTY_KEY = 'geo-register';
+export const MAX_REGISTER_BYTES = 500_000;
+export const MAX_REGISTER_ROWS = 200;
+
+/** A short, stable label for one register file, so the same file is not imported twice: "reg-" + 8 hex of SHA-256. */
+export async function registerLabel(csvText) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(csvText));
+  return `reg-${[...new Uint8Array(digest).slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+const text = (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+const field = (label, value) => ({ type: 'paragraph', content: [text(`${label}: `, [{ type: 'strong' }]), text(value || '–')] });
+
+/** The work item description, in Atlassian Document Format: the register row, field by field. */
+export function describeItem(item, { registerName, assessmentDate }) {
+  const risk = item.risk ? `${item.risk}${item.residualRisk ? ` (residual after treatment: ${item.residualRisk})` : ''}` : '';
+  return {
+    type: 'doc',
+    version: 1,
+    content: [
+      field('Treatment', item.treatment),
+      field('Value or asset', item.asset),
+      field('Threat', item.threat),
+      field('Trigger', item.trigger),
+      field('Result of threat', item.result),
+      field('Risk', risk),
+      field('Priority', item.priority),
+      ...(item.waitsFor.length ? [field('Waits for', item.waitsFor.join(', '))] : []),
+      { type: 'paragraph', content: [text(`Imported from ${registerName || 'a risk register'}, row ${item.ref}. Assessment date ${assessmentDate}.`, [{ type: 'em' }])] },
+    ],
+  };
+}
+
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/**
+ * One entry for Jira's bulk create, plus what the resolver needs afterwards.
+ * `geometry` is the chosen asset's feature (or null when the planner will place the job later).
+ * `checked` is { findings, measureCrs, property } from the geometry engine, or null without geometry.
+ */
+export function buildIssue(item, { projectId, issueTypeId, label, registerName, assessmentDate, checked }) {
+  const register = {
+    v: 1,
+    ref: item.ref,
+    theme: item.theme || null,
+    risk: item.risk,
+    residualRisk: item.residualRisk,
+    priority: item.bucket,
+    weather: item.weather,
+    waitsFor: item.waitsFor,
+    register: label,
+    assessmentDate,
+  };
+  return {
+    fields: {
+      project: { id: String(projectId) },
+      issuetype: { id: String(issueTypeId) },
+      summary: item.summary.slice(0, 255),
+      description: describeItem(item, { registerName, assessmentDate }),
+      ...(item.dueDate ? { duedate: item.dueDate } : {}),
+      labels: [label, ...(item.risk ? [`risk-${slug(item.risk)}`] : []), ...(item.theme ? [slug(item.theme)] : [])],
+    },
+    properties: [
+      { key: REGISTER_PROPERTY_KEY, value: register },
+      ...(checked ? [{ key: checked.propertyKey, value: checked.property }] : []),
+    ],
+  };
+}
+
+/**
+ * Turn the planner's choices into job geometry. `choices` maps a row ref to an asset id, or to null for
+ * "place later"; a row with no entry takes its best candidate if that is exact or likely, otherwise nothing.
+ * Asset ids are checked against the known assets: an unknown id is an error, never a silent skip.
+ */
+export function chooseGeometry(items, choices, assetFeatures) {
+  const byId = new Map(assetFeatures.map((f) => [f.properties.id, f]));
+  return items.map((item) => {
+    const chosen = Object.hasOwn(choices ?? {}, item.ref)
+      ? choices[item.ref]
+      : (item.candidates.find((c) => c.confidence === 'exact' || c.confidence === 'likely')?.assetId ?? null);
+    if (chosen === null || chosen === '') return { ref: item.ref, assetId: null, geometry: null };
+    const feature = byId.get(chosen);
+    if (!feature) throw new Error(`Row ${item.ref}: "${chosen}" is not an asset on this map.`);
+    return { ref: item.ref, assetId: chosen, geometry: validateJob(feature) };
+  });
+}

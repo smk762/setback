@@ -31,6 +31,19 @@ modules:
         - path: savedAt
           type: date
           searchAlias: geoCheckedAt
+    - key: geo-register-property
+      entityType: issue
+      propertyKey: geo-register
+      values:
+        - path: risk
+          type: string
+          searchAlias: geoRisk
+        - path: ref
+          type: string
+          searchAlias: geoRegisterRef
+        - path: priority
+          type: string
+          searchAlias: geoPriority
   jira:workflowValidator:
     - key: geo-dispatch-gate
       name: Constraint check cleared

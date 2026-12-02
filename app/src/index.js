@@ -3,8 +3,12 @@ import * as ForgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
 import { gateDecision } from './geo/gate.js';
-import { JOB_PROPERTY_KEY, jobProperty, validateJob } from './geo/job-record.js';
+import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
+import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
+import { assetIndex, exerciseAssets } from './geo/layers/exercise-assets.js';
+import { readRegister } from './import/register.js';
+import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -36,13 +40,37 @@ async function writeProperty(issueId, value) {
   throw new Error(`Jira did not accept the job (HTTP ${res.status}).`);
 }
 
-resolver.define('getLayers', () => publicLayers); // restricted layers never leave the server
+// Restricted layers never leave the server. Site style settings, if any, are laid over the default styles.
+resolver.define('getLayers', async () => {
+  let overrides = null;
+  try { overrides = await kvs.get(STYLES_STORAGE_KEY); } catch { /* defaults are drawn */ }
+  return applyStyles(publicLayers, overrides);
+});
+
+// --- Site-wide layer styles: read by everyone, changed by Jira administrators only ----------------
+async function isAdmin() {
+  const res = await forgeApi.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`, { headers: { Accept: 'application/json' } });
+  return res.ok && (await res.json()).permissions?.ADMINISTER?.havePermission === true;
+}
+resolver.define('getStyleSettings', async () => ({
+  canEdit: await isAdmin().catch(() => false),
+  custom: Object.keys((await kvs.get(STYLES_STORAGE_KEY)) ?? {}),
+  defaults: Object.fromEntries(publicLayers.map((l) => [l.id, l.style])),
+}));
+resolver.define('saveStyles', async ({ payload }) => {
+  if (!(await isAdmin())) throw new Error('Only a Jira administrator can change the layer styles.');
+  // `null` puts every layer back to its default.
+  if (payload?.styles == null) return (await kvs.delete(STYLES_STORAGE_KEY), { saved: 0 });
+  const styles = cleanStyles(payload.styles, publicLayers.map((l) => l.id));
+  await kvs.set(STYLES_STORAGE_KEY, styles);
+  return { saved: Object.keys(styles).length };
+});
 
 resolver.define('checkGeometry', ({ payload }) => checkJobParts(validateJob(payload?.geometry), indexed));
 
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
-  return { onIssue: Boolean(id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null };
+  return { onIssue: Boolean(id), onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
@@ -66,6 +94,166 @@ resolver.define('deleteJob', async ({ context }) => {
   await writeProperty(id, null);
   await kvs.delete(storageKey(id));
   return { deleted: true };
+});
+
+// --- Risk register import --------------------------------------------------------------------------
+// The register is parsed here, on the server, from the CSV text itself, for the preview and again for the
+// import: the browser sends the file and the planner's asset choices, never the rows to create.
+const projectOf = (context) => context?.extension?.project;
+const jira = async (path, options = {}) =>
+  forgeApi.asUser().requestJira(path, { ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...options.headers } });
+
+function parseRegister(payload) {
+  const csv = String(payload?.csv ?? '');
+  if (!csv.trim()) throw new Error('Choose a register file first.');
+  if (new TextEncoder().encode(csv).length > MAX_REGISTER_BYTES) throw new Error('The register is over 500 kB. Split it into smaller files.');
+  const assessmentDate = String(payload?.assessmentDate ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(assessmentDate)) throw new Error('Enter the assessment date.');
+  const asapDays = Math.min(90, Math.max(1, Math.round(Number(payload?.asapDays) || 14)));
+  const read = readRegister(csv, { assessmentDate, asapDays, assets: assetIndex });
+  if (read.items.length > MAX_REGISTER_ROWS) throw new Error(`The register has ${read.items.length} rows; the limit is ${MAX_REGISTER_ROWS}.`);
+  return { csv, assessmentDate, asapDays, ...read };
+}
+
+resolver.define('previewRegister', ({ payload }) => {
+  const { items, problems, assessmentDate, asapDays } = parseRegister(payload);
+  return { items, problems, assessmentDate, asapDays, assets: assetIndex };
+});
+
+resolver.define('importRegister', async ({ payload, context }) => {
+  const project = projectOf(context);
+  if (!project?.id) throw new Error('A register can only be imported from a project page.');
+  const { csv, items: allItems, problems, assessmentDate } = parseRegister(payload);
+  if (problems.length) throw new Error(problems.join(' '));
+  if (!allItems.length) throw new Error('The register has no rows to import.');
+  // The page sends the register in small batches so it can show progress: `start` and `count` pick the rows
+  // for this call, and the links are added by `linkRegister` once every batch is in. Without them, one call
+  // does everything.
+  const batched = Number.isInteger(payload?.start);
+  const from = batched ? Math.max(0, payload.start) : 0;
+  const items = batched ? allItems.slice(from, from + Math.min(50, Math.max(1, Number(payload.count) || 1))) : allItems;
+  if (!items.length) throw new Error('There are no register rows at that position.');
+
+  // One file, one import: the label is a hash of the file. Checked when the import starts.
+  const label = await registerLabel(csv);
+  const existing = await jira(route`/rest/api/3/search/jql?jql=${`project = ${Number(project.id)} AND labels = "${label}"`}&fields=key&maxResults=100`);
+  if (!existing.ok) throw new Error(`Jira could not be searched (HTTP ${existing.status}).`);
+  const already = (await existing.json()).issues ?? [];
+  if (already.length && from === 0) return { alreadyImported: true, count: already.length, label, keys: already.map((i) => i.key) };
+
+  const typesRes = await jira(route`/rest/api/3/issue/createmeta/${project.id}/issuetypes`);
+  if (!typesRes.ok) throw new Error('You need permission to create work items in this project.');
+  const types = ((await typesRes.json()).issueTypes ?? []).filter((t) => !t.subtask);
+  const type = types.find((t) => t.name === 'Task') ?? types.find((t) => t.hierarchyLevel === 0) ?? types[0];
+  if (!type) throw new Error('This project has no work type to create.');
+
+  const geometry = chooseGeometry(items, payload?.choices, exerciseAssets.features);
+  const registerName = String(payload?.fileName ?? '').replace(/[^\w .()-]/g, '').slice(0, 80);
+  const savedAt = new Date().toISOString();
+  const records = geometry.map(({ geometry: g }) =>
+    g ? { geometry: g, findings: checkJobParts(g, indexed), measureCrs: measureCrsOf(g), savedAt } : null,
+  );
+  const issueUpdates = items.map((item, n) =>
+    buildIssue(item, {
+      projectId: project.id,
+      issueTypeId: type.id,
+      label,
+      registerName,
+      assessmentDate,
+      checked: records[n] ? { propertyKey: JOB_PROPERTY_KEY, property: jobProperty(records[n]) } : null,
+    }),
+  );
+
+  // Jira's bulk create takes 50 at a time and reports failures by position within the call.
+  const created = new Array(items.length).fill(null);
+  const failed = [];
+  for (let start = 0; start < issueUpdates.length; start += 50) {
+    const chunk = issueUpdates.slice(start, start + 50);
+    const res = await jira(route`/rest/api/3/issue/bulk`, { method: 'POST', body: JSON.stringify({ issueUpdates: chunk }) });
+    const body = await res.json().catch(() => ({}));
+    const bad = new Map((body.errors ?? []).map((e) => [e.failedElementNumber, e]));
+    let next = 0;
+    chunk.forEach((_, i) => {
+      if (bad.has(i)) {
+        const e = bad.get(i).elementErrors ?? {};
+        failed.push({ ref: items[start + i].ref, message: [...(e.errorMessages ?? []), ...Object.entries(e.errors ?? {}).map(([k, v]) => `${k}: ${v}`)].join('; ') || `HTTP ${res.status}` });
+      } else if (body.issues?.[next]) created[start + i] = body.issues[next++];
+      else failed.push({ ref: items[start + i].ref, message: `HTTP ${res.status}` });
+    });
+  }
+
+  // Full geometry and findings go to app storage, keyed by issue id, as for a job drawn by hand.
+  const stores = created.map((issue, n) => (issue && records[n] ? () => kvs.set(storageKey(issue.id), records[n]) : null)).filter(Boolean);
+  for (let i = 0; i < stores.length; i += 8) await Promise.all(stores.slice(i, i + 8).map((store) => store()));
+
+  // "Waits for" becomes a Blocks link: the predecessor blocks the row that waits.
+  const keyOf = new Map(items.map((item, n) => [item.ref, created[n]?.key]));
+  const linkResults = batched ? [] : await addLinks(items, keyOf);
+
+  return {
+    total: allItems.length,
+    label,
+    workType: type.name,
+    created: items.map((item, n) => created[n] && { ref: item.ref, key: created[n].key, placed: Boolean(records[n]), status: records[n] ? jobStatus(records[n].findings) : null }).filter(Boolean),
+    failed,
+    links: linkResults.filter(Boolean).length,
+    linksFailed: linkResults.filter((ok) => !ok).length,
+  };
+});
+
+const addLinks = (items, keyOf) =>
+  Promise.all(
+    items
+      .flatMap((item) => item.waitsFor.map((ref) => [keyOf.get(ref), keyOf.get(item.ref)]))
+      .filter(([a, b]) => a && b)
+      .map(([predecessor, successor]) =>
+        jira(route`/rest/api/3/issueLink`, {
+          method: 'POST',
+          body: JSON.stringify({ type: { name: 'Blocks' }, inwardIssue: { key: predecessor }, outwardIssue: { key: successor } }),
+        }).then((r) => r.ok, () => false),
+      ),
+  );
+
+// Last step of a batched import: add the "waits for" links. Which rows wait on which comes from the register,
+// parsed here; the page supplies only the work item keys it was given, and each must be a key in this project.
+// The links are made as the user, so nothing can be linked that they could not link in Jira themselves.
+resolver.define('linkRegister', async ({ payload, context }) => {
+  const project = projectOf(context);
+  if (!project?.key) throw new Error('A register can only be imported from a project page.');
+  const { items, problems } = parseRegister(payload);
+  if (problems.length) throw new Error(problems.join(' '));
+  const ours = new RegExp(`^${project.key.replace(/[^A-Za-z0-9_]/g, '')}-\\d{1,9}$`);
+  const keyOf = new Map(Object.entries(payload?.keys ?? {}).filter(([, key]) => typeof key === 'string' && ours.test(key)));
+  const results = await addLinks(items, keyOf);
+  return { links: results.filter(Boolean).length, linksFailed: results.filter((ok) => !ok).length };
+});
+
+/** Every job in the project that has a location, for the project map. */
+resolver.define('listJobs', async ({ context }) => {
+  const project = projectOf(context);
+  if (!project?.id) return [];
+  const jql = `project = ${Number(project.id)} AND geoStatus is not EMPTY ORDER BY key ASC`;
+  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
+  if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
+  const origin = await siteOrigin({ context: { jira: {} } });
+  return ((await res.json()).issues ?? [])
+    .filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson)
+    .map((i) => {
+      const job = i.properties[JOB_PROPERTY_KEY];
+      return {
+        key: i.key,
+        url: origin ? `${origin}/browse/${i.key}` : null,
+        summary: i.fields?.summary,
+        workflowStatus: i.fields?.status?.name,
+        dueDate: i.fields?.duedate ?? null,
+        status: job.status,
+        findingsTotal: job.findingsTotal,
+        findings: job.findings ?? [],
+        risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null,
+        ref: i.properties[REGISTER_PROPERTY_KEY]?.ref ?? null,
+        geojson: job.geojson,
+      };
+    });
 });
 
 export const handler = resolver.getDefinitions();
