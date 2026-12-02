@@ -7,18 +7,18 @@ import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
 
 const layers = new Map(demoLayers.map((l) => [l.id, l]));
-const trees = { rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: hazard trees, not yet assessed', featureName: 'Exercise hazard-tree zone: western track', lengthInsideM: 1155 };
+const trees = { rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: fire-damaged trees, not yet assessed', featureName: 'Exercise fire-damaged trees: western track', lengthInsideM: 1155 };
 const cordon = { rule: 'block', kind: 'setback', layerId: 'ex-hotspot-cordon', layerName: 'Exercise: hotspot cordon', featureName: 'Exercise hotspot cordon 2', distanceM: 12, bufferM: 30 };
 const consult = { rule: 'warn', kind: 'consult', layerId: 'act-heritage-consult', layerName: 'Aboriginal heritage: consult before ground disturbance', advice: 'Consult first.' };
 const signed = { by: { accountId: 'abc', name: 'Planner One' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: '  Checked   against the arborist sheet ' };
 const geometry = turf.featureCollection([turf.polygon([[[149.1, -35.3], [149.101, -35.3], [149.101, -35.299], [149.1, -35.3]]])]);
 
-test('only the hazard-tree layer can be cleared in the demo; cordons, heritage and consult areas cannot', () => {
+test('only the fire-damaged trees layer can be cleared in the demo; cordons, heritage and consult areas cannot', () => {
   assert.deepEqual(demoLayers.filter((l) => l.clearable).map((l) => l.id), ['ex-hazard-trees']);
   assert.ok(demoLayers.find((l) => l.id === 'ex-hazard-trees').clearBy);
 });
 
-test('clearing a hazard-tree block records who, when and on which photo, and stops it holding the job', () => {
+test('clearing a fire-damaged trees block records who, when and on which photo, and stops it holding the job', () => {
   const findings = clearFinding([trees, consult], findingRef(trees), signed, layers);
   assert.deepEqual(findings[0].cleared, { by: { accountId: 'abc', name: 'Planner One' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: 'Checked against the arborist sheet' });
   assert.equal(findings[0].lengthInsideM, 1155); // the finding itself is unchanged

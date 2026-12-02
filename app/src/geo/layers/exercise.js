@@ -63,15 +63,15 @@ export const exerciseLayers = [
     circle([698150, 6097250], 120, 'Exercise hotspot cordon 1'),
     circle([698950, 6096400], 90, 'Exercise hotspot cordon 2'),
   ]),
-  layer('ex-hazard-trees', 'Exercise: hazard trees, not yet assessed', 'block', 0, '#9a3412', [
-    corridor([[696900, 6096250], [697250, 6096700], [697450, 6097250]], 40, 'Exercise hazard-tree zone: western track'),
-    corridor([[698300, 6095300], [698800, 6095800], [699050, 6096150]], 40, 'Exercise hazard-tree zone: summit road'),
-    corridor([[697800, 6098150], [698300, 6098500]], 40, 'Exercise hazard-tree zone: northern saddle'),
+  layer('ex-hazard-trees', 'Exercise: fire-damaged trees, not yet assessed', 'block', 0, '#9a3412', [
+    corridor([[696900, 6096250], [697250, 6096700], [697450, 6097250]], 40, 'Exercise fire-damaged trees: western track'),
+    corridor([[698300, 6095300], [698800, 6095800], [699050, 6096150]], 40, 'Exercise fire-damaged trees: summit road'),
+    corridor([[697800, 6098150], [698300, 6098500]], 40, 'Exercise fire-damaged trees: northern saddle'),
   ], {
     // A planner may clear a block from this layer on evidence from the field: the zone is blocked only until
     // its trees are assessed. Cordons, heritage and consult areas are not like that and cannot be cleared.
     clearable: true,
-    clearBy: 'A hazard tree assessment of the zone, with a field photo as evidence.',
+    clearBy: 'An assessment of the fire-damaged trees in the zone, with a field photo as evidence.',
   }),
   layer('ex-unstable-slopes', 'Exercise: unstable burnt slope', 'warn', 20, '#b26a00', [
     polygon([[697700, 6097500], [698050, 6097800], [698300, 6098250], [698000, 6098350], [697600, 6097950]], 'Exercise unstable slope: west face'),

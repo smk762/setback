@@ -478,7 +478,7 @@ await pp.waitForSelector('#info-dialog .card', { timeout: 3000 }).catch(() => {}
 imp.jobCard = await pp.locator('#info-dialog').innerText().catch(() => '');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-job-card.png'), fullPage: true });
 await pp.keyboard.press('Escape');
-// Clearing a block on evidence. LOCAL-2 is blocked only by a hazard-tree zone; LOCAL-3 by a zone and a hotspot
+// Clearing a block on evidence. LOCAL-2 is blocked only by a zone of fire-damaged trees; LOCAL-3 by a zone and a hotspot
 // cordon. Photos arrive for both. Accepting the photo clears LOCAL-2; LOCAL-3 stays blocked by its cordon, which
 // cannot be cleared. Withdrawing puts LOCAL-2's block back.
 const jobsBefore = await pp.evaluate(() => localStorage.getItem('geo-jobs-local'));
@@ -660,7 +660,7 @@ const checks = {
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
-  'clearance: a hazard-tree block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
+  'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
   'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked (5), Warnings (18), Clear (1)' && imp.clear.countsAfter === 'Blocked (4), Warnings (19), Clear (1)' && /WARNINGS/.test(imp.clear.row),
   'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
