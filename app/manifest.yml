@@ -128,6 +128,11 @@ permissions:
   content:
     styles:
       - 'unsafe-inline'
+  external:
+    fetch:
+      backend:
+        # ACTmapi feature services, read by the layer catalogue (src/geo/sources/catalogue.js).
+        - address: services1.arcgis.com
 app:
   id: ari:cloud:ecosystem::app/d2eea4a6-20d8-4618-a09b-01afe62ddd85
   runtime:

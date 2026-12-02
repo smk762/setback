@@ -20,12 +20,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as turf from '@turf/turf';
 import { measureCrs } from '../src/geo/crs.js';
+import { esriToGeometry } from '../src/geo/sources/arcgis.js';
 
 const BASE = 'https://services1.arcgis.com/E5n4f1VY84i0xSjy/arcgis/rest/services';
 const AREA = [149.12, -35.31, 149.23, -35.2]; // W, S, E, N: Mount Ainslie and Mount Majura
 const MGA55 = measureCrs(55);
 const OUT = new URL('../src/geo/layers/', import.meta.url);
-const round = (n) => Math.round(n * 1e6) / 1e6; // 6 decimals of a degree is about 0.1 m
 
 const LAYERS = [
   {
@@ -117,28 +117,7 @@ const LAYERS = [
   },
 ];
 
-const toLonLat = ([e, n]) => MGA55.inverse([e, n]).map(round);
-const signedArea = (ring) => ring.reduce((sum, p, i) => (i ? sum + (ring[i - 1][0] * p[1] - p[0] * ring[i - 1][1]) : 0), 0) / 2;
-
-/** Esri JSON geometry (grid coordinates) → GeoJSON geometry in longitude/latitude. */
-function toGeometry(g) {
-  if (g.paths) {
-    const lines = g.paths.map((p) => p.map(toLonLat));
-    return lines.length === 1 ? { type: 'LineString', coordinates: lines[0] } : { type: 'MultiLineString', coordinates: lines };
-  }
-  // Esri outer rings run clockwise (negative signed area), holes anticlockwise. Attach each hole to the outer
-  // ring that contains its first vertex; GeoJSON wants outers anticlockwise, so every ring is reversed.
-  const outers = [];
-  const holes = [];
-  for (const ring of g.rings) (signedArea(ring) <= 0 ? outers : holes).push(ring);
-  const polys = outers.map((r) => [r]);
-  for (const hole of holes) {
-    const owner = polys.find(([outer]) => turf.booleanPointInPolygon(hole[0], turf.polygon([outer])));
-    (owner ?? polys[0]).push(hole);
-  }
-  const coords = polys.map((rings) => rings.map((r) => [...r].reverse().map(toLonLat)));
-  return coords.length === 1 ? { type: 'Polygon', coordinates: coords[0] } : { type: 'MultiPolygon', coordinates: coords };
-}
+const toGeometry = (g) => esriToGeometry(g, MGA55.inverse);
 
 async function query(service, where, fields) {
   const [w, s] = MGA55.forward([AREA[0], AREA[1]]);
