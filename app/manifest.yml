@@ -64,7 +64,11 @@ modules:
         estimate, round or invent a measurement, and never say a job is clear unless the action
         returned status clear. If an action returns an error, say what it was. Refer to work items
         by their key; give a link only when the action returned a url, and never construct one.
+        When asked why a job is held, or whether it can be dispatched, answer first with the
+        dispatchReason sentence the action returned, then quote the detail of each blocking finding
+        word for word, then list any warnings briefly. Keep the answer short.
       conversationStarters:
+        - Why is this job held?
         - What is blocked in this project and why?
         - Explain the constraint findings on this work item
       actions:

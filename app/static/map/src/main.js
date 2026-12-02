@@ -6,6 +6,7 @@ import * as turf from '@turf/turf';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
+import { dispatchVerdict } from '../../../src/geo/gate.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -1030,11 +1031,6 @@ function showItemPhotos() {
 
 // The card for one job, opened by clicking it on the project map. It answers the planner's question in order:
 // can this go, why not, and what has come back from the field.
-const VERDICT = {
-  blocked: (n) => `This job cannot pass the dispatch check: ${n} blocking finding${n === 1 ? '' : 's'}.`,
-  warn: (n) => `This job can be dispatched. Read the ${n === 1 ? 'warning' : `${n} warnings`} first.`,
-  clear: () => 'Nothing in the way: this job can be dispatched.',
-};
 function showJobCard(job) {
   const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
   const findings = job.findings ?? [];
@@ -1058,8 +1054,9 @@ function showJobCard(job) {
   if (job.risk) badges.append(make('span', `${job.risk} risk`, `risk ${job.risk.toLowerCase()}`));
   if (job.dueDate) badges.append(make('span', `Due ${shortDate(job.dueDate)}`, 'plain'));
   if (job.workflowStatus) badges.append(make('span', job.workflowStatus, 'plain'));
-  const count = findings.filter((f) => f.rule === (job.status === 'blocked' ? 'block' : 'warn')).length;
-  card.append(close, title, badges, make('p', (VERDICT[job.status] ?? VERDICT.clear)(count), `verdict ${job.status}`));
+  // The same sentence the agent and the MCP tool give for this job.
+  const counts = { blockCount: findings.filter((f) => f.rule === 'block').length, warnCount: findings.filter((f) => f.rule === 'warn').length };
+  card.append(close, title, badges, make('p', dispatchVerdict(job.status, counts), `verdict ${job.status}`));
   if (findings.length) {
     const list = make('ul', '', 'findings');
     for (const f of findings) {
