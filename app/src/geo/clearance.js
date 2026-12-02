@@ -51,6 +51,16 @@ export function unclearFinding(findings, ref) {
   });
 }
 
+/**
+ * What would release one open block, in words for a person or the agent. Null for a finding that holds nothing.
+ * @param layer  the layer the finding came from, if it is still on this site
+ */
+export function howToClear(finding, layer) {
+  if (finding?.rule !== 'block' || finding.cleared) return null;
+  if (!layer?.clearable) return 'Cannot be cleared in the app. Change the job area so it no longer meets this feature, or wait for the layer to change.';
+  return `A planner can clear it on evidence. Needed: ${layer.clearBy ?? 'a field photo from this work item.'} Then use "Accept as cleared" on the work item.`;
+}
+
 /** One line for a cleared finding: who, when and on what. `when` formats the time for the reader. */
 export const clearanceLine = (cleared, when = (iso) => iso) =>
   `Cleared by ${cleared.by?.name ?? 'a planner'}, ${when(cleared.at)}, on the photo "${cleared.evidence?.caption ?? ''}"${cleared.note ? `. ${cleared.note}` : ''}`;

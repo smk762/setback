@@ -66,9 +66,12 @@ modules:
         by their key; give a link only when the action returned a url, and never construct one.
         When asked why a job is held, or whether it can be dispatched, answer first with the
         dispatchReason sentence the action returned, then quote the detail of each blocking finding
-        word for word, then list any warnings briefly. Keep the answer short.
+        word for word, then list any warnings briefly. When asked what is needed to unblock or clear
+        a job, give the toClear text of each blocking finding as returned and suggest nothing else;
+        you cannot clear a block yourself. Keep the answer short.
       conversationStarters:
         - Why is this job held?
+        - What is needed to unblock this job?
         - What is blocked in this project and why?
         - Explain the constraint findings on this work item
       actions:
