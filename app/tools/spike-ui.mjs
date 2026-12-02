@@ -543,6 +543,38 @@ await pp.waitForLoadState('networkidle');
 await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 await pp.waitForTimeout(900);
+// Job labels: each shown job's key is written on the map; a status unticked in the legend takes its labels
+// with it, and the "Job labels" tick box takes them all.
+const tick = (text) => pp.locator('#legend .key', { hasText: text }).locator('input');
+const labels = { on: await pp.locator('.job-label').count(), text: await pp.locator('.job-label').first().innerText().catch(() => '') };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-job-labels.png') });
+await tick('Blocked').uncheck();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.blockedAfterHide = await pp.locator('.job-label.blocked').count();
+labels.restAfterHide = await pp.locator('.job-label').count();
+await tick('Blocked').check();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+await tick('Job labels').uncheck();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.off = await pp.locator('.job-label').count();
+await tick('Job labels').check();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.backOn = await pp.locator('.job-label').count();
+// Re-check: a job whose saved finding names a feature that no longer exists is brought up to date.
+const recheck = await pp.evaluate(() => {
+  const jobs = JSON.parse(localStorage.getItem('geo-jobs-local'));
+  const job = jobs.find((j) => j.findings?.some((f) => f.layerId === 'ex-hazard-trees'));
+  for (const f of job?.findings ?? []) if (f.layerId === 'ex-hazard-trees') f.featureName = 'Exercise: a name from before';
+  localStorage.setItem('geo-jobs-local', JSON.stringify(jobs));
+  return { key: job?.key, jobs: jobs.length };
+});
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.click('#jobs-recheck');
+await pp.waitForFunction(() => /^Re-checked|stopped/.test(document.getElementById('recheck-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+recheck.msg = await pp.locator('#recheck-msg').textContent();
+recheck.stale = await pp.evaluate(() => /a name from before/.test(localStorage.getItem('geo-jobs-local')));
+await pp.waitForTimeout(600);
 // Info tool: click the middle of the first job's first shape and read the dialog.
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
@@ -604,7 +636,7 @@ imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map i
 imp.errors = ppErrors.filter((e) => (NO_TILES ? !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e) : e !== 'TypeError: Failed to fetch'));
 imp.tileErrors = await pp.evaluate(() => window.__spike.tileErrors);
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -626,6 +658,10 @@ const checks = {
   'the finish buttons sit at the bottom-left of the map':
     !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
   'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
+  'job labels: shown jobs carry their key on the map': labels.on > 0 && /LOCAL-\d+/.test(labels.text),
+  'job labels: unticking Blocked removes the blocked labels and leaves the rest': labels.blockedAfterHide === 0 && labels.restAfterHide > 0 && labels.restAfterHide < labels.on,
+  'job labels: the legend tick box turns them all off and on again': labels.off === 0 && labels.backOn === labels.on,
+  're-check: every job is checked against the current layers and the stale one is corrected': new RegExp(`^Re-checked ${recheck.jobs} jobs against the current layers: 1 changed\\.`).test(recheck.msg ?? '') && recheck.stale === false,
   'clearance on the work item: the block offers "Accept as cleared" when a field photo is there': /Accept as cleared/.test(panelClear.before ?? ''),
   'clearance on the work item: accepting signs the finding in place and offers Withdraw': /CLEARED BLOCK/i.test(panelClear.after ?? '') && /Cleared by Local Planner/.test(panelClear.after) && /Withdraw/.test(panelClear.after),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
@@ -667,7 +703,7 @@ const checks = {
   'import: the controls are above the map and the table starts within 12 px under it': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
-  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 15 && imp.legendColumns >= 3,
+  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 16 && imp.legendColumns >= 3,
   'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
   'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,

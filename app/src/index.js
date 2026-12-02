@@ -12,7 +12,7 @@ import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
-import { clearFinding, howToClear, unclearFinding } from './geo/clearance.js';
+import { carryClearances, clearFinding, howToClear, unclearFinding } from './geo/clearance.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -355,6 +355,43 @@ resolver.define('saveJob', async ({ payload, context }) => {
   return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs, clearancesDropped };
 });
 
+// --- Re-checking saved jobs ----------------------------------------------------------------------------
+// A saved job holds the findings from when its shape was last saved. When the layers change (one is added,
+// removed or renamed), those findings are out of date. A re-check runs the same shape against today's
+// layers; a clearance stays with a finding that is still there.
+const comparable = (findings) => JSON.stringify((findings ?? []).map(({ cleared, ...f }) => f));
+function recheckRecord(record, indexed) {
+  const { findings, dropped } = carryClearances(record.findings, checkJobParts(record.geometry, indexed));
+  const changed = dropped > 0 || comparable(findings) !== comparable(record.findings);
+  return { changed, dropped, next: changed ? { ...record, findings, measureCrs: measureCrsOf(record.geometry), savedAt: new Date().toISOString() } : record };
+}
+
+const RECHECK_BATCH = 8;
+// From the project page: re-check the named work items, a few per call so each call stays short. A job that
+// has not changed is not written, so its work item is not touched.
+resolver.define('recheckJobs', async ({ payload, context }) => {
+  if (issueIdOf(context)) throw new Error('Re-check jobs from the project map.');
+  const keys = Array.isArray(payload?.keys) ? payload.keys.slice(0, RECHECK_BATCH) : [];
+  const indexed = await allIndexed();
+  const results = [];
+  for (const key of keys) {
+    try {
+      const issue = await issueFor(context, { issueKey: key });
+      const record = await kvs.get(storageKey(issue.id));
+      if (!record?.geometry) { results.push({ key: issue.key, skipped: true }); continue; }
+      const { changed, dropped, next } = recheckRecord(record, indexed);
+      if (changed) {
+        await writeProperty(issue.id, jobProperty(next));
+        await kvs.set(storageKey(issue.id), next);
+      }
+      results.push({ key: issue.key, changed, clearancesDropped: dropped, ...jobSummary(next) });
+    } catch (e) {
+      results.push({ key: String(key), error: e?.message ?? String(e) });
+    }
+  }
+  return { results };
+});
+
 resolver.define('deleteJob', async ({ context }) => {
   const id = issueIdOf(context);
   if (!id) throw new Error('A job can only be removed from a work item.');
@@ -549,7 +586,9 @@ export const handler = resolver.getDefinitions();
 // Jira calls this on every transition the validator is attached to. The issue id comes from Jira.
 export async function validate({ issue }) {
   try {
-    return gateDecision(issue?.id ? await kvs.get(storageKey(issue.id)) : null);
+    // Decided on the layers as they are now, not as they were when the job was saved.
+    const record = issue?.id ? await kvs.get(storageKey(issue.id)) : null;
+    return gateDecision(record?.geometry ? recheckRecord(record, await allIndexed()).next : record);
   } catch (e) {
     console.error('dispatch gate failed', e);
     return { result: false, errorMessage: 'The constraint check could not be read, so this transition is held. Try again.' };

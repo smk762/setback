@@ -129,6 +129,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   exercise zones of fire-damaged trees in the demo) can be cleared by a person on a field photo from that work item; the
   clearance records who, when and which photo, is signed by a comment on the work item, and can be withdrawn. It is
   dropped when the job's shape changes. Consult areas, heritage and cordons are never clearable.
+- **Stale results:** a saved job keeps the findings from its last check. The dispatch gate checks the saved shape
+  against the layers as they are at the transition. "Re-check jobs" on the Field map does the same for every job
+  in the project and runs by itself after Map data changes; a clearance stays with a finding that is still there.
 - **Trust boundaries:** the issue key always comes from the resolver `context`, never from the payload.
 - **Geometry:** stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Web Mercator is display only.
   Every measure is taken on the MGA2020 grid of the zone under the job's centre (`crs.js`, `planar.js`); never call

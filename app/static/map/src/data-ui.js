@@ -39,7 +39,11 @@ export function setupMapData({ api, data, getView }) {
   const show = (on) => {
     if (working) return;
     dialog.hidden = !on;
-    if (!on && changed) location.reload(); // draw the map and legend with the new set of layers
+    if (!on && changed) {
+      // The layers are different now, so the saved jobs are checked again once the page is back.
+      try { sessionStorage.setItem('geo-recheck', '1'); } catch { /* the Re-check jobs button does the same */ }
+      location.reload(); // draw the map and legend with the new set of layers
+    }
     else if (!on) open.focus();
   };
   // One request at a time: every button in the dialog is off while one runs.
