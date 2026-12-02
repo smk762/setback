@@ -22,3 +22,7 @@ research/
 
 # Private pattern list for tools/opsec-scan.sh
 .opsec-patterns
+
+# Video storyboard and editor settings (kept locally, maintained separately)
+/demo/
+.cursor/
