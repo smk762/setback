@@ -131,10 +131,13 @@ export function setupImport({ api, onImported }) {
   create.addEventListener('click', async () => {
     busy(create, true);
     const total = preview.items.length;
-    const progress = (done) => { create.textContent = `Creating… ${done} / ${total}`; };
-    progress(0);
+    // The count shows on the button and in the line above the map, which is in view when the table is long.
+    const progress = (done) => {
+      create.textContent = `Creating… ${done} / ${total}`;
+      say(`Creating work items… ${done} / ${total}`);
+    };
     tally.textContent = 'Creating the work items and checking each location. Keep this page open until it finishes.';
-    say('Creating work items…');
+    progress(0);
     // Sent a few rows at a time so the button can count up. The links go on last, once every key is known.
     const BATCH = 3;
     const picked = choices();

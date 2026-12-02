@@ -12,8 +12,25 @@
         <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
         <button type="button" id="data-open" title="Add layers for your area from public datasets or your own files, and remove them. Jira administrators only." hidden>Map data</button>
         <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
+        <button type="button" id="photo-open" title="Add a photo from this work item to the map. On a phone this opens the camera." hidden>Add photo</button>
+        <button type="button" id="photo-export" title="Download the field photos as a GeoJSON file of points. It can be opened in a GIS, or uploaded as a layer in Map data." hidden>Export photos</button>
+        <button type="button" id="jobs-jump" title="Scroll down to the table of jobs under the map" hidden>Jobs table ↓</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
+      <section id="photo-form" hidden>
+        <input type="file" id="photo-file" accept="image/*" capture="environment" hidden />
+        <img id="photo-preview" alt="The chosen photo" />
+        <div class="fields">
+          <p id="photo-where" class="muted" role="status"></p>
+          <div class="controls">
+            <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
+            <label><span>Kind</span> <select id="photo-kind"></select></label>
+            <button type="button" id="photo-save" class="primary">Add to map</button>
+            <button type="button" id="photo-cancel">Cancel</button>
+          </div>
+          <p id="photo-msg" class="muted" role="status"></p>
+        </div>
+      </section>
       <div id="legend" aria-label="Map legend"></div>
       <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
         <div class="card wide">
@@ -100,14 +117,15 @@
         </div>
       </section>
       <section id="jobs" hidden>
-        <h2 id="jobs-title">Jobs on the map</h2>
+        <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button></h2>
+        <p id="jobs-msg" class="muted" role="status"></p>
         <div class="table-wrap">
           <table>
             <thead><tr>
               <th data-sort="key">Work item</th>
               <th data-sort="check">Check <span class="tip" tabindex="0" data-tip="The result of the constraint check on the job's location: blocked, warnings or clear. It can be searched in JQL as geoStatus.">i</span></th>
               <th data-sort="findings">Findings <span class="tip" tabindex="0" data-tip="How many constraints the job meets. Open the work item, or use the info tool on the map, to read them.">i</span></th>
-              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th>
+              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th></th>
             </tr></thead>
             <tbody id="jobs-rows"></tbody>
           </table>

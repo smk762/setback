@@ -38,7 +38,8 @@ async function api(name, payload) {
     import('../../../src/geo/layers/styles.js'),
     import('../../../src/geo/site-layers.js'),
     import('../../../src/geo/sources/catalogue.js'),
-  ]).then(([c, l, r, reg, make, assets, styles, site, cat]) => ({ c, r, reg, make, assets, styles, site, cat, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
+    import('../../../src/geo/photos.js'),
+  ]).then(([c, l, r, reg, make, assets, styles, site, cat, photos]) => ({ c, r, reg, make, assets, styles, site, cat, photos, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
   // Local stand-ins for site layers: kept in localStorage and checked like any other layer. The catalogue is
   // listed, but fetching needs the server, so it reports that here.
   const siteLocal = localSite.read();
@@ -65,7 +66,18 @@ async function api(name, payload) {
     localSite.write([...siteLocal, layer]);
     return { layer };
   }
-  if (name === 'getLayers') return local.styles.applyStyles(publicNow, localStyles.read());
+  if (name === 'getLayers') {
+    const styled = local.styles.applyStyles(publicNow, localStyles.read());
+    const photos = localPhotos.read();
+    return photos.length ? [...styled, local.photos.photoLayer(photos)] : styled;
+  }
+  // Local stand-ins for field photos: records in localStorage, pictures kept by photo-ui.js.
+  if (name === 'addPhoto') {
+    const record = { ...local.photos.cleanPhoto(payload), issueId: '1', issueKey: 'LOCAL-ISSUE', addedAt: new Date().toISOString() };
+    localPhotos.write([...localPhotos.read(), record]);
+    return { photo: record };
+  }
+  if (name === 'removePhoto') return localPhotos.write(localPhotos.read().filter((p) => p.attachmentId !== payload.attachmentId)), { removed: payload.attachmentId };
   // Local stand-ins for the site style settings: kept in localStorage, and anyone may edit.
   if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
   if (name === 'saveStyles') {
@@ -80,6 +92,7 @@ async function api(name, payload) {
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
   if (name === 'listJobs') return localJobs.read();
+  if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
     const from = payload.start ?? 0;
@@ -121,6 +134,14 @@ const localSite = {
   },
   write(layers) {
     try { localStorage.setItem('geo-site-layers-local', JSON.stringify(layers)); } catch { /* storage unavailable */ }
+  },
+};
+const localPhotos = {
+  read() {
+    try { return JSON.parse(localStorage.getItem('geo-photos-local')) ?? []; } catch { return []; }
+  },
+  write(photos) {
+    try { localStorage.setItem('geo-photos-local', JSON.stringify(photos)); } catch { /* storage unavailable */ }
   },
 };
 const localStyles = {
@@ -255,6 +276,9 @@ function fillOf({ style }) {
 const DASH = { solid: null, dashed: '8 5', dotted: '1 5', dashdot: '10 4 2 4' };
 const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, dashArray: DASH[style.line] ?? null });
 
+const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 5a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>';
+const photoIcon = (extra = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}">${CAMERA}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
@@ -265,7 +289,13 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     style: { ...strokeOf(layer), ...fillOf(layer) },
     interactive: !isArea(layer),
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
-    pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 }),
+    pointToLayer: (f, latlng) => {
+      if (!f.properties?.photo) return L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 });
+      // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
+      const pin = L.marker(latlng, { icon: photoIcon(), pmIgnore: true, keyboard: true, title: f.properties.name ?? 'Photo' });
+      pin.on('click', () => showInfo(latlng, { photosOnly: true }));
+      return pin;
+    },
     onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
   }).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
@@ -494,10 +524,11 @@ function render(findings) {
   }
 }
 
+let photoPick = null; // while a photo is being placed, map clicks set its position
 // Info tool: with it on, a click lists everything under that point (jobs first, then layer features) in a
 // dialog over the map. It tests the click against the data, so faint area layers answer as well.
 let projectJobs = [];
-const PRETTY = { ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
+const PRETTY = { category: 'Kind', workItem: 'Work item', takenAt: 'Taken', addedAt: 'Added', positionFrom: 'Position', fileName: 'File', asset: 'Asset', severity: 'Severity', action: 'Action', ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
 const ruleText = (layer) => {
   if (layer.consult) return 'A job that meets this area gets advice to consult first. No site detail is held here.';
   if (layer.context) return 'Shown for context. Jobs are not checked against it.';
@@ -514,11 +545,12 @@ function hits(feature, latlng, tolM) {
     return map.distance(latlng, L.latLng(part.geometry.coordinates[1], part.geometry.coordinates[0])) <= tolM;
   });
 }
-function whatIsAt(latlng) {
+function whatIsAt(latlng, { photosOnly = false } = {}) {
   const centre = map.latLngToContainerPoint(latlng);
   const tolM = map.distance(latlng, map.containerPointToLatLng(centre.add([8, 0]))); // 8 px on screen
+  const pinM = tolM * 1.8; // a camera pin is bigger than a dot
   const found = [];
-  for (const job of projectJobs) {
+  for (const job of photosOnly ? [] : projectJobs) {
     if (hiddenStatuses.has(job.status) || !hits(job.geojson, latlng, tolM)) continue;
     const state = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' }[job.status] ?? job.status;
     found.push({
@@ -531,12 +563,15 @@ function whatIsAt(latlng) {
   for (const layer of layers) {
     if (!map.hasLayer(overlays[layer.name])) continue;
     for (const feature of layer.features) {
-      if (!hits(feature, latlng, tolM)) continue;
+      const picture = !layer.consult && feature.properties?.photo;
+      if (photosOnly && !picture) continue;
+      if (!hits(feature, latlng, picture ? pinM : tolM)) continue;
       const props = layer.consult ? {} : (feature.properties ?? {}); // a consult area never shows attributes
       found.push({
-        title: props.name ?? layer.name, kind: layer.name,
+        title: props.name ?? layer.name, kind: layer.name, photo: picture || null,
+        removePhoto: layer.photos && picture ? picture.replace('attachment:', '') : null,
         rows: [
-          ...Object.entries(props).filter(([k, v]) => !['name', 'id', 'kind'].includes(k) && v != null && v !== '')
+          ...Object.entries(props).filter(([k, v]) => !['name', 'id', 'kind', 'photo'].includes(k) && v != null && v !== '')
             .map(([k, v]) => [PRETTY[k] ?? k, typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v)]),
           ['Rule', ruleText(layer)],
           ['Positional accuracy', layer.accuracyM ? `about ${layer.accuracyM} m` : null],
@@ -560,8 +595,8 @@ L.DomEvent.disableScrollPropagation(infoDialog);
 const closeInfo = () => { infoDialog.hidden = true; };
 infoDialog.addEventListener('click', (e) => { if (e.target === infoDialog) closeInfo(); }); // the dimmed surround
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInfo(); });
-function showInfo(latlng) {
-  const found = whatIsAt(latlng);
+function showInfo(latlng, options) {
+  const found = whatIsAt(latlng, options);
   spike.info = found.map((f) => f.title);
   const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
   const card = make('div', '', 'card');
@@ -588,9 +623,34 @@ function showInfo(latlng) {
       title.append(link);
     } else title.textContent = item.title;
     section.append(title, make('div', item.kind, 'muted'));
+    if (item.photo) {
+      const img = Object.assign(document.createElement('img'), { className: 'photo', alt: item.title });
+      const note = make('p', 'Loading the picture…', 'muted');
+      section.append(img, note);
+      import('./photo-ui.js')
+        .then(({ loadPhoto }) => loadPhoto(item.photo))
+        .then((url) => { img.src = url; note.remove(); spike.photoShown = (spike.photoShown ?? 0) + 1; })
+        .catch((e) => { img.remove(); note.textContent = e?.message ?? 'The picture could not be loaded.'; });
+    }
     const table = make('dl');
     for (const [k, v] of item.rows) if (v != null && v !== '') table.append(make('dt', k), make('dd', v));
     section.append(table, ...item.notes.map((n) => make('p', n)));
+    if (item.removePhoto) {
+      const remove = make('button', 'Remove from map');
+      remove.type = 'button';
+      remove.title = 'Takes the photo off the map. It stays attached to the work item.';
+      remove.addEventListener('click', async () => {
+        remove.disabled = true;
+        try {
+          await api('removePhoto', { attachmentId: item.removePhoto });
+          location.reload();
+        } catch (e) {
+          remove.disabled = false;
+          section.append(make('p', e?.message ?? String(e), 'bad'));
+        }
+      });
+      section.append(remove);
+    }
     card.append(section);
   }
   infoDialog.replaceChildren(card);
@@ -633,9 +693,11 @@ map.addControl(new (L.Control.extend({
   let down = null;
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
-    if (!infoOn || e.target.closest('.leaflet-control, #info-dialog')) return;
+    if (e.target.closest('.leaflet-control, #info-dialog')) return;
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
-    showInfo(map.mouseEventToLatLng(e));
+    const at = map.mouseEventToLatLng(e);
+    if (photoPick) return photoPick(at.lng, at.lat); // a photo is being placed: the click sets its position
+    if (infoOn) showInfo(at);
   });
 }
 // Picking a draw, edit or removal tool puts the info tool down.
@@ -834,7 +896,36 @@ function listJobsUnderMap() {
       row.title = 'This job is outside the area this map covers';
       summary.append(Object.assign(document.createElement('div'), { className: 'bad', textContent: 'Outside the area this map covers, so it is not drawn. Open the work item to replace its location.' }));
     }
-    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus));
+    // Delete asks once more in the row itself: the work item is removed from Jira, not just from the map.
+    const actions = document.createElement('td');
+    const button = (text, cls, onClick) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: cls });
+      b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
+      return b;
+    };
+    const offer = () => actions.replaceChildren(button('Delete', '', () => {
+      actions.replaceChildren(
+        button(`Delete ${job.key}`, 'danger', async (b) => {
+          b.disabled = true;
+          b.classList.add('busy');
+          const note = document.getElementById('jobs-msg');
+          try {
+            await api('deleteWorkItem', { key: job.key });
+            note.className = 'muted';
+            note.textContent = `${job.key} was deleted from Jira.`;
+            await showProjectJobs({ keepView: true });
+          } catch (e) {
+            note.className = 'bad';
+            note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
+            offer();
+          }
+        }),
+        button('Keep', '', offer),
+      );
+    }));
+    offer();
+    actions.title = 'Delete this work item from Jira';
+    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), actions);
     const go = () => {
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
@@ -845,16 +936,20 @@ function listJobsUnderMap() {
     return row;
   }));
 }
-async function showProjectJobs() {
+async function showProjectJobs({ keepView = false } = {}) {
   projectJobs = await api('listJobs');
   spike.projectJobs = projectJobs.length;
   for (const update of countLabels) update(projectJobs);
   const bounds = drawJobs();
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+  if (bounds.isValid() && !keepView) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
   return projectJobs;
 }
 async function startProjectPage() {
   document.getElementById('app').classList.add('project');
+  const jump = document.getElementById('jobs-jump');
+  jump.hidden = false;
+  jump.addEventListener('click', () => document.getElementById('jobs').scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
   // Map data: adding and removing layers. Also for administrators only, and checked again on the server.
@@ -881,9 +976,33 @@ async function startProjectPage() {
 }
 
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
+// Field photos: export for everyone once there are some; adding is from a work item.
+const photosLayer = layers.find((l) => l.photos);
+if (photosLayer) import('./photo-ui.js').then(({ setupPhotoExport }) => setupPhotoExport(photosLayer));
+let photoMark = null;
+function startAddPhoto() {
+  import('./photo-ui.js').then(({ setupAddPhoto }) => setupAddPhoto({
+    api,
+    pickOnMap: (handler) => {
+      photoPick = handler;
+      if (handler) { map.pm.disableDraw(); setInfo(false); }
+      map.getContainer().classList.toggle('placing', Boolean(handler));
+    },
+    showAt: (lonLat) => {
+      photoMark?.remove();
+      photoMark = null;
+      if (!lonLat) return;
+      photoMark = L.marker([lonLat[1], lonLat[0]], { icon: photoIcon('new'), pmIgnore: true, interactive: false }).addTo(map);
+      if (!map.getBounds().pad(-0.2).contains(photoMark.getLatLng())) map.setView(photoMark.getLatLng(), Math.max(map.getZoom(), 16));
+    },
+    inExtent: (lon, lat) => BASEMAP_EXTENT.contains([lat, lon]),
+  }));
+}
+
 api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
+    if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();
     const job = r?.job;
     if (!job?.geometry || shapes.size) return;

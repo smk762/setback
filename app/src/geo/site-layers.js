@@ -2,6 +2,7 @@
 // Pure functions: validation of what an untrusted caller sends, and the split into storage-sized pieces.
 import * as turf from '@turf/turf';
 import { LINES, PATTERNS } from './layers/styles.js';
+import { isPhotoRef } from './photos.js';
 
 export const MAX_SITE_LAYERS = 20;
 export const MAX_FEATURES = 2000;
@@ -87,6 +88,8 @@ export function cleanFeatures(features, { nameField } = {}) {
     for (const [key, value] of Object.entries(given)) {
       if (Object.keys(properties).length > MAX_PROPS) break;
       if (key === nameKey || key === 'name' || !/^[\w .-]{1,40}$/.test(key)) continue;
+      // `photo` is the one long value allowed: a Jira attachment reference or a small embedded image.
+      if (key === 'photo') { if (isPhotoRef(value)) properties.photo = value; continue; }
       if (typeof value === 'number' || typeof value === 'boolean') properties[key] = value;
       else if (typeof value === 'string' && value) properties[key] = line(value, 200);
     }

@@ -11,6 +11,7 @@ import { CATALOGUE } from './geo/sources/catalogue.js';
 import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
+import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -80,11 +81,54 @@ async function allPublic() {
   return [...publicLayers, ...site.filter((l) => !l.restricted)];
 }
 
-// Site style settings, if any, are laid over the default styles.
-resolver.define('getLayers', async () => {
+// Site style settings, if any, are laid over the default styles. The project's field photos, if it has any,
+// come last as a layer of their own.
+resolver.define('getLayers', async ({ context }) => {
   let overrides = null;
   try { overrides = await kvs.get(STYLES_STORAGE_KEY); } catch { /* defaults are drawn */ }
-  return applyStyles(await allPublic(), overrides);
+  const layers = applyStyles(await allPublic(), overrides);
+  const photos = await projectPhotos(context).catch(() => []);
+  return photos.length ? [...layers, photoLayer(photos)] : layers;
+});
+
+// --- Field photos -----------------------------------------------------------------------------------
+// The picture is a Jira attachment the page uploads to the work item as the user. What is kept here is the
+// record that places it on the map, in one list per project.
+const photosKey = (projectId) => `photos:${projectId}`;
+const projectIdOf = (context) => context?.extension?.project?.id;
+async function projectPhotos(context) {
+  const projectId = projectIdOf(context);
+  return projectId ? ((await kvs.get(photosKey(projectId)))?.items ?? []) : [];
+}
+
+resolver.define('addPhoto', async ({ payload, context }) => {
+  const issue = context?.extension?.issue;
+  const projectId = projectIdOf(context);
+  if (!issue?.id || !projectId) throw new Error('A photo can only be added from a work item.');
+  const photo = cleanPhoto(payload);
+  // The attachment must really be on this work item, as Jira shows it to this user.
+  const res = await forgeApi.asUser().requestJira(route`/rest/api/3/issue/${issue.id}?fields=attachment`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Jira could not read the work item (HTTP ${res.status}).`);
+  const attached = ((await res.json()).fields?.attachment ?? []).find((a) => String(a.id) === photo.attachmentId);
+  if (!attached) throw new Error('That photo is not attached to this work item.');
+  if (!/^image\//.test(attached.mimeType ?? '')) throw new Error('That attachment is not an image.');
+  const items = await projectPhotos(context);
+  if (items.length >= MAX_PHOTOS) throw new Error(`This project already has ${MAX_PHOTOS} photos on the map. Remove some first.`);
+  const record = { ...photo, fileName: attached.filename ?? photo.fileName, issueId: String(issue.id), issueKey: issue.key, addedAt: new Date().toISOString() };
+  await kvs.set(photosKey(projectId), { items: [...items.filter((p) => p.attachmentId !== photo.attachmentId), record] });
+  return { photo: record, count: items.length + 1 };
+});
+
+// Takes a photo off the map. The attachment stays on the work item; removing that is done in Jira.
+resolver.define('removePhoto', async ({ payload, context }) => {
+  const projectId = projectIdOf(context);
+  const items = await projectPhotos(context);
+  const photo = items.find((p) => p.attachmentId === String(payload?.attachmentId ?? ''));
+  if (!projectId || !photo) throw new Error('That photo is not on this project\'s map.');
+  const res = await forgeApi.asUser().requestJira(route`/rest/api/3/mypermissions?issueId=${photo.issueId}&permissions=EDIT_ISSUES`, { headers: { Accept: 'application/json' } });
+  if (!res.ok || (await res.json()).permissions?.EDIT_ISSUES?.havePermission !== true) throw new Error(`You need the Edit issues permission on ${photo.issueKey} to remove its photo from the map.`);
+  await kvs.set(photosKey(projectId), { items: items.filter((p) => p !== photo) });
+  return { removed: photo.attachmentId };
 });
 
 const summary = ({ features, ...meta }) => meta;
@@ -370,6 +414,25 @@ resolver.define('linkRegister', async ({ payload, context }) => {
   const keyOf = new Map(Object.entries(payload?.keys ?? {}).filter(([, key]) => typeof key === 'string' && ours.test(key)));
   const results = await addLinks(items, keyOf);
   return { links: results.filter(Boolean).length, linksFailed: results.filter((ok) => !ok).length };
+});
+
+// Delete a work item from the project page's table. The project comes from the context; the key from the page
+// must belong to it, and Jira is asked which project the item is really in before anything is removed. The
+// delete runs as the user, so Jira's own Delete issues permission decides.
+resolver.define('deleteWorkItem', async ({ payload, context }) => {
+  const project = projectOf(context);
+  const key = String(payload?.key ?? '');
+  if (!project?.id || !/^[A-Za-z][A-Za-z0-9_]{1,19}-\d{1,9}$/.test(key)) throw new Error('That work item is not in this project.');
+  const found = await jira(route`/rest/api/3/issue/${key}?fields=project`);
+  if (found.status === 404) return { deleted: key }; // already gone
+  if (!found.ok) throw new Error(`Jira could not read ${key} (HTTP ${found.status}).`);
+  const issue = await found.json();
+  if (String(issue.fields?.project?.id) !== String(project.id)) throw new Error('That work item is not in this project.');
+  const res = await jira(route`/rest/api/3/issue/${issue.id}`, { method: 'DELETE' });
+  if (res.status === 403 || res.status === 401) throw new Error('You need the Delete issues permission in this project.');
+  if (!res.ok) throw new Error(`Jira did not delete it (HTTP ${res.status}).`);
+  await kvs.delete(storageKey(issue.id));
+  return { deleted: key };
 });
 
 /** Every job in the project that has a location, for the project map. */

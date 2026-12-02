@@ -174,3 +174,27 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #data .controls.upload input[type='text'] { width: 15em; }
 #data .controls.upload input[type='number'] { width: 5em; }
 #data td button { white-space: nowrap; }
+/* A gutter either side of the map: somewhere to put a finger or the pointer to scroll the page past it. */
+#map { margin: 0 28px; }
+@media (max-width: 640px) { #map { margin: 0 20px; } }
+#jobs h2 button { margin-left: 10px; padding: 1px 8px !important; font-size: 12px !important; font-weight: 400; }
+#jobs p:empty { display: none; }
+#jobs p { margin: 0 0 6px; }
+#jobs td:last-child { white-space: nowrap; text-align: right; }
+#jobs td button { padding: 2px 8px !important; font-size: 12px !important; }
+#jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; margin-right: 4px; }
+/* Field photos */
+#photo-form { display: flex; gap: 12px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: #e8eef2; flex: none; }
+#photo-form img:not([src]) { visibility: hidden; }
+#photo-form .fields { flex: 1; min-width: 0; }
+#photo-form p { margin: 0 0 6px; }
+#photo-form p:empty { display: none; }
+#photo-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+#photo-form input[type='text'] { width: min(22em, 60vw); }
+.photo-pin { width: 22px; height: 22px; border-radius: 5px; border: 2px solid #fff; background: #0b5cad; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); display: grid; place-items: center; cursor: pointer; }
+.photo-pin svg { width: 14px; height: 14px; fill: #fff; }
+.photo-pin.new { background: #c2410c; }
+#info-dialog img.photo { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 4px; background: #e8eef2; margin: 6px 0; }
+#info-dialog section button { margin-top: 4px; font-size: 12px !important; padding: 2px 8px !important; }
+#map.placing, #map.placing .leaflet-interactive { cursor: crosshair; }
