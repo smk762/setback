@@ -45,6 +45,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
+  src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested
+  src/geo/sources/        catalogue.js (public datasets an admin can add; each needs a DATA.md row) and arcgis.js
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
   src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
   demo/exercise-register.csv  synthetic 27-row register for the exercise (format of public RRAT registers)

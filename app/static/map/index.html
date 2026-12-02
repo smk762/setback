@@ -10,10 +10,40 @@
       <div id="bar">
         <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
         <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
+        <button type="button" id="data-open" title="Add layers for your area from public datasets or your own files, and remove them. Jira administrators only." hidden>Map data</button>
         <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
       <div id="legend" aria-label="Map legend"></div>
+      <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
+        <div class="card wide">
+          <button type="button" class="close" id="data-close" aria-label="Close">×</button>
+          <h2 id="data-title">Map data</h2>
+          <p class="muted">The layers jobs are checked against on this site. Add public datasets for the area on your map, or upload your own. Jobs are checked against a new layer the next time they are saved or imported.</p>
+          <p id="data-msg" class="muted" role="status"></p>
+          <h3>Add from the catalogue <span class="tip" tabindex="0" data-tip="Public datasets whose licence and credit have been checked. The app fetches the features that meet the area now on your map and keeps them on this site. Zoom or pan the map first to choose the area.">i</span></h3>
+          <div class="table-wrap"><table><thead><tr><th>Dataset</th><th>Licence and credit</th><th></th></tr></thead><tbody id="data-catalogue"></tbody></table></div>
+          <h3>Upload a GeoJSON file <span class="tip" tabindex="0" data-tip="A FeatureCollection in longitude and latitude (GDA2020 or WGS 84). From QGIS: Export, Save Features As, GeoJSON, CRS EPSG:7844 or EPSG:4326.">i</span></h3>
+          <div class="controls upload">
+            <label><span>File</span> <input type="file" id="up-file" accept=".geojson,.json,application/geo+json,application/json" /></label>
+            <label><span>Layer name</span> <input type="text" id="up-name" maxlength="80" /></label>
+            <label><span>A job that meets it <span class="tip" tabindex="0" data-tip="Block stops the work item being dispatched. Warn and note add a finding. Show only draws the layer without checking jobs against it.">i</span></span>
+              <select id="up-rule"><option value="block">is blocked</option><option value="warn" selected>gets a warning</option><option value="info">gets a note</option><option value="context">is not checked (show only)</option></select></label>
+            <label><span>Setback (m) <span class="tip" tabindex="0" data-tip="A job this close to a feature counts as meeting it. 0 means only a job that touches it.">i</span></span> <input type="number" id="up-buffer" value="0" min="0" max="1000" /></label>
+            <label><span>Feature names from <span class="tip" tabindex="0" data-tip="The attribute findings will cite, for example 'inside Smiths Creek reserve'.">i</span></span> <select id="up-namefield"><option value="">Choose automatically</option></select></label>
+            <label><span>Source</span> <input type="text" id="up-source" maxlength="200" placeholder="Who publishes it, and the dataset name" /></label>
+            <label><span>Credit to show</span> <input type="text" id="up-credit" maxlength="200" placeholder="© Publisher, licence" /></label>
+          </div>
+          <div class="controls upload">
+            <label class="tick"><input type="checkbox" id="up-restricted" /> <span>Restricted: check jobs against it, but never show it <span class="tip" tabindex="0" data-tip="For precise locations of sensitive sites. The layer stays on the server. A job that meets it gets advice to consult, with no site name and no measurement, and the layer is not drawn or listed for anyone.">i</span></span></label>
+            <label class="tick"><input type="checkbox" id="up-licence" /> <span>The licence of this data allows it to be used and shown here</span></label>
+            <button type="button" id="up-send" class="primary">Upload layer</button>
+          </div>
+          <h3>Layers on this site</h3>
+          <div class="table-wrap"><table><thead><tr><th>Layer</th><th>Features</th><th>Check</th><th>From</th><th></th></tr></thead><tbody id="data-layers"></tbody></table></div>
+          <div class="controls"><button type="button" id="data-done" class="primary">Done</button></div>
+        </div>
+      </div>
       <div id="styles" class="modal" role="dialog" aria-modal="true" aria-labelledby="styles-title" hidden>
         <div class="card wide">
           <button type="button" class="close" id="styles-close" aria-label="Close">×</button>

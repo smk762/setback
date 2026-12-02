@@ -36,16 +36,44 @@ async function api(name, payload) {
     import('../../../src/import/create.js'),
     import('../../../src/geo/layers/exercise-assets.js'),
     import('../../../src/geo/layers/styles.js'),
-  ]).then(([c, l, r, reg, make, assets, styles]) => ({ c, r, reg, make, assets, styles, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
-  if (name === 'getLayers') return local.styles.applyStyles(local.layers, localStyles.read());
+    import('../../../src/geo/site-layers.js'),
+    import('../../../src/geo/sources/catalogue.js'),
+  ]).then(([c, l, r, reg, make, assets, styles, site, cat]) => ({ c, r, reg, make, assets, styles, site, cat, layers: l.publicLayers, indexed: l.checkedLayers.map(c.indexLayer) }));
+  // Local stand-ins for site layers: kept in localStorage and checked like any other layer. The catalogue is
+  // listed, but fetching needs the server, so it reports that here.
+  const siteLocal = localSite.read();
+  const publicNow = [...local.layers, ...siteLocal.filter((l) => !l.restricted)];
+  const indexedNow = [...local.indexed, ...siteLocal.filter((l) => !l.context).map(local.c.indexLayer)];
+  if (name === 'getMapData') return {
+    canEdit: true, limits: { layers: local.site.MAX_SITE_LAYERS, features: local.site.MAX_FEATURES },
+    layers: siteLocal.map(({ features, ...meta }) => meta),
+    bundled: local.layers.map((l) => ({ id: l.id, name: l.name, featureCount: l.features.length, source: l.source })),
+    catalogue: local.cat.CATALOGUE.map((c) => ({ id: c.id, name: c.name, about: c.about, source: c.source, licence: c.licence, attribution: c.attribution, terms: c.terms })),
+  };
+  if (name === 'addCatalogueLayer') throw new Error('Catalogue datasets are fetched by the app\'s server, which a local run does not have.');
+  if (name === 'removeSiteLayer') return localSite.write(siteLocal.filter((l) => l.id !== payload.id)), { removed: payload.id };
+  if (name === 'uploadLayer') {
+    if (payload.step === 'start') {
+      const meta = local.site.cleanLayerMeta(payload.layer);
+      localSite.pending = { id: local.site.layerId(meta.name, siteLocal.map((l) => l.id)), meta, features: [] };
+      return { uploadId: localSite.pending.id };
+    }
+    const pending = localSite.pending;
+    if (payload.step === 'piece') return pending.features.push(...local.site.cleanFeatures(payload.features, { nameField: payload.nameField })), { received: pending.features.length };
+    local.site.chunkFeatures(pending.features); // same size limits as the server
+    const layer = { id: pending.id, ...pending.meta, style: pending.meta.style ?? local.site.paletteStyle(siteLocal.length), origin: 'upload', crs: 'EPSG:7844', featureCount: pending.features.length, features: pending.features };
+    localSite.write([...siteLocal, layer]);
+    return { layer };
+  }
+  if (name === 'getLayers') return local.styles.applyStyles(publicNow, localStyles.read());
   // Local stand-ins for the site style settings: kept in localStorage, and anyone may edit.
-  if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(local.layers.map((l) => [l.id, l.style])) };
+  if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
   if (name === 'saveStyles') {
-    const styles = payload.styles == null ? null : local.styles.cleanStyles(payload.styles, local.layers.map((l) => l.id));
+    const styles = payload.styles == null ? null : local.styles.cleanStyles(payload.styles, publicNow.map((l) => l.id));
     localStyles.write(styles);
     return { saved: Object.keys(styles ?? {}).length };
   }
-  if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), local.indexed);
+  if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), indexedNow);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
   if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, job: localJob.read() };
   // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
@@ -62,7 +90,7 @@ async function api(name, payload) {
     const placed = local.make.chooseGeometry(items, payload.choices, local.assets.exerciseAssets.features);
     const jobs = items.map((item, n) => {
       const geometry = placed[n].geometry;
-      const findings = geometry ? local.c.checkJobParts(geometry, local.indexed) : null;
+      const findings = geometry ? local.c.checkJobParts(geometry, indexedNow) : null;
       return { key: `LOCAL-${from + n + 1}`, url: null, summary: item.summary, dueDate: item.dueDate, risk: item.risk, ref: item.ref, label,
         status: findings ? local.r.jobStatus(findings) : null, findingsTotal: findings?.length ?? 0, findings: findings ?? [], geojson: geometry };
     });
@@ -78,7 +106,7 @@ async function api(name, payload) {
   }
   if (name === 'saveJob') {
     const geometry = local.r.validateJob(payload.geometry);
-    const record = { geometry, findings: local.c.checkJobParts(geometry, local.indexed), measureCrs: local.c.measureCrsOf(geometry), savedAt: new Date().toISOString() };
+    const record = { geometry, findings: local.c.checkJobParts(geometry, indexedNow), measureCrs: local.c.measureCrsOf(geometry), savedAt: new Date().toISOString() };
     spike.property = local.r.jobProperty(record);
     localJob.write(record);
     return { findings: record.findings, savedAt: record.savedAt, measureCrs: record.measureCrs };
@@ -86,6 +114,15 @@ async function api(name, payload) {
   if (name === 'deleteJob') return localJob.write(null), { deleted: true };
   throw new Error(`no local stub for ${name}`);
 }
+const localSite = {
+  pending: null,
+  read() {
+    try { return JSON.parse(localStorage.getItem('geo-site-layers-local')) ?? []; } catch { return []; }
+  },
+  write(layers) {
+    try { localStorage.setItem('geo-site-layers-local', JSON.stringify(layers)); } catch { /* storage unavailable */ }
+  },
+};
 const localStyles = {
   read() {
     try { return JSON.parse(localStorage.getItem('geo-styles-local')); } catch { return null; }
@@ -820,6 +857,18 @@ async function startProjectPage() {
   document.getElementById('app').classList.add('project');
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
+  // Map data: adding and removing layers. Also for administrators only, and checked again on the server.
+  api('getMapData')
+    .then(async (data) => {
+      if (!data?.canEdit) return;
+      const { setupMapData } = await import('./data-ui.js');
+      const view = () => {
+        const b = map.getBounds();
+        return [Math.max(b.getWest(), BASEMAP_EXTENT.getWest()), Math.max(b.getSouth(), BASEMAP_EXTENT.getSouth()), Math.min(b.getEast(), BASEMAP_EXTENT.getEast()), Math.min(b.getNorth(), BASEMAP_EXTENT.getNorth())];
+      };
+      setupMapData({ api, data, getView: view });
+    })
+    .catch(() => {});
   // Layer styles: the button appears for Jira administrators only; the server checks again on save.
   api('getStyleSettings')
     .then(async (settings) => {

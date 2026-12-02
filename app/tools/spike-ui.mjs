@@ -224,6 +224,38 @@ await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 imp.styles.afterReset = await pp.evaluate(() => document.querySelectorAll('#map path[stroke="#0055aa"]').length);
 await pp.waitForTimeout(800);
+// Map data: the catalogue is listed; an uploaded GeoJSON layer is stored, drawn after reload, and can be removed.
+await pp.click('#data-open');
+imp.data = { catalogue: await pp.locator('#data-catalogue tr').count(), bundled: await pp.locator('#data-layers tr').count() };
+const upload = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { SiteName: 'Check reserve', ha: 3 },
+  geometry: { type: 'Polygon', coordinates: [[[149.2, -35.23], [149.21, -35.23], [149.21, -35.22], [149.2, -35.22], [149.2, -35.23]]] } }] };
+await pp.setInputFiles('#up-file', { name: 'check-reserves.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(upload)) });
+await pp.waitForFunction(() => document.querySelectorAll('#up-namefield option').length > 1, null, { timeout: 3000 }).catch(() => {});
+await pp.selectOption('#up-namefield', 'SiteName');
+await pp.click('#up-send');
+await pp.waitForFunction(() => /licence|credited/.test(document.getElementById('data-msg').textContent), null, { timeout: 3000 }).catch(() => {});
+imp.data.refused = await pp.locator('#data-msg').textContent(); // no source, credit or licence tick yet
+await pp.fill('#up-source', 'UI check');
+await pp.fill('#up-credit', '© UI check');
+await pp.check('#up-licence');
+await pp.selectOption('#up-rule', 'block');
+await pp.click('#up-send');
+await pp.waitForFunction(() => /^Added/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.data.added = await pp.locator('#data-msg').textContent();
+await pp.screenshot({ path: shot.replace(/\.png$/, '-data.png'), fullPage: true });
+await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.data.inLegend = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
+await pp.fill('#geo-search', 'Check reserve');
+imp.data.searchable = await pp.locator('.geo-search li').first().innerText().catch(() => '');
+await pp.fill('#geo-search', '');
+await pp.click('#data-open');
+await pp.locator('#data-layers tr', { hasText: 'check reserves' }).locator('button').click();
+await pp.waitForFunction(() => /^Removed/.test(document.getElementById('data-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.data.afterRemove = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
+await pp.waitForTimeout(800);
 // Info tool: click the middle of the first job's first shape and read the dialog.
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
@@ -315,6 +347,9 @@ const checks = {
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
   'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
+  'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
+  'map data: an upload without a source, credit and licence tick is refused': /credited|licence/.test(imp.data?.refused ?? ''),
+  'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Added "check reserves": 1 features/.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
