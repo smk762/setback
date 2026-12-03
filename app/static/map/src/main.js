@@ -483,7 +483,13 @@ map.attributionControl.getContainer().addEventListener('click', (e) => {
 
 const list = document.getElementById('findings');
 const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
-const hiddenStatuses = new Set(); // job statuses unticked in the legend
+// Legend ticks are remembered in this browser, so a reload shows the map as it was left.
+const legendMemory = (() => { try { return JSON.parse(localStorage.getItem('geo-legend-keys')) ?? {}; } catch { return {}; } })();
+const rememberKey = (id, on) => {
+  legendMemory[id] = on;
+  try { localStorage.setItem('geo-legend-keys', JSON.stringify(legendMemory)); } catch { /* not remembered */ }
+};
+const hiddenStatuses = new Set(['blocked', 'warn', 'clear'].filter((s) => legendMemory[`job:${s}`] === false)); // job statuses unticked in the legend
 let jobLabels = (() => { try { return localStorage.getItem('geo-job-labels') !== 'off'; } catch { return true; } })();
 const countLabels = []; // legend labels that show how many jobs have each status
 let drawJobs = () => {};
@@ -518,7 +524,7 @@ let swatchFor = () => document.createElement('span');
     const node = key(
       swatch({ color: RULE_COLOR[rule], weight: 3 }, { fillColor: RULE_COLOR[rule], fillOpacity: 0.2 }), text,
       () => !hiddenStatuses.has(status),
-      (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); drawJobs(); },
+      (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); rememberKey(`job:${status}`, on); drawJobs(); },
     );
     const label = node.querySelector('span');
     countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
@@ -526,7 +532,12 @@ let swatchFor = () => document.createElement('span');
   };
   const overlay = (svg, name, title) => {
     const group = overlays[name];
-    const node = key(svg, name, () => map.hasLayer(group), (on) => (on ? map.addLayer(group) : map.removeLayer(group)));
+    const kept = legendMemory[`layer:${name}`];
+    if (kept === false && map.hasLayer(group)) map.removeLayer(group);
+    else if (kept === true && !map.hasLayer(group)) map.addLayer(group);
+    const node = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
+    // The layer control on the map is the other place a person switches a layer.
+    map.on('overlayadd overlayremove', (e) => { if (e.layer === group) rememberKey(`layer:${name}`, e.type === 'overlayadd'); });
     node.title = title;
     // The layer control on the map switches the same layers; keep the tick in step with it.
     map.on('layeradd layerremove', (e) => { if (e.layer === group) node.querySelector('input').checked = map.hasLayer(group); });
@@ -545,6 +556,7 @@ let swatchFor = () => document.createElement('span');
     jobLabels = on;
     try { localStorage.setItem('geo-job-labels', on ? 'on' : 'off'); } catch { /* not remembered */ }
     drawJobs();
+    labelOwnJob();
   });
   labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
   legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
@@ -809,7 +821,8 @@ map.addControl(new (L.Control.extend({
   let down = null;
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
-    if (e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
+    // A button that replaced its own card is no longer on the page by now: that click was not on the map.
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
@@ -886,13 +899,30 @@ const shapes = new Set();
 const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
 
 // Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
+// On a work item: its key written beside each of its shapes, as on the project map. The "Job labels" tick box
+// in the legend switches it.
+const ownLabels = L.layerGroup().addTo(map);
+function labelOwnJob() {
+  ownLabels.clearLayers();
+  spike.ownLabels = 0;
+  if (!jobLabels || !onIssue || !itemKey) return;
+  [...shapes].forEach((layer, i) => {
+    let at;
+    try { at = turf.pointOnFeature(layer.toGeoJSON()).geometry.coordinates; } catch { return; } // display only
+    const rule = (shownFindings ?? []).find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule;
+    L.tooltip({ permanent: true, direction: 'top', offset: [0, -6], interactive: false, className: `job-label ${{ block: 'blocked', warn: 'warn' }[rule] ?? 'clear'}` })
+      .setLatLng([at[1], at[0]]).setContent(itemKey).addTo(ownLabels);
+    spike.ownLabels += 1;
+  });
+}
 function show(findings) {
   spike.findings = findings;
   [...shapes].forEach((layer, i) => {
-    const worst = findings.find((f) => (f.part ?? 1) === i + 1)?.rule ?? 'ok';
+    const worst = findings.find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule ?? 'ok'; // a cleared block no longer holds the job
     layer.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
   });
   render(findings);
+  labelOwnJob();
   setStatus();
   return findings;
 }
@@ -907,6 +937,7 @@ async function syncNow() {
   spike.job = geometry;
   if (!shapes.size) {
     list.replaceChildren();
+    labelOwnJob();
     spike.findings = [];
     hint.hidden = false;
     if (!onIssue) return setSaved('');
