@@ -136,16 +136,11 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     showAt(null);
   };
 
-  // A phone gets two clear choices, camera or gallery. On a wide screen there is no camera to offer, so the
-  // file chooser opens straight away.
+  // A photo is always chosen from the device's files; there is no camera button. (A phone's own file chooser may
+  // still offer its camera.) Photos taken beforehand keep their GPS tag more often than ones taken in a browser.
   const phone = () => window.matchMedia('(max-width: 640px)').matches;
-  const pick = (camera) => {
-    if (camera) file.setAttribute('capture', 'environment');
-    else file.removeAttribute('capture');
-    file.click();
-  };
-  document.getElementById('photo-take').addEventListener('click', () => pick(true));
-  document.getElementById('photo-choose').addEventListener('click', () => pick(false));
+  const pick = () => file.click();
+  document.getElementById('photo-choose').addEventListener('click', pick);
   // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
   open.addEventListener('click', () => {
     if (!form.hidden) return close();
@@ -153,11 +148,10 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     say('');
     listIssues();
     issueChosenByHand = false;
-    where.textContent = phone() || fieldView() ? 'Take a photo, or choose one you already took.' : 'Choose a photo first.';
-    // Field view: one tap goes straight to the camera. Office view on a phone: the two choices. Desktop: the file chooser.
-    if (fieldView()) pick(true);
-    else if (phone()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    else pick(false);
+    where.textContent = 'Choose a photo first.';
+    // The file chooser opens straight away; on a phone the form is also brought into view for when it closes.
+    if (phone() || fieldView()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    pick();
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
 
