@@ -1039,6 +1039,7 @@ function asMeasure(layer) {
   layer.on('pm:remove', () => { spike.measured = null; });
 }
 function startMeasureTools() {
+  if (fieldView) return; // field view is the map and its three buttons; measuring is an office task
   measuring = true;
   map.pm.removeControls();
   map.pm.setPathOptions(MEASURE_STYLE);
@@ -1564,7 +1565,43 @@ async function startProjectPage() {
 // Switch between field view and office view.
 {
   const toggle = document.getElementById('view-toggle');
-  const mark = () => { toggle.textContent = fieldView ? 'Office view' : 'Field view'; spike.fieldView = fieldView; };
+  // Icons drawn for this app: a desktop screen (go to office view), a phone (go to field view), a turn arrow.
+  const DESKTOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z"/></svg>';
+  const PHONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h8V5zm4 14a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>';
+  const TURN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8a4 4 0 0 1 4-4h6.200l-2.600-2.600L14 4l5 5-5 5-1.400-1.400 2.600-2.600H9a2 2 0 0 0-2 2v8z"/></svg>';
+  const iconButton = (button, svg, label) => { button.innerHTML = svg; button.setAttribute('aria-label', label); button.classList.add('icon'); };
+  const mark = () => {
+    iconButton(toggle, fieldView ? DESKTOP : PHONE, fieldView ? 'Office view' : 'Field view');
+    toggle.title = fieldView ? 'Office view: tables, import, legend and tools' : 'Field view: a simple map for crews on a phone';
+    spike.fieldView = fieldView;
+  };
+  if (fieldView) {
+    // Field view is the map, as tall as the screen allows (a fixed height: Forge sizes the frame to its content).
+    // Its actions sit on the map as icon buttons: add a photo and directions at the bottom left, clear of the
+    // credit line and of Jira's own floating button; the switch to office view under the map's own buttons.
+    const mapBox = map.getContainer();
+    mapBox.style.height = `${Math.max(460, Math.min(820, (window.screen?.availHeight ?? 0) - 190))}px`;
+    const onMap = (position, className, buttons) => {
+      const control = L.control({ position });
+      control.onAdd = () => {
+        const box = L.DomUtil.create('div', `leaflet-control ${className}`);
+        box.append(...buttons);
+        L.DomEvent.disableClickPropagation(box);
+        return box;
+      };
+      control.addTo(map);
+    };
+    const photoOpen = document.getElementById('photo-open');
+    const navigate = document.getElementById('navigate');
+    iconButton(photoOpen, CAMERA, 'Add photo');
+    iconButton(navigate, TURN, 'Directions');
+    onMap('bottomleft', 'field-actions', [navigate, photoOpen]);
+    onMap('topright', 'field-actions', [toggle]);
+    // Work item keys crowd a small map: they show from the zoom where places stand apart.
+    const thin = () => mapBox.classList.toggle('labels-far', map.getZoom() < 14);
+    map.on('zoomend', thin);
+    thin();
+  }
   toggle.addEventListener('click', () => {
     fieldView = !fieldView;
     try { localStorage.setItem('geo-view', fieldView ? 'field' : 'office'); } catch { /* not remembered */ }
