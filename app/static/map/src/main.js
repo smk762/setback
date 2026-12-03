@@ -1010,33 +1010,31 @@ map.getContainer().addEventListener('contextmenu', (e) => {
 });
 
 // On the Field map the line and polygon tools measure; nothing is saved and no job is made. (A job's location is
-// drawn on its own work item.) The figure is taken on the same grid as the checks and follows the shape when edited.
+// drawn on its own work item.) The figure is taken on the same grid as the checks. There is no edit tool: geoman's
+// edit mode puts handles on every shape on the map, which stalls the page here; a measurement is removed and redrawn.
+// The two tools carry their own icons (style.css), so they do not look like the drawing tools on a work item.
 let measuring = false;
 // While a measure tool is in use, a click on a job is a point on the measurement, not a request for its card.
 const toolInHand = () => map.pm.globalDrawModeEnabled() || map.pm.globalEditModeEnabled() || map.pm.globalRemovalModeEnabled();
 const MEASURE_STYLE = { color: '#172b4d', weight: 2, dashArray: '6 4', fillOpacity: 0.08 };
 function asMeasure(layer) {
   layer.setStyle?.(MEASURE_STYLE);
-  const label = () => {
-    const m = measureShape(layer.toGeoJSON());
-    layer.unbindTooltip();
-    if (m) layer.bindTooltip(measureText(m), { permanent: true, direction: 'center', className: 'job-label measure', interactive: false });
-    spike.measured = m ? { ...m, text: measureText(m) } : null;
-  };
-  label();
-  layer.on('pm:edit', label);
+  const m = measureShape(layer.toGeoJSON());
+  if (m) layer.bindTooltip(measureText(m), { permanent: true, direction: 'center', className: 'job-label measure', interactive: false });
+  spike.measured = m ? { ...m, text: measureText(m) } : null;
   layer.on('pm:remove', () => { spike.measured = null; });
 }
 function startMeasureTools() {
   measuring = true;
   map.pm.removeControls();
   map.pm.setPathOptions(MEASURE_STYLE);
-  map.pm.setLang('measure', { buttonTitles: { drawLineButton: 'Measure a distance', drawPolyButton: 'Measure an area', editButton: 'Adjust a measurement', deleteButton: 'Remove a measurement' } }, 'en');
+  map.pm.setLang('measure', { buttonTitles: { drawLineButton: 'Measure a distance', drawPolyButton: 'Measure an area', deleteButton: 'Remove a measurement' } }, 'en');
   map.pm.addControls({
     position: 'topleft',
     drawMarker: false, drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: false,
-    cutPolygon: false, rotateMode: false, dragMode: false,
+    editMode: false, cutPolygon: false, rotateMode: false, dragMode: false,
   });
+  map.getContainer().classList.add('measuring');
   const info = document.querySelector('.leaflet-control.info-tool'); // keep the info tool below the toolbar, as before
   info?.parentNode.append(info);
 }
