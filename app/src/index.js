@@ -2,7 +2,7 @@ import * as ResolverModule from '@forge/resolver';
 import * as ForgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
-import { dispatchVerdict, gateDecision } from './geo/gate.js';
+import { dispatchVerdict, evidenceDecision, gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
 import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
@@ -624,6 +624,22 @@ export async function validate({ issue }) {
   } catch (e) {
     console.error('dispatch gate failed', e);
     return { result: false, errorMessage: 'The constraint check could not be read, so this transition is held. Try again.' };
+  }
+}
+
+// --- Workflow validator: crew evidence ---------------------------------------------------------------
+// For the transition a crew makes when the work is done on the ground. Held until the work item has an
+// "After works" field photo whose picture is still attached. Read as the app: Jira supplies the issue id.
+export async function validateEvidence({ issue }) {
+  try {
+    const res = await asAppJira(route`/rest/api/3/issue/${issue.id}?fields=project,attachment`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { fields } = await res.json();
+    const photos = ((await kvs.get(photosKey(fields.project.id)))?.items ?? []).filter((p) => String(p.issueId) === String(issue.id));
+    return evidenceDecision(photos, (fields.attachment ?? []).map((a) => a.id));
+  } catch (e) {
+    console.error('evidence gate failed', e);
+    return { result: false, errorMessage: 'The field photos could not be read, so this transition is held. Try again.' };
   }
 }
 

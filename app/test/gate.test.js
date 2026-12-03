@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
+import { dispatchVerdict, evidenceDecision, gateDecision } from '../src/geo/gate.js';
 
 const geometry = { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [149.16, -35.27] } };
 const block = { rule: 'block', kind: 'intersects', layerName: 'Heritage sites', featureName: 'Site A', overlapM2: 212 };
@@ -39,4 +39,22 @@ test('dispatchVerdict gives one sentence per status, with the right count and pl
   assert.equal(dispatchVerdict('warn', { warnCount: 1 }), 'This job can be dispatched. Read the warning first.');
   assert.equal(dispatchVerdict('warn', { warnCount: 4 }), 'This job can be dispatched. Read the 4 warnings first.');
   assert.equal(dispatchVerdict('clear'), 'Nothing in the way: this job can be dispatched.');
+});
+
+test('evidence: an "After works" photo still attached to the work item passes', () => {
+  const after = { attachmentId: '10', kind: 'after' };
+  const hazard = { attachmentId: '11', kind: 'hazard' };
+  assert.deepEqual(evidenceDecision([hazard, after], ['10', 11]), { result: true });
+  assert.deepEqual(evidenceDecision([after], [10]), { result: true }); // Jira's ids may arrive as numbers
+});
+
+test('evidence: no photo, the wrong kind, or a picture since deleted holds the job and says why', () => {
+  const after = { attachmentId: '10', kind: 'after' };
+  const hazard = { attachmentId: '11', kind: 'hazard' };
+  const none = evidenceDecision([], []);
+  assert.equal(none.result, false);
+  assert.equal(none.errorMessage, 'No evidence from the crew yet: add a field photo of kind "After works" to this work item with "Add photo" in "Location & constraints".');
+  assert.match(evidenceDecision([hazard], ['11']).errorMessage, /It has 1 field photo, but none of that kind\.$/);
+  assert.equal(evidenceDecision([after], []).result, false); // the attachment was deleted in Jira
+  assert.equal(evidenceDecision().result, false);
 });
