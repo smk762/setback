@@ -191,6 +191,25 @@ if (NO_TILES) await phone.route('**/*.pmtiles', (r) => r.abort());
 await phone.goto(url, { waitUntil: 'networkidle' });
 await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
 const boxOf = (sel) => phone.locator(sel).boundingBox();
+// Directions, on a phone with a saved job: the icon button opens the route and the map says so.
+const dirContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU' });
+const dp = await dirContext.newPage();
+if (NO_TILES) await dp.route('**/*.pmtiles', (r) => r.abort());
+await dp.addInitScript(() => {
+  localStorage.setItem('geo-job-local', JSON.stringify({
+    geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
+    findings: [], savedAt: new Date().toISOString(),
+  }));
+  window.open = (u) => { window.__opened = u; return null; };
+});
+await dp.goto(url, { waitUntil: 'networkidle' });
+await dp.waitForSelector('#navigate:not([hidden])', { timeout: 5000 }).catch(() => {});
+const directions = { box: await dp.locator('#navigate').boundingBox().catch(() => null) };
+await dp.tap('#navigate').catch(() => {});
+await dp.waitForTimeout(200);
+directions.opened = await dp.evaluate(() => window.__opened);
+directions.note = await dp.locator('#map-note').textContent();
+await dirContext.close();
 // A phone opens in field view: the job's findings, the map, and one button to add a photo. Nothing for the office.
 const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
 const field = {
@@ -761,6 +780,7 @@ const checks = {
   'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
   'field view: no bar; Add photo is a round camera button of at least 56 px on the map, bottom left, and the map is at least 600 px tall': field.bar === false && field.open?.height >= 56 && field.open.width === field.open.height && field.open.x < 40 && field.open.y > field.map.y + field.map.height / 2 && field.open.y + field.open.height < field.map.y + field.map.height && field.map.height >= 600,
   'field view: the switch to office view is an icon button of at least 44 px on the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y > field.map.y && field.labelsFar === true,
+  'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
   'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
   'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
