@@ -429,8 +429,13 @@ await pp.fill('#geo-search', 'Check reserve');
 imp.data.searchable = await pp.locator('.geo-search li').first().innerText().catch(() => '');
 await pp.fill('#geo-search', '');
 imp.data.photoPins = await pp.locator('.photo-pin').count();
-await pp.evaluate(() => window.__spike.map.setView([-35.25507, 149.17587], 17, { animate: false })); // the culvert photo
-await pp.waitForTimeout(400);
+// The culvert photo. On a slow machine the page can still be fitting the map to the jobs, which moves the view
+// away again (seen once on CI, 3 Dec), so the view is set until it holds.
+for (let i = 0; i < 5; i += 1) {
+  await pp.evaluate(() => window.__spike.map.setView([-35.25507, 149.17587], 17, { animate: false }));
+  await pp.waitForTimeout(400);
+  if (await pp.evaluate(() => window.__spike.map.getCenter().distanceTo([-35.25507, 149.17587]) < 5 && window.__spike.map.getZoom() === 17)) break;
+}
 await pp.locator('.photo-pin').first().click();
 await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 imp.data.photoDialog = { text: await pp.locator('#info-dialog').innerText().catch(() => ''), img: await pp.locator('#info-dialog img.photo').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false) };
