@@ -1597,9 +1597,13 @@ async function startProjectPage() {
     iconButton(navigate, TURN, 'Directions');
     onMap('bottomleft', 'field-actions', [navigate, photoOpen]);
     onMap('topright', 'field-actions', [toggle]);
-    // Work item keys crowd a small map: they show from the zoom where places stand apart.
-    const thin = () => mapBox.classList.toggle('labels-far', map.getZoom() < 14);
-    map.on('zoomend', thin);
+  }
+  {
+    // Work item keys crowd a small map: in field view, and on any narrow screen, they show from the zoom where
+    // places stand apart.
+    const mapBox = map.getContainer();
+    const thin = () => mapBox.classList.toggle('labels-far', (fieldView || mapBox.clientWidth < 640) && map.getZoom() < 14);
+    map.on('zoomend resize', thin);
     thin();
   }
   toggle.addEventListener('click', () => {
@@ -1624,17 +1628,30 @@ function noteOnMap(text, ms = 5000, onClick = null) {
   noteTimer = setTimeout(() => { mapNote.hidden = true; }, ms);
 }
 // Directions to the job, in the phone's own maps app. Shown on a work item that has a location.
+// The frame may not open a window itself; Jira opens the link for us, after asking the person. Jira's question
+// appears on the page, so full screen is left first, and the map says what is happening and why if it fails.
+let directionsUrl = null;
+document.getElementById('navigate').addEventListener('click', async () => {
+  if (!directionsUrl) return;
+  spike.directionsAsked = (spike.directionsAsked ?? 0) + 1;
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    noteOnMap('Opening directions. Jira asks before it opens another site.', 6000);
+    if (IN_FORGE) await (await import('@forge/bridge')).router.open(directionsUrl);
+    else window.open(directionsUrl, '_blank', 'noopener');
+  } catch (e) {
+    // Declined, or the browser stopped the new tab. Offer the link itself instead.
+    const copied = await navigator.clipboard?.writeText(directionsUrl).then(() => true, () => false);
+    noteOnMap(copied ? 'Directions were not opened. The link is copied: paste it into your maps app or browser.' : `Directions were not opened${e?.message ? ` (${e.message})` : ''}.`, 9000);
+  }
+});
 function offerDirections(bounds) {
   const button = document.getElementById('navigate');
   if (!bounds?.isValid() || !BASEMAP_EXTENT.intersects(bounds)) return;
   const { lat, lng } = bounds.getCenter();
-  const url = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}`;
   button.hidden = false;
-  spike.directions = url;
-  button.addEventListener('click', async () => {
-    if (IN_FORGE) (await import('@forge/bridge')).router.open(url);
-    else window.open(url, '_blank', 'noopener');
-  });
+  spike.directions = directionsUrl;
 }
 
 // Field photos: export for everyone once there are some; adding is from a work item.
