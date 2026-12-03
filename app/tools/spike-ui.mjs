@@ -256,7 +256,7 @@ await phone.tap('#map-enlarge');
 await phone.waitForTimeout(300);
 mobile.enlarge.after = await mapHeight();
 await phone.tap('#photo-open');
-mobile.take = await boxOf('#photo-take');
+mobile.takeGone = (await phone.locator('#photo-take').count()) === 0 && !(await phone.locator('#photo-file').getAttribute('capture'));
 mobile.choose = await boxOf('#photo-choose');
 await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
 await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
@@ -768,7 +768,7 @@ const checks = {
   'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
   'phone: the legend opens under its button and above the map, no taller than 230 px': mobile.legend?.shown && mobile.legend.aboveMap && mobile.legend.underButton && mobile.legend.height <= 231,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
-  'phone: camera and gallery are separate buttons of at least 44 px': mobile.take?.height >= 44 && mobile.choose?.height >= 44 && mobile.take.width > 100,
+  'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
   'phone: a photo without a GPS tag is placed by a tap on the map': /no GPS position/.test(mobile.noGps ?? '') && /placed on the map/.test(mobile.where ?? ''),
   'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),

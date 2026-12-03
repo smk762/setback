@@ -216,9 +216,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos td button { padding: 2px 8px !important; font-size: 12px !important; }
 #photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
 
-/* Photo capture: the source buttons, for a phone. On a wide screen the file chooser opens by itself. */
+/* Choosing a photo: the button to choose again, for a phone. On a wide screen the file chooser is enough. */
 #photo-form .source { margin-bottom: 6px; display: none; }
-#photo-take { display: none; }
 
 /* ---- Phone layout (field use) -----------------------------------------------------------------------
    The screens a crew uses in the field are built for a phone first: adding a photo, and looking at the map.
@@ -243,9 +242,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
   #photo-form img { width: 100%; height: 200px; }
   #photo-form img:not([src]) { display: none; }
-  #photo-take { display: block; }
   #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
-  #photo-form .source { grid-template-columns: 1fr 1fr; }
+  #photo-form .source { grid-template-columns: 1fr; }
   #photo-form label { font-size: 13px; gap: 4px; }
   #photo-form input[type='text'], #photo-form select { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
   #photo-form button { min-height: 48px; font-size: 16px !important; }
@@ -294,9 +292,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
 #app.field #photo-form img { width: 100%; height: 180px; }
 #app.field #photo-form img:not([src]) { display: none; }
-#app.field #photo-take { display: block; }
 #app.field #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
-#app.field #photo-form .source { grid-template-columns: 1fr 1fr; }
+#app.field #photo-form .source { grid-template-columns: 1fr; }
 #app.field #photo-form input[type='text'] { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
 #app.field #photo-form button { min-height: 48px; font-size: 15px !important; }
 #app.field #photo-form #photo-save { min-height: 56px; font-size: 17px !important; font-weight: 600; }
