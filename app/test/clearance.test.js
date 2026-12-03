@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { carryClearances, clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, unclearFinding } from '../src/geo/clearance.js';
+import { carryClearances, clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, sameFindings, unclearFinding } from '../src/geo/clearance.js';
 import { jobProperty, jobStatus } from '../src/geo/job-record.js';
 import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
@@ -90,4 +90,14 @@ test('a re-check keeps a clearance whose finding is still there and drops one wh
   // A finding that no longer blocks does not inherit a clearance.
   assert.equal(carryClearances(before, [{ ...trees, rule: 'warn' }]).findings[0].cleared, undefined);
   assert.deepEqual(carryClearances(undefined, [trees]), { findings: [trees], dropped: 0 });
+});
+
+test('sameFindings: key order, missing values and clearances do not count; a changed name or measure does', () => {
+  const a = [{ rule: 'block', layerId: 'x', featureName: 'Zone A', lengthInsideM: 1155, bufferM: undefined }];
+  const stored = [{ lengthInsideM: 1155, featureName: 'Zone A', layerId: 'x', rule: 'block', bufferM: null, cleared: { by: 'p' } }];
+  assert.equal(sameFindings(a, stored), true);
+  assert.equal(sameFindings(a, [{ ...stored[0], featureName: 'Zone B' }]), false);
+  assert.equal(sameFindings(a, [{ ...stored[0], lengthInsideM: 1156 }]), false);
+  assert.equal(sameFindings(a, []), false);
+  assert.equal(sameFindings(null, []), true);
 });

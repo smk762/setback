@@ -1165,6 +1165,8 @@ async function checkPhotos() {
 }
 spike.checkPhotos = checkPhotos;
 setInterval(checkPhotos, 15_000);
+// A tab that was in the background did not ask while it was hidden: ask as soon as it is looked at again.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPhotos(); });
 document.addEventListener('visibilitychange', checkPhotos);
 
 // On a work item: its own photos as thumbnails beside the findings, so the hold and the picture read together.

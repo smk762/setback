@@ -68,6 +68,21 @@ export function carryClearances(before, after) {
   return { findings, dropped: cleared.length - kept };
 }
 
+// A value written with its keys in a fixed order, so two records compare equal whatever order storage returned
+// their keys in. A key with no value counts the same as a missing key.
+const canonical = (v) => (Array.isArray(v) ? v.map(canonical)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] != null).map((k) => [k, canonical(v[k])]))
+  : v);
+
+/**
+ * Whether two lists of findings say the same thing, leaving clearances aside. Key order does not count: a record
+ * read back from storage may have its keys in another order than the one it was written with.
+ */
+export function sameFindings(a, b) {
+  const plain = (list) => JSON.stringify(canonical((list ?? []).map(({ cleared, ...f }) => f)));
+  return plain(a) === plain(b);
+}
+
 /**
  * What would release one open block, in words for a person or the agent. Null for a finding that holds nothing.
  * @param layer  the layer the finding came from, if it is still on this site
