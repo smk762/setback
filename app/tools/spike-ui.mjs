@@ -493,6 +493,7 @@ await pp.click('#map-note');
 await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 3000 }).catch(() => {});
 imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
 await pp.keyboard.press('Escape');
+const savedPhotos = await pp.evaluate(() => localStorage.getItem('geo-photos-local'));
 await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
 // A photo removed elsewhere goes from this open page at the next look: its pin and its row.
 imp.arrival.gone = await pp.evaluate(async () => {
@@ -501,9 +502,17 @@ imp.arrival.gone = await pp.evaluate(async () => {
 });
 await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
 await pp.waitForTimeout(600);
+// The same for a pin that was already drawn when the page loaded (seen in Jira, 3 Dec: the pin stayed).
+await pp.evaluate((v) => localStorage.setItem('geo-photos-local', v), savedPhotos);
 await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 await pp.waitForTimeout(900);
+imp.arrival.goneLoaded = await pp.evaluate(async () => {
+  const before = document.querySelectorAll('.photo-pin').length;
+  localStorage.removeItem('geo-photos-local');
+  await window.__spike.checkPhotos();
+  return { before, pins: document.querySelectorAll('.photo-pin').length };
+});
 // Office: a click on a blocked job opens its card with the reason, with no tool switched on.
 const onJob = await pp.evaluate(() => {
   const path = [...document.querySelectorAll('#map path.leaflet-interactive')].find((p) => p.getAttribute('stroke') === '#b3261e' && p.getAttribute('stroke-width') === '4');
@@ -761,6 +770,7 @@ const checks = {
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
   'removal elsewhere: a photo deleted on another page leaves this one, pin and all': imp.arrival?.gone?.count >= 1 && imp.arrival.gone.left === 0 && imp.arrival.gone.pins === 0,
+  'removal elsewhere: a pin drawn at page load goes too': imp.arrival?.goneLoaded?.before >= 1 && imp.arrival.goneLoaded.pins === 0,
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),

@@ -1139,7 +1139,9 @@ function dropGonePhotos(features) {
   if (!gone.length) return 0;
   const ids = new Set(gone.map((f) => f.properties.photo));
   photosLayer.features = photosLayer.features.filter((f) => !ids.has(f.properties.photo));
-  overlays[photosLayer.name]?.eachLayer((pin) => { if (ids.has(pin.photoId)) overlays[photosLayer.name].removeLayer(pin); });
+  // Pins drawn when the page loaded sit one level down, inside the layer's GeoJSON group; later ones sit directly in it.
+  const sweep = (group) => group?.eachLayer((l) => { if (ids.has(l.photoId)) group.removeLayer(l); else if (l.eachLayer) sweep(l); });
+  sweep(overlays[photosLayer.name]);
   for (let i = searchIndex.length - 1; i >= 0; i -= 1) if (ids.has(searchIndex[i].feature?.properties?.photo)) searchIndex.splice(i, 1);
   listPhotosUnderMap();
   if (projectJobs.length) listJobsUnderMap();
@@ -1167,7 +1169,6 @@ spike.checkPhotos = checkPhotos;
 setInterval(checkPhotos, 15_000);
 // A tab that was in the background did not ask while it was hidden: ask as soon as it is looked at again.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPhotos(); });
-document.addEventListener('visibilitychange', checkPhotos);
 
 // On a work item: its own photos as thumbnails beside the findings, so the hold and the picture read together.
 let itemKey = null;
