@@ -691,7 +691,7 @@ imp.del.after = await pp.locator('#jobs-rows tr').count();
 imp.del.msg = await pp.locator('#jobs-msg').textContent();
 // Field map: the line tool measures. A 3-4-5 line laid out on the grid (300 m east, 400 m north) reads 500 m.
 // Nothing is checked or saved, and the job-drawing tools are not offered here.
-imp.measure = { tools: await pp.evaluate(() => ({ line: !!document.querySelector('.leaflet-pm-icon-polyline'), marker: !!document.querySelector('.leaflet-pm-icon-marker'), rect: !!document.querySelector('.leaflet-pm-icon-rectangle'), title: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title })) };
+imp.measure = { tools: await pp.evaluate(() => ({ line: !!document.querySelector('.leaflet-pm-icon-polyline'), marker: !!document.querySelector('.leaflet-pm-icon-marker'), rect: !!document.querySelector('.leaflet-pm-icon-rectangle'), edit: !!document.querySelector('.leaflet-pm-icon-edit'), ownIcons: ['polyline', 'polygon'].every((k) => getComputedStyle(document.querySelector(`.leaflet-pm-toolbar .leaflet-pm-icon-${k}`)).backgroundImage.includes('172b4d')), title: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title })) };
 await pp.evaluate(() => { window.scrollTo(0, 0); window.__spike.map.setView([-35.262, 149.19], 15, { animate: false }); });
 await pp.waitForTimeout(600);
 {
@@ -815,6 +815,7 @@ const checks = {
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
+  'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),

@@ -376,6 +376,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid var(--ok); border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }
 .leaflet-tooltip.job-label::before { display: none; }
 .leaflet-tooltip.job-label.measure { border-color: #172b4d; border-style: dashed; }
+/* Measure tools on the Field map: our own icons (a ruler, a dashed plot), not geoman's drawing icons. */
+.measuring .leaflet-pm-toolbar .leaflet-pm-icon-polyline { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23172b4d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='rotate(-45 12 12)'%3E%3Crect x='2' y='8' width='20' height='8' rx='1'/%3E%3Cpath d='M6 8v3M10 8v4M14 8v3M18 8v4'/%3E%3C/g%3E%3C/svg%3E"); }
+.measuring .leaflet-pm-toolbar .leaflet-pm-icon-polygon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23172b4d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6h14v12H5z' fill='%23172b4d' fill-opacity='.14' stroke-dasharray='3 2.6'/%3E%3Cpath d='M9 15l6-6M9 12v3h3M15 12V9h-3' fill='none'/%3E%3C/svg%3E"); }
 .leaflet-tooltip.job-label.blocked { border-color: #b3261e; }
 .leaflet-tooltip.job-label.warn { border-color: #b26a00; }
 .label-swatch { flex: none; padding: 0 3px; border: 1.5px solid #626f86; border-radius: 3px; background: #fff; font: 600 9px/1.5 system-ui, sans-serif; color: #172b4d; }
