@@ -674,6 +674,26 @@ await lastRow.locator('button.danger').click();
 await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 imp.del.after = await pp.locator('#jobs-rows tr').count();
 imp.del.msg = await pp.locator('#jobs-msg').textContent();
+// Field map: the line tool measures. A 3-4-5 line laid out on the grid (300 m east, 400 m north) reads 500 m.
+// Nothing is checked or saved, and the job-drawing tools are not offered here.
+imp.measure = { tools: await pp.evaluate(() => ({ line: !!document.querySelector('.leaflet-pm-icon-polyline'), marker: !!document.querySelector('.leaflet-pm-icon-marker'), rect: !!document.querySelector('.leaflet-pm-icon-rectangle'), title: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title })) };
+await pp.evaluate(() => { window.scrollTo(0, 0); window.__spike.map.setView([-35.262, 149.19], 15, { animate: false }); });
+await pp.waitForTimeout(600);
+{
+  const ends = [[-35.264, 149.188], [-35.2603362, 149.1911988]]; // 300 m east and 400 m north on MGA2020 zone 55
+  const at = await pp.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ends);
+  const mb = await pp.locator('#map').boundingBox();
+  await pp.locator('.leaflet-pm-icon-polyline').click();
+  await pp.mouse.click(mb.x + at[0].x, mb.y + at[0].y);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.waitForTimeout(300);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y); // a click on the last vertex finishes the line
+  await pp.waitForFunction(() => window.__spike.measured, null, { timeout: 3000 }).catch(() => {});
+  imp.measure.got = await pp.evaluate(() => window.__spike.measured);
+  imp.measure.label = await pp.locator('.job-label.measure').textContent().catch(() => null);
+  await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
+  await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
+}
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 // This run reloads the page several times. A tile request cut off by a reload is logged by the map library as
 // "TypeError: Failed to fetch"; that is the reload, not a fault. Tiles that really fail are counted separately
@@ -779,6 +799,8 @@ const checks = {
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
+  'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
+  'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,

@@ -8,6 +8,7 @@ import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
 import { clearanceLine, findingRef } from '../../../src/geo/clearance.js';
+import { measureShape, measureText } from '../../../src/geo/measure.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -1008,7 +1009,40 @@ map.getContainer().addEventListener('contextmenu', (e) => {
   setInfo(false);
 });
 
+// On the Field map the line and polygon tools measure; nothing is saved and no job is made. (A job's location is
+// drawn on its own work item.) The figure is taken on the same grid as the checks and follows the shape when edited.
+let measuring = false;
+// While a measure tool is in use, a click on a job is a point on the measurement, not a request for its card.
+const toolInHand = () => map.pm.globalDrawModeEnabled() || map.pm.globalEditModeEnabled() || map.pm.globalRemovalModeEnabled();
+const MEASURE_STYLE = { color: '#172b4d', weight: 2, dashArray: '6 4', fillOpacity: 0.08 };
+function asMeasure(layer) {
+  layer.setStyle?.(MEASURE_STYLE);
+  const label = () => {
+    const m = measureShape(layer.toGeoJSON());
+    layer.unbindTooltip();
+    if (m) layer.bindTooltip(measureText(m), { permanent: true, direction: 'center', className: 'job-label measure', interactive: false });
+    spike.measured = m ? { ...m, text: measureText(m) } : null;
+  };
+  label();
+  layer.on('pm:edit', label);
+  layer.on('pm:remove', () => { spike.measured = null; });
+}
+function startMeasureTools() {
+  measuring = true;
+  map.pm.removeControls();
+  map.pm.setPathOptions(MEASURE_STYLE);
+  map.pm.setLang('measure', { buttonTitles: { drawLineButton: 'Measure a distance', drawPolyButton: 'Measure an area', editButton: 'Adjust a measurement', deleteButton: 'Remove a measurement' } }, 'en');
+  map.pm.addControls({
+    position: 'topleft',
+    drawMarker: false, drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: false,
+    cutPolygon: false, rotateMode: false, dragMode: false,
+  });
+  const info = document.querySelector('.leaflet-control.info-tool'); // keep the info tool below the toolbar, as before
+  info?.parentNode.append(info);
+}
+
 map.on('pm:create', ({ layer }) => {
+  if (measuring) return asMeasure(layer);
   track(layer);
   sync();
 });
@@ -1059,7 +1093,7 @@ drawJobs = () => {
       .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
       .addTo(jobsOnMap);
     // A click on a job opens its card: the check result and the reason, with no tool to switch on.
-    drawn.on('click', () => { if (!infoOn && !fieldView && !photoPick) showJobCard(job); });
+    drawn.on('click', () => { if (!infoOn && !fieldView && !photoPick && !toolInHand()) showJobCard(job); });
     // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
     job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
@@ -1479,6 +1513,7 @@ async function showProjectJobs({ keepView = false } = {}) {
 }
 async function startProjectPage() {
   document.getElementById('app').classList.add('project');
+  startMeasureTools();
   const jump = document.getElementById('jobs-jump');
   jump.hidden = false;
   jump.addEventListener('click', () => document.getElementById('jobs').scrollIntoView({ block: 'start', behavior: 'smooth' }));

@@ -50,6 +50,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/checks.js       geometry engine (turf predicates + flatbush index); pure, unit-tested
   src/geo/crs.js          measurement grid: MGA2020 zone from the job's centre, via proj4
   src/geo/planar.js       plane measures on grid coordinates: area, separation, length inside
+  src/geo/measure.js      the Field map's measure tool: length, area and perimeter on the grid; pure, unit-tested
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
