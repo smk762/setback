@@ -162,6 +162,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   column, touch targets of at least 44 px, 16 px text in fields. Office screens (register import, tables, Map data,
   Layer styles) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
   (Set by the user on 2026-12-02.)
+- **Shipped means wired:** a feature is described as shipped (in the description, write-up, video, agent prompt or
+  these docs) only once a resolver or a UI path calls it in the deployed build. Code that exists but is not called,
+  such as `findClashes`, is "not wired yet". (Set by the user on 2026-12-03.)
 - **Tests:** geometry checks are tested against hand-computed values in metres. Add a test with every new check.
 - **Commits:** only when the user asks. End messages with the attribution line the harness provides.
 - **Writing:** user-facing copy and docs use plain, precise language; facts and numbers must be exact.
