@@ -52,6 +52,13 @@ modules:
       projectTypes:
         - company-managed
         - team-managed
+    - key: geo-evidence-gate
+      name: Field evidence attached
+      description: Holds the transition until the work item has an "After works" field photo from the crew.
+      function: validateEvidence
+      projectTypes:
+        - company-managed
+        - team-managed
   rovo:agent:
     - key: geo-agent
       name: Field constraints
@@ -121,6 +128,8 @@ modules:
       handler: index.handler
     - key: validate
       handler: index.validate
+    - key: validateEvidence
+      handler: index.validateEvidence
     - key: jobFindings
       handler: index.jobFindings
     - key: flaggedJobs
