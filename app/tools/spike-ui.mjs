@@ -429,9 +429,24 @@ await pp.fill('#geo-search', 'Check reserve');
 imp.data.searchable = await pp.locator('.geo-search li').first().innerText().catch(() => '');
 await pp.fill('#geo-search', '');
 imp.data.photoPins = await pp.locator('.photo-pin').count();
-await pp.evaluate(() => window.__spike.map.setView([-35.25507, 149.17587], 17, { animate: false })); // the culvert photo
-await pp.waitForTimeout(400);
-await pp.locator('.photo-pin').first().click();
+// The culvert photo. On a slow machine the page can still be fitting the map to the jobs, which moves the view
+// away again (seen once on CI, 3 Dec), so the view is set until it holds.
+for (let i = 0; i < 5; i += 1) {
+  await pp.evaluate(() => window.__spike.map.setView([-35.25507, 149.17587], 17, { animate: false }));
+  await pp.waitForTimeout(400);
+  if (await pp.evaluate(() => window.__spike.map.getCenter().distanceTo([-35.25507, 149.17587]) < 5 && window.__spike.map.getZoom() === 17)) break;
+}
+// Its pin is the one at the middle of the map; the order of pins in the page is not fixed.
+imp.data.culvertPin = await pp.evaluate(() => {
+  const box = document.getElementById('map').getBoundingClientRect();
+  const off = (el) => { const r = el.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - (box.x + box.width / 2), r.y + r.height / 2 - (box.y + box.height / 2)); };
+  const pins = [...document.querySelectorAll('.photo-pin')];
+  const d = pins.map(off);
+  const index = d.indexOf(Math.min(...d));
+  return { index, off: Math.round(d[index]), pins: pins.length, all: d.map(Math.round) };
+});
+console.log('culvert pin', JSON.stringify(imp.data.culvertPin));
+await pp.locator('.photo-pin').nth(imp.data.culvertPin.index).click({ timeout: 8000 }).catch((e) => { imp.data.culvertClick = String(e.message).split('\n')[0]; });
 await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 imp.data.photoDialog = { text: await pp.locator('#info-dialog').innerText().catch(() => ''), img: await pp.locator('#info-dialog img.photo').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false) };
 await pp.screenshot({ path: shot.replace(/\.png$/, '-sample-photos.png') });
@@ -493,6 +508,7 @@ await pp.click('#map-note');
 await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 3000 }).catch(() => {});
 imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
 await pp.keyboard.press('Escape');
+const savedPhotos = await pp.evaluate(() => localStorage.getItem('geo-photos-local'));
 await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
 // A photo removed elsewhere goes from this open page at the next look: its pin and its row.
 imp.arrival.gone = await pp.evaluate(async () => {
@@ -501,9 +517,17 @@ imp.arrival.gone = await pp.evaluate(async () => {
 });
 await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
 await pp.waitForTimeout(600);
+// The same for a pin that was already drawn when the page loaded (seen in Jira, 3 Dec: the pin stayed).
+await pp.evaluate((v) => localStorage.setItem('geo-photos-local', v), savedPhotos);
 await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 await pp.waitForTimeout(900);
+imp.arrival.goneLoaded = await pp.evaluate(async () => {
+  const before = document.querySelectorAll('.photo-pin').length;
+  localStorage.removeItem('geo-photos-local');
+  await window.__spike.checkPhotos();
+  return { before, pins: document.querySelectorAll('.photo-pin').length };
+});
 // Office: a click on a blocked job opens its card with the reason, with no tool switched on.
 const onJob = await pp.evaluate(() => {
   const path = [...document.querySelectorAll('#map path.leaflet-interactive')].find((p) => p.getAttribute('stroke') === '#b3261e' && p.getAttribute('stroke-width') === '4');
@@ -665,6 +689,26 @@ await lastRow.locator('button.danger').click();
 await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 imp.del.after = await pp.locator('#jobs-rows tr').count();
 imp.del.msg = await pp.locator('#jobs-msg').textContent();
+// Field map: the line tool measures. A 3-4-5 line laid out on the grid (300 m east, 400 m north) reads 500 m.
+// Nothing is checked or saved, and the job-drawing tools are not offered here.
+imp.measure = { tools: await pp.evaluate(() => ({ line: !!document.querySelector('.leaflet-pm-icon-polyline'), marker: !!document.querySelector('.leaflet-pm-icon-marker'), rect: !!document.querySelector('.leaflet-pm-icon-rectangle'), title: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title })) };
+await pp.evaluate(() => { window.scrollTo(0, 0); window.__spike.map.setView([-35.262, 149.19], 15, { animate: false }); });
+await pp.waitForTimeout(600);
+{
+  const ends = [[-35.264, 149.188], [-35.2603362, 149.1911988]]; // 300 m east and 400 m north on MGA2020 zone 55
+  const at = await pp.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ends);
+  const mb = await pp.locator('#map').boundingBox();
+  await pp.locator('.leaflet-pm-icon-polyline').click();
+  await pp.mouse.click(mb.x + at[0].x, mb.y + at[0].y);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.waitForTimeout(300);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y); // a click on the last vertex finishes the line
+  await pp.waitForFunction(() => window.__spike.measured, null, { timeout: 3000 }).catch(() => {});
+  imp.measure.got = await pp.evaluate(() => window.__spike.measured);
+  imp.measure.label = await pp.locator('.job-label.measure').textContent().catch(() => null);
+  await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
+  await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
+}
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 // This run reloads the page several times. A tile request cut off by a reload is logged by the map library as
 // "TypeError: Failed to fetch"; that is the reload, not a fault. Tiles that really fail are counted separately
@@ -761,6 +805,7 @@ const checks = {
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
   'removal elsewhere: a photo deleted on another page leaves this one, pin and all': imp.arrival?.gone?.count >= 1 && imp.arrival.gone.left === 0 && imp.arrival.gone.pins === 0,
+  'removal elsewhere: a pin drawn at page load goes too': imp.arrival?.goneLoaded?.before >= 1 && imp.arrival.goneLoaded.pins === 0,
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
@@ -769,6 +814,8 @@ const checks = {
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
+  'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
+  'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,

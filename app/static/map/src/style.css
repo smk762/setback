@@ -375,6 +375,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Work item keys on the map, one per place, edged in the worst status of the jobs there. */
 .leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid var(--ok); border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }
 .leaflet-tooltip.job-label::before { display: none; }
+.leaflet-tooltip.job-label.measure { border-color: #172b4d; border-style: dashed; }
 .leaflet-tooltip.job-label.blocked { border-color: #b3261e; }
 .leaflet-tooltip.job-label.warn { border-color: #b26a00; }
 .label-swatch { flex: none; padding: 0 3px; border: 1.5px solid #626f86; border-radius: 3px; background: #fff; font: 600 9px/1.5 system-ui, sans-serif; color: #172b4d; }
