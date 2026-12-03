@@ -5,7 +5,8 @@ Rovo agent keeps the name "Field constraints". The panel is "Location & constrai
 The registered Forge app name is changed in Atlassian's developer console, not in this repo.
 
 An Atlassian Forge app for Jira. Work items get real geometry and a time window; the app flags jobs that enter
-hazard or protected zones, sit inside a setback, or clash with other crews, and gates dispatch on a cleared check.
+hazard or protected zones or sit inside a setback, and gates dispatch on a cleared check. A clash check between
+crews exists in `src/geo/checks.js` (`findClashes`) but no resolver calls it yet: do not describe it as shipped.
 The demo is a scenario exercise: recovery works after a fictional bushfire.
 
 - **Plan and decisions:** `PLAN.md` (local, untracked). Read it before starting work; it is the source of truth for scope,
@@ -41,8 +42,10 @@ against this list, and raise a conflict with the user instead of working around 
 
 ```
 app/                      Forge app (manifest.yml, package.json, .env)
-  src/index.js            resolvers (panel: getLayers, checkGeometry, getJob, saveJob, deleteJob; project page:
-                          previewRegister, importRegister, listJobs), the workflow validator and the Rovo actions
+  src/index.js            resolvers, grouped by screen: the work item panel (layers, check, save, clearance), field
+                          photos, Map data and layer styles, the project page (register import, job list); plus the
+                          workflow validator and the Rovo actions
+  src/jql-reserved.js     JQL reserved words that must not be used as keys or names (see Conventions)
   src/import/create.js    builds the Jira work items for a register import; pure, unit-tested
   src/geo/checks.js       geometry engine (turf predicates + flatbush index); pure, unit-tested
   src/geo/crs.js          measurement grid: MGA2020 zone from the job's centre, via proj4
@@ -64,6 +67,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   tools/spike-ui.mjs      Playwright UI check under a Forge-like CSP (npm run test:ui)
   tools/check-bundle.mjs  Custom UI resource size check
   tools/build-places.mjs  rebuild static/map/public/places.json (search names) from the basemap tiles
+  tools/third-party-notices.mjs  licence check and THIRD-PARTY-NOTICES.txt (npm run notices)
+  tools/make-sample-photos.mjs   rebuild the sample photo layer and JPEG in demo/ (uses exif-segment.mjs)
   tools/fetch-act-layers.mjs  regenerate src/geo/layers/act-*.js from the ACT Government services
 tools/fetch-tiles.sh      rebuild basemap and relief tiles
 tools/opsec-scan.sh       pre-commit scan for text that must not be published (tools/hooks/)
