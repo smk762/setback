@@ -494,6 +494,11 @@ await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 300
 imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
 await pp.keyboard.press('Escape');
 await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
+// A photo removed elsewhere goes from this open page at the next look: its pin and its row.
+imp.arrival.gone = await pp.evaluate(async () => {
+  await window.__spike.checkPhotos();
+  return { count: window.__spike.photosGone ?? 0, left: window.__spike.photosOnMap, pins: document.querySelectorAll('.photo-pin').length };
+});
 await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
 await pp.waitForTimeout(600);
 await pp.reload({ waitUntil: 'networkidle' });
@@ -755,6 +760,7 @@ const checks = {
   'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
+  'removal elsewhere: a photo deleted on another page leaves this one, pin and all': imp.arrival?.gone?.count >= 1 && imp.arrival.gone.left === 0 && imp.arrival.gone.pins === 0,
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
@@ -766,6 +772,7 @@ const checks = {
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
+  'info tool: a layer from a public source links its terms of use': /Terms of use/.test(imp.info?.text ?? ''),
   'info tool: a click opens a dialog listing what is at that point, and Escape closes it': imp.info?.open && imp.info.titles?.length > 0 && /Rule/.test(imp.info.text) && imp.infoClosed,
   'search: finds a street by name, with its suburb': /Patey Street/.test(imp.streetHit) && /Street · Campbell/.test(imp.streetHit) && imp.streetView?.found === 'Patey Street' && imp.streetView.places > 5000,
   'import: no console errors on the project page, and no failed tiles': imp.errors.length === 0 && (NO_TILES || imp.tileErrors === 0),

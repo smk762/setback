@@ -343,6 +343,7 @@ const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `
 function photoPin(feature, latlng, color, extra = '') {
   const pin = L.marker(latlng, { icon: photoIcon(extra, color), pmIgnore: true, keyboard: true, title: feature.properties.name ?? 'Photo' });
   pin.on('click', () => showInfo(latlng, { photosOnly: true }));
+  pin.photoId = feature.properties.photo;
   return pin;
 }
 
@@ -682,6 +683,7 @@ function whatIsAt(latlng, { photosOnly = false, skipBackground = false } = {}) {
           ['Fetched', layer.fetchedOn],
         ],
         notes: layer.consult && layer.advice ? [layer.advice] : [],
+        terms: layer.terms ?? null, licence: layer.licence ?? null,
       });
     }
   }
@@ -714,6 +716,11 @@ function photoActions(attachmentId) {
       await api('removePhoto', { attachmentId, deleteAttachment });
       location.reload();
     } catch (e) {
+      // Already removed somewhere else: bring this page up to date and say so, instead of offering it again.
+      if (await checkPhotos().then(() => !photosLayer.features.some((f) => f.properties.photo === `attachment:${attachmentId}`), () => false)) {
+        closeInfo();
+        return noteOnMap('That photo had already been removed.', 8000);
+      }
       offer();
       actions.append(Object.assign(document.createElement('p'), { className: 'bad', textContent: e?.message ?? String(e) }));
     }
@@ -769,7 +776,20 @@ function showInfo(latlng, options) {
     }
     const table = make('dl');
     for (const [k, v] of item.rows) if (v != null && v !== '') table.append(make('dt', k), make('dd', v));
-    section.append(table, ...item.notes.map((n) => make('p', n)));
+    section.append(table);
+    if (item.terms) {
+      // The publisher's terms, linked beside the credit as their licence asks.
+      const terms = make('p', '', 'muted terms');
+      const link = Object.assign(make('a', 'Terms of use'), { href: item.terms, target: '_blank', rel: 'noopener' });
+      link.addEventListener('click', async (e) => {
+        if (!IN_FORGE) return;
+        e.preventDefault();
+        (await import('@forge/bridge')).router.open(item.terms);
+      });
+      terms.append(item.licence ? `Licence: ${item.licence}. ` : '', link);
+      section.append(terms);
+    }
+    section.append(...item.notes.map((n) => make('p', n)));
     if (item.job && !fieldView) {
       const open = make('button', item.job.status === 'blocked' ? 'Dispatch check and clearance' : 'Dispatch check');
       open.type = 'button';
@@ -1111,10 +1131,30 @@ function addFieldPhoto(feature, { arrived = false } = {}) {
   spike.photosOnMap = photosLayer.features.length;
   return true;
 }
+// A photo removed somewhere else (another tab, another person) goes from this page too: its pin, its rows and
+// its thumbnail. Returns how many went.
+function dropGonePhotos(features) {
+  const still = new Set(features.map((f) => f.properties.photo));
+  const gone = photosLayer.features.filter((f) => f.properties.photo && !still.has(f.properties.photo));
+  if (!gone.length) return 0;
+  const ids = new Set(gone.map((f) => f.properties.photo));
+  photosLayer.features = photosLayer.features.filter((f) => !ids.has(f.properties.photo));
+  overlays[photosLayer.name]?.eachLayer((pin) => { if (ids.has(pin.photoId)) overlays[photosLayer.name].removeLayer(pin); });
+  for (let i = searchIndex.length - 1; i >= 0; i -= 1) if (ids.has(searchIndex[i].feature?.properties?.photo)) searchIndex.splice(i, 1);
+  listPhotosUnderMap();
+  if (projectJobs.length) listJobsUnderMap();
+  showItemPhotos();
+  updateExport();
+  spike.photosOnMap = photosLayer.features.length;
+  spike.photosGone = (spike.photosGone ?? 0) + gone.length;
+  return gone.length;
+}
 // Ask now and then whether the project has photos this page has not shown yet. Only while the page is in view.
 async function checkPhotos() {
   if (document.hidden) return 0;
-  const features = await api('getPhotos').catch(() => []);
+  const features = await api('getPhotos').catch(() => null);
+  if (!features) return 0; // no answer this time: leave the map as it is
+  dropGonePhotos(features);
   const fresh = features.filter((f) => addFieldPhoto(f, { arrived: true }));
   if (fresh.length) {
     const last = fresh.at(-1);
