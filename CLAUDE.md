@@ -53,6 +53,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/measure.js      the Field map's measure tool: length, area and perimeter on the grid; pure, unit-tested
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         dispatch gate decision for the workflow validator
+  src/geo/sequence.js     work items a job waits for ("is blocked by" links): the hold, and loops; pure, unit-tested
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
   src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested
@@ -138,6 +139,11 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
 - **Stale results:** a saved job keeps the findings from its last check. The dispatch gate checks the saved shape
   against the layers as they are at the transition. "Re-check jobs" on the Field map does the same for every job
   in the project and runs by itself after Map data changes; a clearance stays with a finding that is still there.
+- **Sequence:** after the place is clear, the gate also holds a job while a work item it waits for (Jira's "is
+  blocked by" link) is not done. A link that is part of a loop is reported on the panel and by the agent and is
+  never enforced, so the enforced links always leave an order of work. The gate only runs on transitions that carry
+  the validator: the judge instructions must say to add it to every transition that starts or finishes work.
+  (Set by the user on 2026-12-03.)
 - **Trust boundaries:** the issue key always comes from the resolver `context`, never from the payload.
 - **Geometry:** stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Web Mercator is display only.
   Every measure is taken on the MGA2020 grid of the zone under the job's centre (`crs.js`, `planar.js`); never call

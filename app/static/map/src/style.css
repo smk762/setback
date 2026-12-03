@@ -384,3 +384,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .label-swatch { flex: none; padding: 0 3px; border: 1.5px solid #626f86; border-radius: 3px; background: #fff; font: 600 9px/1.5 system-ui, sans-serif; color: #172b4d; }
 #recheck-msg { margin-left: 8px; font-weight: 400; font-size: 12px; }
 #recheck-msg.bad { color: #ae2a19; }
+
+/* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
+#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid #b26a00; background: #fff7e6; color: #172b4d; font-size: 13px; }
+#app.field #sequence { font-size: 16px; }

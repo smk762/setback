@@ -39,6 +39,7 @@ page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
 if (NO_TILES) await page.route('**/*.pmtiles', (r) => r.abort());
 const resp = await page.goto(url, { waitUntil: 'networkidle' });
+const panelSequenceHidden = await page.locator('#sequence').isHidden();
 if (!(await page.evaluate(() => !!window.__spike?.map))) {
   await page.screenshot({ path: shot });
   console.log(JSON.stringify({ booted: false, consoleErrors }, null, 2));
@@ -159,8 +160,9 @@ await cp.addInitScript(() => {
   }));
   localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'after', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
 });
-await cp.goto(url, { waitUntil: 'networkidle' });
+await cp.goto(new URL('?waits=LOCAL-5', url).href, { waitUntil: 'networkidle' }); // LOCAL-5 stands in for an open "is blocked by" link
 const panelClear = {};
+panelClear.sequence = await cp.locator('#sequence').innerText().catch(() => null);
 await cp.waitForSelector('#findings .clearance button', { timeout: 5000 }).catch(() => {});
 panelClear.before = await cp.locator('#findings').innerText().catch(() => '');
 await cp.locator('#findings .clearance button', { hasText: 'Accept as cleared' }).click().catch(() => {});
@@ -814,6 +816,7 @@ const checks = {
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
   'legend: the Legend button folds it away': imp.legendFolded === true,
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
+  'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
   'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),

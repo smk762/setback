@@ -9,6 +9,7 @@ import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
 import { clearanceLine, findingRef } from '../../../src/geo/clearance.js';
 import { measureShape, measureText } from '../../../src/geo/measure.js';
+import { sequenceNotes } from '../../../src/geo/sequence.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -107,7 +108,12 @@ async function api(name, payload) {
   }
   if (name === 'checkGeometry') return local.c.checkJobParts(local.r.validateJob(payload.geometry), indexedNow);
   // Local runs stand in for an issue and keep the job in localStorage, so save and restore can be exercised.
-  if (name === 'getJob') return LOCAL_PROJECT ? { onIssue: false, onProject: true, job: null } : { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read() };
+  if (name === 'getJob') {
+    if (LOCAL_PROJECT) return { onIssue: false, onProject: true, job: null };
+    // ?waits=LOCAL-5 stands in for an open "is blocked by" link, so the panel's sequence line can be seen locally.
+    const waits = new URLSearchParams(location.search).get('waits');
+    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read(), sequence: waits ? sequenceNotes('LOCAL-ISSUE', { waitsFor: [{ key: waits, status: 'To Do' }] }) : [] };
+  }
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
   // Local stand-in for re-checking saved jobs against the layers as they are now.
   if (name === 'recheckJobs') {
@@ -601,8 +607,16 @@ const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evid
 // On a saved work item, in office view, a block carries its clearance controls: accept a field photo as
 // evidence, or withdraw. The same controls are on the job card of the project map.
 let shownFindings = null;
+// The order of work: what this work item waits for ("is blocked by" links), as the dispatch gate reads it.
+function showSequence(notes) {
+  const el = document.getElementById('sequence');
+  el.textContent = (notes ?? []).join(' ');
+  el.hidden = !el.textContent;
+  spike.sequence = el.textContent;
+}
 async function afterClearance() {
   const r = await api('getJob');
+  showSequence(r?.sequence);
   show(r?.job?.findings ?? []);
   spike.cleared = (r?.job?.findings ?? []).filter((f) => f.cleared).length;
 }
@@ -1651,6 +1665,7 @@ api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
     itemKey = r?.issueKey ?? null;
+    showSequence(r?.sequence);
     showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();
