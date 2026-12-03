@@ -47,7 +47,7 @@ modules:
   jira:workflowValidator:
     - key: geo-dispatch-gate
       name: Constraint check cleared
-      description: Holds the transition while the job has no location or has a blocking constraint finding.
+      description: Holds the transition while the job has no location, has a blocking constraint finding, or waits for a work item that is not done.
       function: validate
       projectTypes:
         - company-managed
@@ -68,7 +68,8 @@ modules:
         dispatchReason sentence the action returned, then quote the detail of each blocking finding
         word for word, then list any warnings briefly. When asked what is needed to unblock or clear
         a job, give the toClear text of each blocking finding as returned and suggest nothing else;
-        you cannot clear a block yourself. Keep the answer short.
+        you cannot clear a block yourself. If the action returned a sequence sentence, give it as
+        returned: a job also stays held while a work item it waits for is not done. Keep the answer short.
       conversationStarters:
         - Why is this job held?
         - What is needed to unblock this job?
@@ -90,7 +91,8 @@ modules:
       actionVerb: GET
       description: >
         Returns the saved spatial constraint check for one Jira work item: status (blocked, warn or
-        clear), when it was checked, and each finding with its layer, feature and measurement.
+        clear), when it was checked, and each finding with its layer, feature and measurement. Also
+        the work items it waits for ("is blocked by" links) that are not done yet.
       inputs:
         issueKey:
           title: Work item key

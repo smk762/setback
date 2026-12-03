@@ -13,6 +13,7 @@ import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
 import { carryClearances, clearFinding, howToClear, sameFindings, unclearFinding } from './geo/clearance.js';
+import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -332,9 +333,38 @@ resolver.define('saveStyles', async ({ payload }) => {
 
 resolver.define('checkGeometry', async ({ payload }) => checkJobParts(validateJob(payload?.geometry), await allIndexed()));
 
+// --- Sequence: work items this one waits for ----------------------------------------------------------
+// Read from Jira's "is blocked by" links. Open blockers are followed, a bounded number of reads, to find a
+// loop back to the job; see sequence.js for the rule. `request` is asUser in a resolver or action, asApp in
+// the workflow validator.
+const SEQUENCE_READS = 20;
+async function sequenceFor(idOrKey, request) {
+  const read = async (k) => {
+    const res = await request(route`/rest/api/3/issue/${k}?fields=issuelinks`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Jira could not read the links of ${k} (HTTP ${res.status}).`);
+    return res.json();
+  };
+  const root = await read(idOrKey);
+  const graph = new Map([[root.key, blockersOf(root)]]);
+  const queue = graph.get(root.key).filter((b) => !b.done).map((b) => b.key);
+  while (queue.length && graph.size < SEQUENCE_READS) {
+    const k = queue.shift();
+    if (graph.has(k)) continue;
+    // A blocker that cannot be read is taken to wait for nothing: it still holds this job until it is done.
+    const blockers = await read(k).then(blockersOf, () => []);
+    graph.set(k, blockers);
+    for (const b of blockers) if (!b.done && !graph.has(b.key)) queue.push(b.key);
+  }
+  return { key: root.key, ...sequenceOf(root.key, graph) };
+}
+const asUserJira = (path, options) => forgeApi.asUser().requestJira(path, options);
+const asAppJira = (path, options) => forgeApi.asApp().requestJira(path, options);
+
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
-  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null };
+  // The sequence is advice on the panel; if the links cannot be read the panel still loads.
+  const sequence = id ? await sequenceFor(id, asUserJira).then((s) => sequenceNotes(s.key, s), () => []) : [];
+  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null, sequence };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
@@ -587,7 +617,10 @@ export async function validate({ issue }) {
   try {
     // Decided on the layers as they are now, not as they were when the job was saved.
     const record = issue?.id ? await kvs.get(storageKey(issue.id)) : null;
-    return gateDecision(record?.geometry ? recheckRecord(record, await allIndexed()).next : record);
+    const spatial = gateDecision(record?.geometry ? recheckRecord(record, await allIndexed()).next : record);
+    if (!spatial.result) return spatial;
+    // The place is clear. Then the order: held while a work item this one waits for is not done.
+    return sequenceDecision(await sequenceFor(issue.id, asAppJira));
   } catch (e) {
     console.error('dispatch gate failed', e);
     return { result: false, errorMessage: 'The constraint check could not be read, so this transition is held. Try again.' };
@@ -650,7 +683,20 @@ export async function jobFindings(payload) {
   });
   if (res.status === 404) return { workItem: key, error: 'No saved job location on this work item, or you cannot view it.' };
   if (!res.ok) return { workItem: key, error: `Jira returned HTTP ${res.status}.` };
-  return jobView(key, (await res.json()).value, {}, await siteOrigin(payload), await layersById());
+  const view = jobView(key, (await res.json()).value, {}, await siteOrigin(payload), await layersById());
+  // The order of work: what this job waits for, from its "is blocked by" links. The gate holds on these too.
+  try {
+    const s = await sequenceFor(key, asUserJira);
+    if (s.waitsFor.length) {
+      view.dispatch = 'held';
+      view.waitsFor = s.waitsFor.map((b) => ({ workItem: b.key, summary: b.summary, workflowStatus: b.status }));
+    }
+    const notes = sequenceNotes(key, s);
+    if (notes.length) view.sequence = notes.join(' ');
+  } catch (e) {
+    view.sequence = `The work items this job waits for could not be read: ${e?.message ?? e}`;
+  }
+  return view;
 }
 
 export async function flaggedJobs(payload) {
