@@ -436,7 +436,17 @@ for (let i = 0; i < 5; i += 1) {
   await pp.waitForTimeout(400);
   if (await pp.evaluate(() => window.__spike.map.getCenter().distanceTo([-35.25507, 149.17587]) < 5 && window.__spike.map.getZoom() === 17)) break;
 }
-await pp.locator('.photo-pin').first().click();
+// Its pin is the one at the middle of the map; the order of pins in the page is not fixed.
+imp.data.culvertPin = await pp.evaluate(() => {
+  const box = document.getElementById('map').getBoundingClientRect();
+  const off = (el) => { const r = el.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - (box.x + box.width / 2), r.y + r.height / 2 - (box.y + box.height / 2)); };
+  const pins = [...document.querySelectorAll('.photo-pin')];
+  const d = pins.map(off);
+  const index = d.indexOf(Math.min(...d));
+  return { index, off: Math.round(d[index]), pins: pins.length, all: d.map(Math.round) };
+});
+console.log('culvert pin', JSON.stringify(imp.data.culvertPin));
+await pp.locator('.photo-pin').nth(imp.data.culvertPin.index).click({ timeout: 8000 }).catch((e) => { imp.data.culvertClick = String(e.message).split('\n')[0]; });
 await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 imp.data.photoDialog = { text: await pp.locator('#info-dialog').innerText().catch(() => ''), img: await pp.locator('#info-dialog img.photo').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false) };
 await pp.screenshot({ path: shot.replace(/\.png$/, '-sample-photos.png') });
