@@ -90,9 +90,8 @@ modules:
       function: jobFindings
       actionVerb: GET
       description: >
-        Returns the saved spatial constraint check for one Jira work item: status (blocked, warn or
-        clear), when it was checked, and each finding with its layer, feature and measurement. Also
-        the work items it waits for ("is blocked by" links) that are not done yet.
+        Returns the saved spatial constraint check for one Jira work item: status, when it was checked,
+        each finding with its layer, feature and measurement, and the work items it waits for.
       inputs:
         issueKey:
           title: Work item key
