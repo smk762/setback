@@ -343,6 +343,7 @@ const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `
 function photoPin(feature, latlng, color, extra = '') {
   const pin = L.marker(latlng, { icon: photoIcon(extra, color), pmIgnore: true, keyboard: true, title: feature.properties.name ?? 'Photo' });
   pin.on('click', () => showInfo(latlng, { photosOnly: true }));
+  pin.photoId = feature.properties.photo;
   return pin;
 }
 
@@ -483,7 +484,13 @@ map.attributionControl.getContainer().addEventListener('click', (e) => {
 
 const list = document.getElementById('findings');
 const RULE_COLOR = { block: '#b3261e', warn: '#b26a00', info: '#44546f', ok: '#216e4e' };
-const hiddenStatuses = new Set(); // job statuses unticked in the legend
+// Legend ticks are remembered in this browser, so a reload shows the map as it was left.
+const legendMemory = (() => { try { return JSON.parse(localStorage.getItem('geo-legend-keys')) ?? {}; } catch { return {}; } })();
+const rememberKey = (id, on) => {
+  legendMemory[id] = on;
+  try { localStorage.setItem('geo-legend-keys', JSON.stringify(legendMemory)); } catch { /* not remembered */ }
+};
+const hiddenStatuses = new Set(['blocked', 'warn', 'clear'].filter((s) => legendMemory[`job:${s}`] === false)); // job statuses unticked in the legend
 let jobLabels = (() => { try { return localStorage.getItem('geo-job-labels') !== 'off'; } catch { return true; } })();
 const countLabels = []; // legend labels that show how many jobs have each status
 let drawJobs = () => {};
@@ -518,7 +525,7 @@ let swatchFor = () => document.createElement('span');
     const node = key(
       swatch({ color: RULE_COLOR[rule], weight: 3 }, { fillColor: RULE_COLOR[rule], fillOpacity: 0.2 }), text,
       () => !hiddenStatuses.has(status),
-      (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); drawJobs(); },
+      (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); rememberKey(`job:${status}`, on); drawJobs(); },
     );
     const label = node.querySelector('span');
     countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
@@ -526,7 +533,12 @@ let swatchFor = () => document.createElement('span');
   };
   const overlay = (svg, name, title) => {
     const group = overlays[name];
-    const node = key(svg, name, () => map.hasLayer(group), (on) => (on ? map.addLayer(group) : map.removeLayer(group)));
+    const kept = legendMemory[`layer:${name}`];
+    if (kept === false && map.hasLayer(group)) map.removeLayer(group);
+    else if (kept === true && !map.hasLayer(group)) map.addLayer(group);
+    const node = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
+    // The layer control on the map is the other place a person switches a layer.
+    map.on('overlayadd overlayremove', (e) => { if (e.layer === group) rememberKey(`layer:${name}`, e.type === 'overlayadd'); });
     node.title = title;
     // The layer control on the map switches the same layers; keep the tick in step with it.
     map.on('layeradd layerremove', (e) => { if (e.layer === group) node.querySelector('input').checked = map.hasLayer(group); });
@@ -545,6 +557,7 @@ let swatchFor = () => document.createElement('span');
     jobLabels = on;
     try { localStorage.setItem('geo-job-labels', on ? 'on' : 'off'); } catch { /* not remembered */ }
     drawJobs();
+    labelOwnJob();
   });
   labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
   legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
@@ -670,6 +683,7 @@ function whatIsAt(latlng, { photosOnly = false, skipBackground = false } = {}) {
           ['Fetched', layer.fetchedOn],
         ],
         notes: layer.consult && layer.advice ? [layer.advice] : [],
+        terms: layer.terms ?? null, licence: layer.licence ?? null,
       });
     }
   }
@@ -702,6 +716,11 @@ function photoActions(attachmentId) {
       await api('removePhoto', { attachmentId, deleteAttachment });
       location.reload();
     } catch (e) {
+      // Already removed somewhere else: bring this page up to date and say so, instead of offering it again.
+      if (await checkPhotos().then(() => !photosLayer.features.some((f) => f.properties.photo === `attachment:${attachmentId}`), () => false)) {
+        closeInfo();
+        return noteOnMap('That photo had already been removed.', 8000);
+      }
       offer();
       actions.append(Object.assign(document.createElement('p'), { className: 'bad', textContent: e?.message ?? String(e) }));
     }
@@ -757,7 +776,20 @@ function showInfo(latlng, options) {
     }
     const table = make('dl');
     for (const [k, v] of item.rows) if (v != null && v !== '') table.append(make('dt', k), make('dd', v));
-    section.append(table, ...item.notes.map((n) => make('p', n)));
+    section.append(table);
+    if (item.terms) {
+      // The publisher's terms, linked beside the credit as their licence asks.
+      const terms = make('p', '', 'muted terms');
+      const link = Object.assign(make('a', 'Terms of use'), { href: item.terms, target: '_blank', rel: 'noopener' });
+      link.addEventListener('click', async (e) => {
+        if (!IN_FORGE) return;
+        e.preventDefault();
+        (await import('@forge/bridge')).router.open(item.terms);
+      });
+      terms.append(item.licence ? `Licence: ${item.licence}. ` : '', link);
+      section.append(terms);
+    }
+    section.append(...item.notes.map((n) => make('p', n)));
     if (item.job && !fieldView) {
       const open = make('button', item.job.status === 'blocked' ? 'Dispatch check and clearance' : 'Dispatch check');
       open.type = 'button';
@@ -809,7 +841,8 @@ map.addControl(new (L.Control.extend({
   let down = null;
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
-    if (e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
+    // A button that replaced its own card is no longer on the page by now: that click was not on the map.
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
@@ -886,13 +919,30 @@ const shapes = new Set();
 const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
 
 // Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
+// On a work item: its key written beside each of its shapes, as on the project map. The "Job labels" tick box
+// in the legend switches it.
+const ownLabels = L.layerGroup().addTo(map);
+function labelOwnJob() {
+  ownLabels.clearLayers();
+  spike.ownLabels = 0;
+  if (!jobLabels || !onIssue || !itemKey) return;
+  [...shapes].forEach((layer, i) => {
+    let at;
+    try { at = turf.pointOnFeature(layer.toGeoJSON()).geometry.coordinates; } catch { return; } // display only
+    const rule = (shownFindings ?? []).find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule;
+    L.tooltip({ permanent: true, direction: 'top', offset: [0, -6], interactive: false, className: `job-label ${{ block: 'blocked', warn: 'warn' }[rule] ?? 'clear'}` })
+      .setLatLng([at[1], at[0]]).setContent(itemKey).addTo(ownLabels);
+    spike.ownLabels += 1;
+  });
+}
 function show(findings) {
   spike.findings = findings;
   [...shapes].forEach((layer, i) => {
-    const worst = findings.find((f) => (f.part ?? 1) === i + 1)?.rule ?? 'ok';
+    const worst = findings.find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule ?? 'ok'; // a cleared block no longer holds the job
     layer.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
   });
   render(findings);
+  labelOwnJob();
   setStatus();
   return findings;
 }
@@ -907,6 +957,7 @@ async function syncNow() {
   spike.job = geometry;
   if (!shapes.size) {
     list.replaceChildren();
+    labelOwnJob();
     spike.findings = [];
     hint.hidden = false;
     if (!onIssue) return setSaved('');
@@ -1080,10 +1131,30 @@ function addFieldPhoto(feature, { arrived = false } = {}) {
   spike.photosOnMap = photosLayer.features.length;
   return true;
 }
+// A photo removed somewhere else (another tab, another person) goes from this page too: its pin, its rows and
+// its thumbnail. Returns how many went.
+function dropGonePhotos(features) {
+  const still = new Set(features.map((f) => f.properties.photo));
+  const gone = photosLayer.features.filter((f) => f.properties.photo && !still.has(f.properties.photo));
+  if (!gone.length) return 0;
+  const ids = new Set(gone.map((f) => f.properties.photo));
+  photosLayer.features = photosLayer.features.filter((f) => !ids.has(f.properties.photo));
+  overlays[photosLayer.name]?.eachLayer((pin) => { if (ids.has(pin.photoId)) overlays[photosLayer.name].removeLayer(pin); });
+  for (let i = searchIndex.length - 1; i >= 0; i -= 1) if (ids.has(searchIndex[i].feature?.properties?.photo)) searchIndex.splice(i, 1);
+  listPhotosUnderMap();
+  if (projectJobs.length) listJobsUnderMap();
+  showItemPhotos();
+  updateExport();
+  spike.photosOnMap = photosLayer.features.length;
+  spike.photosGone = (spike.photosGone ?? 0) + gone.length;
+  return gone.length;
+}
 // Ask now and then whether the project has photos this page has not shown yet. Only while the page is in view.
 async function checkPhotos() {
   if (document.hidden) return 0;
-  const features = await api('getPhotos').catch(() => []);
+  const features = await api('getPhotos').catch(() => null);
+  if (!features) return 0; // no answer this time: leave the map as it is
+  dropGonePhotos(features);
   const fresh = features.filter((f) => addFieldPhoto(f, { arrived: true }));
   if (fresh.length) {
     const last = fresh.at(-1);
@@ -1094,6 +1165,8 @@ async function checkPhotos() {
 }
 spike.checkPhotos = checkPhotos;
 setInterval(checkPhotos, 15_000);
+// A tab that was in the background did not ask while it was hidden: ask as soon as it is looked at again.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkPhotos(); });
 document.addEventListener('visibilitychange', checkPhotos);
 
 // On a work item: its own photos as thumbnails beside the findings, so the hold and the picture read together.

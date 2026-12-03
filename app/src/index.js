@@ -12,7 +12,7 @@ import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
-import { carryClearances, clearFinding, howToClear, unclearFinding } from './geo/clearance.js';
+import { carryClearances, clearFinding, howToClear, sameFindings, unclearFinding } from './geo/clearance.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
 import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
@@ -359,10 +359,9 @@ resolver.define('saveJob', async ({ payload, context }) => {
 // A saved job holds the findings from when its shape was last saved. When the layers change (one is added,
 // removed or renamed), those findings are out of date. A re-check runs the same shape against today's
 // layers; a clearance stays with a finding that is still there.
-const comparable = (findings) => JSON.stringify((findings ?? []).map(({ cleared, ...f }) => f));
 function recheckRecord(record, indexed) {
   const { findings, dropped } = carryClearances(record.findings, checkJobParts(record.geometry, indexed));
-  const changed = dropped > 0 || comparable(findings) !== comparable(record.findings);
+  const changed = dropped > 0 || !sameFindings(findings, record.findings);
   return { changed, dropped, next: changed ? { ...record, findings, measureCrs: measureCrsOf(record.geometry), savedAt: new Date().toISOString() } : record };
 }
 

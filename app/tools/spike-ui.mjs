@@ -168,6 +168,15 @@ await cp.locator('#findings .clearance button.primary').click().catch(() => {});
 await cp.waitForSelector('#findings li.cleared', { timeout: 5000 }).catch(() => {});
 panelClear.after = await cp.locator('#findings').innerText().catch(() => '');
 await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
+// The work item's own key is written on its shape, and a legend tick that is switched off stays off after a reload.
+await cp.waitForTimeout(350); // a replaced label takes 200 ms to fade out
+panelClear.ownLabel = await cp.locator('.leaflet-tooltip.job-label').allInnerTexts();
+const reliefTick = cp.locator('#legend .key', { hasText: 'Exercise: assets' }).locator('input');
+await reliefTick.uncheck().catch(() => {});
+await cp.locator('#legend .key', { hasText: 'Job labels' }).locator('input').uncheck().catch(() => {});
+await cp.reload({ waitUntil: 'networkidle' });
+await cp.waitForSelector('#findings li', { timeout: 5000 }).catch(() => {});
+panelClear.kept = { layerOff: !(await reliefTick.isChecked().catch(() => true)), labelsOff: (await cp.locator('.leaflet-tooltip.job-label').count()) === 0 };
 await clearContext.close();
 
 // Photo capture on a phone (the field screen): one column, large touch targets, the map straight under the
@@ -485,6 +494,11 @@ await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 300
 imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
 await pp.keyboard.press('Escape');
 await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
+// A photo removed elsewhere goes from this open page at the next look: its pin and its row.
+imp.arrival.gone = await pp.evaluate(async () => {
+  await window.__spike.checkPhotos();
+  return { count: window.__spike.photosGone ?? 0, left: window.__spike.photosOnMap, pins: document.querySelectorAll('.photo-pin').length };
+});
 await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
 await pp.waitForTimeout(600);
 await pp.reload({ waitUntil: 'networkidle' });
@@ -600,6 +614,28 @@ const mapBox2 = await pp.locator('#map').boundingBox();
 await pp.mouse.click(mapBox2.x + at.x, mapBox2.y + at.y);
 imp.info = { titles: await pp.evaluate(() => window.__spike.info), open: await pp.locator('#info-dialog .card').isVisible().catch(() => false), text: await pp.locator('#info-dialog').innerText().catch(() => '') };
 await pp.screenshot({ path: shot.replace(/\.png$/, '-info.png') });
+// With the info tool still on, the button in a job's entry opens the job card, and the card stays: the click must
+// not fall through to the map and be answered as a new "what is here".
+await pp.keyboard.press('Escape');
+const jobAt = await pp.evaluate(() => {
+  const map = window.__spike.map;
+  const c = [-35.253, 149.168]; // on the seeded western track jobs
+  map.setView(c, 15, { animate: false });
+  return map.latLngToContainerPoint(c);
+});
+await pp.waitForTimeout(300);
+imp.infoJob = { buttons: 0, cardKept: null };
+for (const [dx, dy] of [[0, 0], [0, 6], [6, 0], [-6, 0], [0, -6]]) {
+  await pp.mouse.click(mapBox2.x + jobAt.x + dx, mapBox2.y + jobAt.y + dy);
+  imp.infoJob.buttons = await pp.locator('#info-dialog button', { hasText: 'Dispatch check' }).count();
+  if (imp.infoJob.buttons) break;
+  await pp.keyboard.press('Escape');
+}
+if (imp.infoJob.buttons) {
+  await pp.locator('#info-dialog button', { hasText: 'Dispatch check' }).first().click();
+  await pp.waitForTimeout(200);
+  imp.infoJob.cardKept = await pp.locator('#info-dialog .card.job').isVisible().catch(() => false);
+}
 await pp.keyboard.press('Escape');
 imp.infoClosed = await pp.locator('#info-dialog').isHidden();
 await pp.click('#info-tool');
@@ -663,6 +699,8 @@ const checks = {
   'job labels: the legend tick box turns them all off and on again': labels.off === 0 && labels.backOn === labels.on,
   're-check: every job is checked against the current layers and the stale one is corrected': new RegExp(`^Re-checked ${recheck.jobs} jobs against the current layers: 1 changed\\.`).test(recheck.msg ?? '') && recheck.stale === false,
   'clearance on the work item: the block offers "Accept as cleared" when a field photo is there': /Accept as cleared/.test(panelClear.before ?? ''),
+  'work item map: the job carries its key as a label': panelClear.ownLabel?.length === 1 && panelClear.ownLabel[0] === 'LOCAL-ISSUE',
+  'legend: a layer and the job labels switched off stay off after a reload': panelClear.kept?.layerOff === true && panelClear.kept?.labelsOff === true,
   'clearance on the work item: accepting signs the finding in place and offers Withdraw': /CLEARED BLOCK/i.test(panelClear.after ?? '') && /Cleared by Local Planner/.test(panelClear.after) && /Withdraw/.test(panelClear.after),
   'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
   'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
@@ -722,6 +760,7 @@ const checks = {
   'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
+  'removal elsewhere: a photo deleted on another page leaves this one, pin and all': imp.arrival?.gone?.count >= 1 && imp.arrival.gone.left === 0 && imp.arrival.gone.pins === 0,
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
@@ -732,6 +771,8 @@ const checks = {
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
+  'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
+  'info tool: a layer from a public source links its terms of use': /Terms of use/.test(imp.info?.text ?? ''),
   'info tool: a click opens a dialog listing what is at that point, and Escape closes it': imp.info?.open && imp.info.titles?.length > 0 && /Rule/.test(imp.info.text) && imp.infoClosed,
   'search: finds a street by name, with its suburb': /Patey Street/.test(imp.streetHit) && /Street · Campbell/.test(imp.streetHit) && imp.streetView?.found === 'Patey Street' && imp.streetView.places > 5000,
   'import: no console errors on the project page, and no failed tiles': imp.errors.length === 0 && (NO_TILES || imp.tileErrors === 0),
