@@ -34,6 +34,17 @@ export function describeItem(item, { registerName, assessmentDate }) {
   };
 }
 
+const without = (names, fields) => Object.fromEntries(Object.entries(fields).filter(([name]) => !names.includes(name)));
+
+/**
+ * The fields an import would set that this work type does not have. Jira refuses a whole work item over one such
+ * field, and a new site's work types differ. `labels` is not optional: it is what stops a second import.
+ * @param available field ids from Jira's create metadata, or null when they could not be read (nothing is left out)
+ */
+export function fieldsToLeaveOut(available) {
+  return available ? ['duedate', 'description'].filter((name) => !available.includes(name)) : [];
+}
+
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /**
@@ -41,7 +52,7 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
  * `geometry` is the chosen asset's feature (or null when the planner will place the job later).
  * `checked` is { findings, measureCrs, property } from the geometry engine, or null without geometry.
  */
-export function buildIssue(item, { projectId, issueTypeId, label, registerName, assessmentDate, checked }) {
+export function buildIssue(item, { projectId, issueTypeId, label, registerName, assessmentDate, checked, leaveOut = [] }) {
   const register = {
     v: 1,
     ref: item.ref,
@@ -55,14 +66,14 @@ export function buildIssue(item, { projectId, issueTypeId, label, registerName, 
     assessmentDate,
   };
   return {
-    fields: {
+    fields: without(leaveOut, {
       project: { id: String(projectId) },
       issuetype: { id: String(issueTypeId) },
       summary: item.summary.slice(0, 255),
       description: describeItem(item, { registerName, assessmentDate }),
       ...(item.dueDate ? { duedate: item.dueDate } : {}),
       labels: [label, ...(item.risk ? [`risk-${slug(item.risk)}`] : []), ...(item.theme ? [slug(item.theme)] : [])],
-    },
+    }),
     properties: [
       { key: REGISTER_PROPERTY_KEY, value: register },
       ...(checked ? [{ key: checked.propertyKey, value: checked.property }] : []),
