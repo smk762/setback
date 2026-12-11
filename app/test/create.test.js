@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRegister } from '../src/import/register.js';
-import { REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, registerLabel } from '../src/import/create.js';
+import { REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, registerLabel } from '../src/import/create.js';
 import { assetIndex, exerciseAssets } from '../src/geo/layers/exercise-assets.js';
 import { isJqlReserved } from '../src/jql-reserved.js';
 
@@ -66,4 +66,14 @@ test('describeItem is a valid ADF document naming the row and what it waits for'
   assert.ok(flat.includes('Waits for: R07'));
   assert.equal(flat.at(-1), 'Imported from exercise-register.csv, row R08. Assessment date 2026-12-04.');
   assert.ok(doc.content.every((p) => p.type === 'paragraph' && p.content.every((c) => c.type === 'text' && c.text.length > 0)));
+});
+
+test('a field the work type does not have is left out, so Jira does not refuse the work item', () => {
+  assert.deepEqual(fieldsToLeaveOut(null), []);
+  assert.deepEqual(fieldsToLeaveOut(['summary', 'labels', 'description', 'duedate']), []);
+  assert.deepEqual(fieldsToLeaveOut(['summary', 'labels', 'description']), ['duedate']);
+  const { fields } = buildIssue(by.R08, { ...ctx, leaveOut: ['duedate'] });
+  assert.equal('duedate' in fields, false);
+  assert.equal(fields.summary, buildIssue(by.R08, ctx).fields.summary);
+  assert.ok(buildIssue(by.R08, ctx).fields.duedate);
 });

@@ -1,5 +1,8 @@
 // The register import on the project page: a dialog to choose the file, then a review under the map of what
 // each row becomes and where it goes, then the work items are created. The server parses the file; this only shows the result and collects choices.
+import exerciseCsv from '../../../demo/exercise-register.csv?raw'; // the scenario exercise, bundled so anyone can try the app with no files
+
+const EXERCISE_FILE = 'exercise-register.csv';
 const el = (tag, props = {}, children = []) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...[].concat(children));
@@ -22,6 +25,8 @@ export function setupImport({ api, onImported }) {
   const create = document.getElementById('reg-create');
   const cancel = document.getElementById('reg-cancel');
   const tally = document.getElementById('reg-tally');
+  const exercise = document.getElementById('exercise-load'); // in the bar, while the project has no jobs
+  const exerciseInForm = document.getElementById('exercise-load-form'); // in the dialog, always
   open.hidden = false;
   const show = (on) => {
     dialog.hidden = !on;
@@ -36,6 +41,7 @@ export function setupImport({ api, onImported }) {
   date.value ||= new Date().toISOString().slice(0, 10);
 
   let csv = '';
+  let fileName = '';
   let preview = null;
   const say = (text, bad = false) => {
     // Shown in the bar above the map, and in the dialog while it is open.
@@ -47,9 +53,9 @@ export function setupImport({ api, onImported }) {
   // While a request runs: a spinner on its button, and every control that could start another one is off.
   const busy = (button, on) => {
     button.classList.toggle('busy', on);
-    for (const control of [read, create, cancel, file, date, asap, ...body.querySelectorAll('select')]) control.disabled = on;
+    for (const control of [open, exercise, exerciseInForm, read, create, cancel, file, date, asap, ...body.querySelectorAll('select')]) control.disabled = on;
   };
-  const request = () => ({ csv, fileName: file.files[0]?.name ?? '', assessmentDate: date.value, asapDays: Number(asap.value) });
+  const request = () => ({ csv, fileName, assessmentDate: date.value, asapDays: Number(asap.value) });
   const choices = () => Object.fromEntries([...body.querySelectorAll('select')].map((s) => [s.dataset.ref, s.value || null]));
 
   function updateTally() {
@@ -100,13 +106,13 @@ export function setupImport({ api, onImported }) {
     updateTally();
   }
 
-  read.addEventListener('click', async () => {
+  async function readRegister(button, name, text) {
     review.hidden = true;
-    if (!file.files[0]) return say('Choose a register file first.', true);
     say('Reading…');
-    busy(read, true);
+    busy(button, true);
     try {
-      csv = await file.files[0].text();
+      csv = await text();
+      fileName = name;
       preview = await api('previewRegister', request());
       if (preview.problems.length) return say(preview.problems.join(' '), true);
       const count = (risk) => preview.items.filter((i) => i.risk === risk).length;
@@ -116,8 +122,21 @@ export function setupImport({ api, onImported }) {
     } catch (e) {
       say(e?.message ?? String(e), true);
     } finally {
-      busy(read, false);
+      busy(button, false);
     }
+  }
+  read.addEventListener('click', () => {
+    const picked = file.files[0];
+    if (!picked) {
+      review.hidden = true;
+      return say('Choose a register file first.', true);
+    }
+    readRegister(read, picked.name, () => picked.text());
+  });
+  // The exercise goes through the same review as any register, so nothing is created on this click alone.
+  for (const button of [exercise, exerciseInForm]) button.addEventListener('click', async () => {
+    await readRegister(button, EXERCISE_FILE, () => exerciseCsv);
+    if (!review.hidden) review.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
 
   // Back out of a review: nothing has been created at this point.
@@ -153,6 +172,7 @@ export function setupImport({ api, onImported }) {
         result.created.push(...part.created);
         result.failed.push(...part.failed);
         result.workType = part.workType;
+        result.leftOut = part.leftOut;
         progress(Math.min(start + BATCH, total));
       }
       create.textContent = 'Adding links…';
@@ -166,6 +186,7 @@ export function setupImport({ api, onImported }) {
         `${made.filter((c) => !c.placed).length} still need a location.`,
         `${plural(result.links, 'link')} added for work that waits on other work.`,
       ];
+      if (result.leftOut?.length) parts.push(`This project's ${result.workType} has no ${result.leftOut.join(' or ')} field, so that was left out.`);
       if (result.failed.length) parts.push(`${plural(result.failed.length, 'row')} failed: ${result.failed.map((f) => `${f.ref} (${f.message})`).join('; ')}.`);
       if (result.linksFailed > 0) parts.push(`${plural(result.linksFailed, 'link')} could not be added.`);
       if (result.linksFailed < 0) parts.push('The links between work items could not be added.');
@@ -173,7 +194,6 @@ export function setupImport({ api, onImported }) {
       review.hidden = true;
       await onImported();
     } catch (e) {
-      // The review stays open, so the reason is shown beside the button as well as at the top.
       // The review stays open, so the reason is shown beside the button as well as at the top.
       const made = result.created.length;
       const text = made

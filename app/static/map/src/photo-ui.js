@@ -2,6 +2,7 @@
 // exporting the photo layer as GeoJSON.
 // In Jira the picture is uploaded to the work item, and read back, as the signed-in user through the Forge
 // bridge. Local runs keep small copies in localStorage so the same screens can be exercised.
+import sampleUrl from '../../../demo/exercise-photo-culvert.jpg?url'; // a drawing with a GPS tag, for trying the app with no photo to hand
 import { readExif, KIND_LABEL, PHOTO_KINDS } from '../../../src/geo/photos.js';
 
 const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
@@ -155,9 +156,22 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
 
-  file.addEventListener('change', async () => {
-    const picked = file.files[0];
-    if (!picked) return;
+  const sample = document.getElementById('photo-sample');
+  sample.addEventListener('click', async () => {
+    sample.disabled = true;
+    try {
+      const res = await fetch(sampleUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await usePhoto(new File([await res.blob()], 'exercise-photo-culvert.jpg', { type: 'image/jpeg' }));
+      if (!caption.value) caption.value = 'Exercise: culvert blocked by debris';
+    } catch (e) {
+      say(`The sample photo could not be loaded: ${e?.message ?? e}`, true);
+    } finally {
+      sample.disabled = false;
+    }
+  });
+  file.addEventListener('change', () => file.files[0] && usePhoto(file.files[0]));
+  async function usePhoto(picked) {
     if (!picked.type.startsWith('image/')) return say('Choose a picture file.', true);
     const exif = readExif(await picked.slice(0, 256 * 1024).arrayBuffer()); // EXIF sits at the start of the file
     chosen = { file: picked, exif };
@@ -183,7 +197,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     }
     say('');
     caption.focus();
-  });
+  }
 
   save.addEventListener('click', async () => {
     if (!chosen) return say('Choose a photo first.', true);

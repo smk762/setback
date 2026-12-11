@@ -114,6 +114,11 @@ await page.click('#saved button');
 await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
 offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
+await page.evaluate(() => { document.getElementById('photo-form').hidden = false; });
+await page.click('#photo-sample');
+await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+const samplePhoto = await page.locator('#photo-where').textContent();
+await page.click('#photo-cancel');
 // Field photo from a work item: the position comes from the photo's GPS tag, the photo gets a camera pin,
 // its picture opens from the pin, it exports as GeoJSON, and it can be taken off the map.
 const { jpegWithExif } = await import('./exif-segment.mjs');
@@ -326,11 +331,12 @@ const imp = {
 await pp.screenshot({ path: shot.replace(/\.png$/, '-import-review.png'), fullPage: true });
 // Backing out of the review creates nothing; the register is then read again.
 await pp.click('#reg-cancel');
+imp.exerciseShown = await pp.locator('#exercise-load').isVisible();
 imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg: await pp.locator('#reg-msg').textContent() };
-await pp.click('#reg-open');
-await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
-await pp.click('#reg-read');
+// The second read uses the bundled exercise: no file is chosen.
+await pp.click('#exercise-load');
 await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+imp.exerciseRows = await pp.locator('#reg-rows tr').count();
 imp.legendKeys = await pp.locator('#legend .key').count();
 imp.legendColumns = await pp.evaluate(() => getComputedStyle(document.getElementById('legend')).gridTemplateColumns.split(' ').length);
 imp.patterns = await pp.evaluate(() => ({ defined: document.querySelectorAll('#patterns pattern').length, used: document.querySelectorAll('#map path[fill^="url(#pat-"]').length }));
@@ -372,6 +378,7 @@ await pp.evaluate(() => {
 await pp.click('#reg-create');
 await pp.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 8000 }).catch(() => {});
 imp.createdMsg = await pp.locator('#reg-msg').textContent();
+imp.exerciseHiddenAfter = await pp.locator('#exercise-load').isHidden();
 imp.jobsOnMap = await pp.evaluate(() => window.__spike.projectJobs);
 imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
 // Jobs table under the map, and the status counts in the legend.
@@ -805,6 +812,8 @@ const checks = {
     /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
   'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
   'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
+  'exercise: the bundled register loads with no file, and the button goes once there are jobs': imp.exerciseShown && imp.exerciseRows === 27 && imp.exerciseHiddenAfter,
+  'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under it': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
   'import: every column heading has an info tip': imp.tips === 6,

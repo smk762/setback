@@ -1519,6 +1519,7 @@ document.getElementById('jobs-recheck').addEventListener('click', recheckJobs);
 async function showProjectJobs({ keepView = false } = {}) {
   projectJobs = await api('listJobs');
   spike.projectJobs = projectJobs.length;
+  document.getElementById('exercise-load').hidden = projectJobs.length > 0;
   for (const update of countLabels) update(projectJobs);
   const bounds = drawJobs();
   if (bounds.isValid() && !keepView) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
@@ -1555,6 +1556,7 @@ async function startProjectPage() {
     })
     .catch(() => {});
   await showProjectJobs();
+  if (!projectJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 27 sample jobs, or import your own register.';
   // After Map data changed the layers, the saved jobs are checked against the new set straight away.
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }

@@ -16,7 +16,7 @@ import { carryClearances, clearFinding, howToClear, sameFindings, unclearFinding
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
-import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, registerLabel } from './import/create.js';
+import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -480,6 +480,10 @@ resolver.define('importRegister', async ({ payload, context }) => {
   const type = types.find((t) => t.name === 'Task') ?? types.find((t) => t.hierarchyLevel === 0) ?? types[0];
   if (!type) throw new Error('This project has no work type to create.');
 
+  const meta = await jira(route`/rest/api/3/issue/createmeta/${project.id}/issuetypes/${type.id}?maxResults=200`);
+  const available = meta.ok ? ((await meta.json()).fields ?? []).map((f) => f.fieldId) : [];
+  const leaveOut = fieldsToLeaveOut(available.length ? available : null);
+
   const geometry = chooseGeometry(items, payload?.choices, exerciseAssets.features);
   const registerName = String(payload?.fileName ?? '').replace(/[^\w .()-]/g, '').slice(0, 80);
   const savedAt = new Date().toISOString();
@@ -494,6 +498,7 @@ resolver.define('importRegister', async ({ payload, context }) => {
       label,
       registerName,
       assessmentDate,
+      leaveOut,
       checked: records[n] ? { propertyKey: JOB_PROPERTY_KEY, property: jobProperty(records[n]) } : null,
     }),
   );
@@ -528,6 +533,7 @@ resolver.define('importRegister', async ({ payload, context }) => {
     total: allItems.length,
     label,
     workType: type.name,
+    leftOut: leaveOut.map((name) => ({ duedate: 'Due date', description: 'Description' })[name]),
     created: items.map((item, n) => created[n] && { ref: item.ref, key: created[n].key, placed: Boolean(records[n]), status: records[n] ? jobStatus(records[n].findings) : null }).filter(Boolean),
     failed,
     links: linkResults.filter(Boolean).length,

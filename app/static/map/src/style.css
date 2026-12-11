@@ -217,7 +217,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
 
 /* Choosing a photo: the button to choose again, for a phone. On a wide screen the file chooser is enough. */
-#photo-form .source { margin-bottom: 6px; display: none; }
+#photo-form .source { margin-bottom: 6px; }
 
 /* ---- Phone layout (field use) -----------------------------------------------------------------------
    The screens a crew uses in the field are built for a phone first: adding a photo, and looking at the map.
@@ -274,7 +274,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
 #view-toggle { margin-left: auto; font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
-#app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open,
+#app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
