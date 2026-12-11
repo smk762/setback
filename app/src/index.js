@@ -2,7 +2,7 @@ import * as ResolverModule from '@forge/resolver';
 import * as ForgeApi from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
-import { dispatchVerdict, evidenceDecision, gateDecision } from './geo/gate.js';
+import { evidenceDecision, gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
 import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
@@ -13,6 +13,7 @@ import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
 import { carryClearances, clearFinding, howToClear, sameFindings, unclearFinding } from './geo/clearance.js';
+import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
@@ -678,14 +679,15 @@ async function siteOrigin(payload) {
 }
 
 const layersById = async () => new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
-const jobView = (key, p, extra = {}, origin = null, layers = new Map()) => ({
+const waitsForView = (waitsFor) => waitsFor.map((b) => ({ workItem: b.key, summary: b.summary, workflowStatus: b.status }));
+const jobView = (key, p, extra = {}, origin = null, layers = new Map(), waitsFor = []) => ({
   workItem: key,
   ...(origin ? { url: `${origin}/browse/${key}` } : {}),
   ...extra,
   status: p.status,
   // Whether the dispatch check holds this job, in the same sentence the job card shows.
-  dispatch: p.status === 'blocked' ? 'held' : 'can be dispatched',
-  dispatchReason: dispatchVerdict(p.status, p),
+  ...dispatchAnswer(p, waitsFor),
+  ...(waitsFor.length ? { waitsFor: waitsForView(waitsFor) } : {}),
   checkedAt: p.savedAt,
   crs: p.crs,
   measuredIn: p.measureCrs ?? undefined,
@@ -705,13 +707,13 @@ export async function jobFindings(payload) {
   });
   if (res.status === 404) return { workItem: key, error: 'No saved job location on this work item, or you cannot view it.' };
   if (!res.ok) return { workItem: key, error: `Jira returned HTTP ${res.status}.` };
-  const view = jobView(key, (await res.json()).value, {}, await siteOrigin(payload), await layersById());
+  const property = (await res.json()).value;
+  const view = jobView(key, property, {}, await siteOrigin(payload), await layersById());
   // The order of work: what this job waits for, from its "is blocked by" links. The gate holds on these too.
   try {
     const s = await sequenceFor(key, asUserJira);
     if (s.waitsFor.length) {
-      view.dispatch = 'held';
-      view.waitsFor = s.waitsFor.map((b) => ({ workItem: b.key, summary: b.summary, workflowStatus: b.status }));
+      Object.assign(view, dispatchAnswer(property, s.waitsFor), { waitsFor: waitsForView(s.waitsFor) });
     }
     const notes = sequenceNotes(key, s);
     if (notes.length) view.sequence = notes.join(' ');
@@ -721,6 +723,46 @@ export async function jobFindings(payload) {
   return view;
 }
 
+// What each listed work item waits for, decided as the gate decides it. Only items with an open blocker are read
+// further; if that read fails, every open blocker is taken to hold, so a held job is never offered as ready.
+async function waitsForEach(issues) {
+  const out = new Map();
+  const waiting = issues.map((i) => ({ key: i.key, open: blockersOf(i).filter((b) => !b.done) })).filter((w) => w.open.length);
+  for (let n = 0; n < waiting.length; n += 5) {
+    await Promise.all(waiting.slice(n, n + 5).map(async ({ key, open }) => {
+      out.set(key, await sequenceFor(key, asUserJira).then((s) => s.waitsFor, () => open));
+    }));
+  }
+  return out;
+}
+
+const PLAN_JOBS = 100;
+/** What can be dispatched next in a project, in order, and what is held and why. */
+export async function dispatchNext(payload) {
+  const project = String(payload?.projectKey ?? payload?.context?.jira?.projectKey ?? '').trim().toUpperCase();
+  if (!PROJECT_KEY.test(project)) return { error: 'Give a project key such as WORKS.' };
+  const jql = `project = "${project}" AND geoStatus is not EMPTY AND statusCategory = "To Do" ORDER BY duedate ASC, key ASC`;
+  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,issuelinks&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=${PLAN_JOBS}`);
+  if (!res.ok) return { error: `Jira returned HTTP ${res.status}.` };
+  const body = await res.json();
+  const issues = (body.issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]);
+  const waits = await waitsForEach(issues);
+  const origin = await siteOrigin(payload);
+  const plan = dispatchPlan(issues.map((i) => ({
+    key: i.key, summary: i.fields?.summary, dueDate: i.fields?.duedate ?? null,
+    risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null, p: i.properties[JOB_PROPERTY_KEY], waitsFor: waits.get(i.key) ?? [],
+  })));
+  const line = (j) => ({ workItem: j.key, ...(origin ? { url: `${origin}/browse/${j.key}` } : {}), summary: j.summary, dueDate: j.dueDate, risk: j.risk, dispatchReason: j.dispatchReason, checkedAt: j.p.savedAt });
+  return {
+    project,
+    readyCount: plan.ready.length,
+    heldCount: plan.held.length,
+    ready: plan.ready.map(line),
+    held: plan.held.map(line),
+    note: `From each job's last check; the dispatch check runs again when a job is dispatched. Work items with no job location, or already started, are not listed.${body.nextPageToken ? ` Only the first ${PLAN_JOBS} jobs by due date were read.` : ''}`,
+  };
+}
+
 export async function flaggedJobs(payload) {
   const status = String(payload?.status ?? 'blocked').trim().toLowerCase();
   if (!['blocked', 'warn', 'clear'].includes(status)) return { error: 'status must be blocked, warn or clear.' };
@@ -728,13 +770,14 @@ export async function flaggedJobs(payload) {
   if (project && !PROJECT_KEY.test(project)) return { error: 'projectKey is not a valid project key.' };
   const jql = `geoStatus = "${status}"${project ? ` AND project = "${project}"` : ''} ORDER BY updated DESC`;
   const res = await forgeApi.asUser().requestJira(
-    route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate&properties=${JOB_PROPERTY_KEY}&maxResults=50`,
+    route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,issuelinks&properties=${JOB_PROPERTY_KEY}&maxResults=50`,
     { headers: { Accept: 'application/json' } },
   );
   if (!res.ok) return { error: `Jira returned HTTP ${res.status}.` };
   const { issues = [] } = await res.json();
   const origin = await siteOrigin(payload);
   const layers = await layersById();
+  const waits = await waitsForEach(issues);
   return {
     status,
     project: project || 'all projects you can view',
@@ -746,7 +789,7 @@ export async function flaggedJobs(payload) {
           summary: i.fields?.summary,
           workflowStatus: i.fields?.status?.name,
           dueDate: i.fields?.duedate ?? null,
-        }, origin, layers),
+        }, origin, layers, waits.get(i.key)),
       ),
   };
 }

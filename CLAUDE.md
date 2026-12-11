@@ -54,6 +54,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         decisions for the two workflow validators: the dispatch gate and crew evidence
   src/geo/sequence.js     work items a job waits for ("is blocked by" links): the hold, and loops; pure, unit-tested
+  src/geo/dispatch.js     the agent's dispatch answer and what can be dispatched next; pure, unit-tested
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
   src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested

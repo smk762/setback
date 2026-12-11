@@ -75,22 +75,27 @@ modules:
         dispatchReason sentence the action returned, then quote the detail of each blocking finding
         word for word, then list any warnings briefly. When asked what is needed to unblock or clear
         a job, give the toClear text of each blocking finding as returned and suggest nothing else;
-        you cannot clear a block yourself. If the action returned a sequence sentence, give it as
+        you cannot clear a block yourself. When asked what can be dispatched, or what to do next,
+        use the dispatch-next action: list the ready jobs in the order returned with their due dates and risk,
+        then say how many are held, and give the note it returned. If the action returned a sequence sentence, give it as
         returned: a job also stays held while a work item it waits for is not done. Keep the answer short.
       conversationStarters:
         - Why is this job held?
         - What is needed to unblock this job?
+        - What can be dispatched next?
         - What is blocked in this project and why?
         - Explain the constraint findings on this work item
       actions:
         - job-findings
         - flagged-jobs
+        - dispatch-next
   rovo:mcp:
     - key: geo-mcp
       name: Field constraints
       tools:
         - job-findings
         - flagged-jobs
+        - dispatch-next
   action:
     - key: job-findings
       name: Get constraint findings for a work item
@@ -123,6 +128,19 @@ modules:
           type: string
           required: false
           description: Limit to one Jira project, for example WORKS. Defaults to the project being viewed.
+    - key: dispatch-next
+      name: List what can be dispatched next
+      function: dispatchNext
+      actionVerb: GET
+      description: >
+        Lists the jobs in a Jira project that can be dispatched now, in order of due date and risk, and the
+        jobs that are held with the reason for each. Use it to answer what to send a crew to next.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project, for example WORKS. Defaults to the project being viewed.
   function:
     - key: resolver
       handler: index.handler
@@ -134,6 +152,8 @@ modules:
       handler: index.jobFindings
     - key: flaggedJobs
       handler: index.flaggedJobs
+    - key: dispatchNext
+      handler: index.dispatchNext
 resources:
   - key: map
     path: static/map/dist
