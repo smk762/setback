@@ -3,6 +3,8 @@
 // map, the EXIF position a phone writes into a JPEG, and the GeoJSON form used for export and the layer.
 // Pure functions: no Forge imports, so they run in unit tests and in the browser.
 
+import { FORMER_USER } from './personal-data.js';
+
 export const PHOTO_LAYER_ID = 'field-photos';
 export const MAX_PHOTOS = 400; // per project: the index is one stored value
 export const PHOTO_KINDS = ['damage', 'hazard', 'before', 'after', 'other'];
@@ -43,6 +45,7 @@ export const adderIds = (photos) => [...new Set((photos ?? []).map((p) => String
  * to the display name Jira gives now; a record saved before names were looked up kept its name as a fallback.
  */
 export const withAdderNames = (photos, names) => (photos ?? []).map((p) => {
+  if (p.addedBy?.former) return { ...p, addedBy: { former: true, name: FORMER_USER } }; // erased: see personal-data.js
   const accountId = String(p.addedBy?.accountId ?? '');
   if (!accountId) return p;
   return { ...p, addedBy: { accountId, name: names.get(accountId) ?? p.addedBy?.name ?? 'a Jira user' } };

@@ -141,6 +141,11 @@ modules:
           type: string
           required: false
           description: The Jira project, for example WORKS. Defaults to the project being viewed.
+  scheduledTrigger:
+    # Personal data reporting: the account ids the app keeps, once a cycle (7 days); see src/geo/personal-data.js.
+    - key: report-personal-data
+      function: reportPersonalData
+      interval: week
   function:
     - key: resolver
       handler: index.handler
@@ -154,6 +159,8 @@ modules:
       handler: index.flaggedJobs
     - key: dispatchNext
       handler: index.dispatchNext
+    - key: reportPersonalData
+      handler: index.reportPersonalData
 resources:
   - key: map
     path: static/map/dist
@@ -161,6 +168,7 @@ permissions:
   scopes:
     - read:jira-work
     - read:jira-user
+    - report:personal-data
     - write:jira-work
     - storage:app
   content:
