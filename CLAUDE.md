@@ -64,7 +64,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
   demo/exercise-damage-photos.geojson  sample photo-point layer for Map data upload (tools/make-sample-photos.mjs)
   demo/exercise-photo-culvert.jpg  sample JPEG with a GPS tag in the working area, for "Add photo" (same tool)
-  demo/exercise-register.csv  synthetic 27-row register for the exercise (format of public RRAT registers)
+  demo/exercise-register.csv  synthetic 13-row register for the exercise (format of public RRAT registers)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
   test/                   node --test unit tests
@@ -135,7 +135,7 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
 - **Detection is deterministic:** no LLM in the checks. Every finding cites the layer, the feature and the measured
   distance, overlap area or length. Rovo and MCP only explain and query.
 - **Clearing a block:** a finding is never edited or deleted. A block from a layer marked `clearable` (only the
-  exercise zones of fire-damaged trees in the demo) can be cleared by a person on a field photo from that work item; the
+  "Tree fall hazard" zones of fire-damaged trees in the demo) can be cleared by a person on a field photo from that work item; the
   clearance records who, when and which photo, is signed by a comment on the work item, and can be withdrawn. It is
   dropped when the job's shape changes. Consult areas, heritage and cordons are never clearable.
 - **Stale results:** a saved job keeps the findings from its last check. The dispatch gate checks the saved shape
@@ -163,8 +163,17 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   `FIELD`, and `project = FIELD` is a JQL syntax error unless quoted. A test checks the manifest and the project key;
   quote keys in any JQL the app builds.
 - **Demo region:** Canberra, ACT. Working area W,S,E,N = 149.12,-35.31,149.23,-35.20 (Mount Ainslie and Mount
-  Majura); the basemap covers 149.00,-35.42,149.32,-35.14 and the map is bounded to it. The fire is fictional:
-  every synthetic layer and feature is named "Exercise …".
+  Majura); the basemap covers 149.00,-35.42,149.32,-35.14 and the map is bounded to it. The fire is fictional.
+  Synthetic layers and features are named as an operations map would name them, without an "Exercise" prefix (user,
+  12 Dec 2026); each carries `exercise: true` and the credit "Exercise data: not a real event", which leads the map's
+  credit line. The register, sample photos and their files keep "exercise" in their names.
+- **Demo arena (user, 12 Dec 2026):** the map reads clean. Legend sections: Jobs, Access restrictions (hotspot cordon,
+  tree fall hazard, unstable ground, unexploded ordnance, restricted tracks), Layers (Heritage, point Assets, Field
+  photos, then burnt area and regrowth monitoring, which start off), and Loaded data for what an administrator adds.
+  Heritage is one class on the map; its two layers keep their own rules. Relief stays on and is not in the legend. No
+  bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
+  fences a register row is placed on are import shapes only. The legend starts folded. The bundled register has 13
+  rows; the 27-row original is `app/test/fixtures/register-27.csv` for the tests.
 - **Heritage data:** people cannot plan around what is not on their map, so nothing protective is silently dropped.
   - Historic places are an ordinary named layer.
   - The register's Aboriginal places and objects are published generalised to land blocks. They are dissolved into

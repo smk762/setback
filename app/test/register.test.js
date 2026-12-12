@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dueDate, impliedSequence, mapColumns, matchAssets, parseCsv, priorityBucket, readRegister, riskRating, weatherTriggers } from '../src/import/register.js';
 import { assetIndex } from '../src/geo/layers/exercise-assets.js';
 
-const csv = readFileSync(new URL('../demo/exercise-register.csv', import.meta.url), 'utf8');
+const csv = readFileSync(new URL('./fixtures/register-27.csv', import.meta.url), 'utf8');
 
 test('parseCsv handles quotes, doubled quotes, embedded commas and newlines, CRLF and a BOM', () => {
   const rows = parseCsv('﻿a,b,c\r\n1,"two, 2","say ""hi"""\r\n"line\nbreak",,x\r\n\r\n');
@@ -53,7 +53,7 @@ test('matchAssets proposes by name: exact, likely (reworded) and none', () => {
   assert.deepEqual([reworded[0].assetId, reworded[0].confidence], ['eastern-boundary-fence', 'likely']);
   assert.equal(reworded[1].assetId, 'western-boundary-fence'); // two of three words: offered second, as possible
   assert.equal(reworded[1].confidence, 'possible');
-  assert.deepEqual(matchAssets('Historic survey marker on the summit', assetIndex).map((c) => c.confidence), ['possible']); // only "summit" of Summit Road
+  assert.deepEqual(matchAssets('Historic survey marker on the summit', assetIndex).map((c) => [c.assetId, c.confidence]), [['summit-road', 'possible'], ['summit-toilets', 'possible']]); // only "summit": weak suggestions, never placed by default
   assert.deepEqual(matchAssets('Threatened grassland on the eastern footslope', assetIndex), []);
 });
 
@@ -94,4 +94,14 @@ test('a register with missing columns is refused with the column names; row doub
   assert.equal(items[0].ref, 'R01');
   assert.equal(items[0].dueDate, null);
   assert.equal(items[0].warnings.length, 3); // no priority, unknown risk, no asset match
+});
+
+test('the demo register bundled with the app reads as 13 treatments, 11 placed by name, with one link', () => {
+  const demo = readFileSync(new URL('../demo/exercise-register.csv', import.meta.url), 'utf8');
+  const { items, problems } = readRegister(demo, { assessmentDate: '2026-12-04', assets: assetIndex });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(items.map((i) => i.ref), Array.from({ length: 13 }, (_, n) => `R${String(n + 1).padStart(2, '0')}`));
+  assert.deepEqual([items.filter((i) => i.risk === 'Extreme').length, items.filter((i) => i.risk === 'High').length], [8, 5]);
+  assert.deepEqual(items.filter((i) => i.waitsFor.length).map((i) => [i.ref, i.waitsFor]), [['R07', ['R06']]]); // the dozer line waits for its heritage inspection
+  assert.deepEqual(items.filter((i) => !i.candidates.some((c) => c.confidence !== 'possible')).map((i) => i.ref), ['R11', 'R13']); // left to place by hand
 });

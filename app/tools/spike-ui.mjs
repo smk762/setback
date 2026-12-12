@@ -163,7 +163,7 @@ await cp.addInitScript(() => {
   sessionStorage.setItem('seeded', '1');
   localStorage.setItem('geo-job-local', JSON.stringify({
     geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
-    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: fire-damaged trees, not yet assessed', featureName: 'Exercise fire-damaged trees: western track', lengthInsideM: 1155 }],
+    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155 }],
     savedAt: new Date().toISOString(),
   }));
   localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'after', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
@@ -181,7 +181,8 @@ await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
 // The work item's own key is written on its shape, and a legend tick that is switched off stays off after a reload.
 await cp.waitForTimeout(350); // a replaced label takes 200 ms to fade out
 panelClear.ownLabel = await cp.locator('.leaflet-tooltip.job-label').allInnerTexts();
-const reliefTick = cp.locator('#legend .key', { hasText: 'Exercise: assets' }).locator('input');
+if (await cp.locator('#legend').isHidden()) await cp.click('#legend-toggle'); // the legend starts folded
+const reliefTick = cp.locator('#legend .key', { hasText: 'Assets' }).locator('input');
 await reliefTick.uncheck().catch(() => {});
 await cp.locator('#legend .key', { hasText: 'Job labels' }).locator('input').uncheck().catch(() => {});
 await cp.reload({ waitUntil: 'networkidle' });
@@ -317,7 +318,7 @@ if (NO_TILES) await pp.route('**/*.pmtiles', (r) => r.abort());
 await pp.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
 const formHiddenAtStart = await pp.locator('#import').isHidden();
 await pp.click('#reg-open');
-await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
 await pp.fill('#reg-date', '2026-12-04');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-import-form.png'), fullPage: true });
 await pp.click('#reg-read');
@@ -336,11 +337,20 @@ await pp.screenshot({ path: shot.replace(/\.png$/, '-import-review.png'), fullPa
 await pp.click('#reg-cancel');
 imp.exerciseShown = await pp.locator('#exercise-load').isVisible();
 imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg: await pp.locator('#reg-msg').textContent() };
-// The second read uses the bundled exercise: no file is chosen.
+// The bundled exercise reads with no file chosen. Back out of it too: the rest of the check imports the 27-row
+// fixture, which covers more of the import (likely matches, rows with no match, four links).
 await pp.click('#exercise-load');
 await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
 imp.exerciseRows = await pp.locator('#reg-rows tr').count();
+await pp.click('#reg-cancel');
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
 imp.legendKeys = await pp.locator('#legend .key').count();
+imp.legendFoldedAtStart = await pp.locator('#legend').isHidden();
+imp.legendSections = await pp.locator('#legend b').allInnerTexts();
+await pp.click('#legend-toggle'); // open it to measure, then fold it and open it again below
 imp.legendColumns = await pp.evaluate(() => getComputedStyle(document.getElementById('legend')).gridTemplateColumns.split(' ').length);
 imp.patterns = await pp.evaluate(() => ({ defined: document.querySelectorAll('#patterns pattern').length, used: document.querySelectorAll('#map path[fill^="url(#pat-"]').length }));
 await pp.click('#legend-toggle');
@@ -352,7 +362,7 @@ imp.order = await pp.evaluate(() => {
   const gap = document.getElementById('reg-review').getBoundingClientRect().top - document.getElementById('map').getBoundingClientRect().bottom;
   return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap };
 });
-await pp.fill('#geo-search', 'quarry dam');
+await pp.fill('#geo-search', 'water tank');
 imp.searchHits = await pp.locator('.geo-search li').count();
 await pp.press('#geo-search', 'Enter');
 imp.searchedFor = await pp.evaluate(() => window.__spike.searchedFor);
@@ -388,7 +398,7 @@ imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
 imp.jobsTable = {
   rows: await pp.locator('#jobs-rows tr').count(),
   title: await pp.locator('#jobs-title').textContent(),
-  legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => k.textContent.trim())),
+  legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' '))),
 };
 // Jump links, the map's side gutter, and deleting a row (with its second confirmation).
 await pp.click('#jobs-jump');
@@ -410,7 +420,7 @@ imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searched
 // Style editor: change a layer's colour and fill, save, and the reloaded map and legend use them.
 await pp.click('#styles-open');
 imp.styles = { rows: await pp.locator('#styles-rows tr').count() };
-const accessRow = pp.locator('#styles-rows tr', { hasText: 'Access restrictions' });
+const accessRow = pp.locator('#styles-rows tr', { hasText: 'Restricted tracks' });
 await accessRow.locator('input[type=color]').fill('#0055aa');
 await accessRow.locator('select').nth(1).selectOption('cross');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-styles.png'), fullPage: true });
@@ -583,7 +593,7 @@ await pp.evaluate(() => {
 });
 await pp.evaluate(() => window.__spike.checkPhotos());
 const card = () => pp.locator('#info-dialog').innerText().catch(() => '');
-const legendCounts = () => pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => k.textContent.trim()).join(', '));
+const legendCounts = () => pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' ')).join(', '));
 imp.clear = { countsBefore: await legendCounts() };
 await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
 imp.clear.before = await card();
@@ -649,7 +659,7 @@ await pp.waitForTimeout(600);
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
 const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
-const heritageBox = pp.locator('#legend .key', { hasText: 'Heritage Register' }).locator('input');
+const heritageBox = pp.locator('#legend .key', { hasText: 'Heritage' }).locator('input');
 const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
 imp.toggle = { jobsBefore: await pp.evaluate(() => window.__spike.jobsDrawn), shapesBefore: await shapes() };
 await warnBox.uncheck();
@@ -703,7 +713,7 @@ await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 imp.jobsAfterReload = await pp.evaluate(() => window.__spike.projectJobs);
 await pp.click('#reg-open');
-await pp.setInputFiles('#reg-file', new URL('../demo/exercise-register.csv', import.meta.url).pathname);
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
 await pp.fill('#reg-date', '2026-12-04');
 await pp.click('#reg-read');
 await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
@@ -815,15 +825,15 @@ const checks = {
     /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
   'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
   'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
-  'exercise: the bundled register loads with no file, and the button goes once there are jobs': imp.exerciseShown && imp.exerciseRows === 27 && imp.exerciseHiddenAfter,
+  'exercise: the bundled 13-row register loads with no file, and the button goes once there are jobs': imp.exerciseShown && imp.exerciseRows === 13 && imp.exerciseHiddenAfter,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under it': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
-  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 16 && imp.legendColumns >= 3,
+  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 14 && imp.legendColumns >= 3,
   'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
-  'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
+  'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked 5', 'Warnings 18', 'Clear 1']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
   'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
@@ -845,17 +855,19 @@ const checks = {
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
-  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked (5), Warnings (18), Clear (1)' && imp.clear.countsAfter === 'Blocked (4), Warnings (19), Clear (1)' && /WARNINGS/.test(imp.clear.row),
+  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked 5, Warnings 18, Clear 1' && imp.clear.countsAfter === 'Blocked 4, Warnings 19, Clear 1' && /WARNINGS/.test(imp.clear.row),
   'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
-  'legend: the Legend button folds it away': imp.legendFolded === true,
-  'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 6 && imp.patterns.used > 100,
+  'legend: it starts folded, and the Legend button opens and folds it': imp.legendFoldedAtStart === true && imp.legendFolded === true,
+  'legend: sections for jobs, access restrictions and the other layers; relief is not listed': /^Jobs/i.test(imp.legendSections?.[0] ?? '') && imp.legendSections.slice(1).join('|') === 'Access restrictions|Layers',
+  // The access restrictions carry the patterns; Heritage is a light tint, so far fewer shapes are patterned than before.
+  'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 5 && imp.patterns.used >= 6,
   'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
   'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
-  'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Quarry Dam/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
+  'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Ridge Water Tank/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
   'info tool: a layer from a public source links its terms of use': /Terms of use/.test(imp.info?.text ?? ''),
   'info tool: a click opens a dialog listing what is at that point, and Escape closes it': imp.info?.open && imp.info.titles?.length > 0 && /Rule/.test(imp.info.text) && imp.infoClosed,

@@ -6,7 +6,7 @@ import { evidenceDecision, gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
 import { checkedLayers, publicLayers } from './geo/layers/index.js';
 import { STYLES_STORAGE_KEY, applyStyles, cleanStyles } from './geo/layers/styles.js';
-import { assetIndex, exerciseAssets } from './geo/layers/exercise-assets.js';
+import { assetIndex, registerAssets } from './geo/layers/exercise-assets.js';
 import { CATALOGUE } from './geo/sources/catalogue.js';
 import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
@@ -510,7 +510,7 @@ resolver.define('importRegister', async ({ payload, context }) => {
   const available = meta.ok ? ((await meta.json()).fields ?? []).map((f) => f.fieldId) : [];
   const leaveOut = fieldsToLeaveOut(available.length ? available : null);
 
-  const geometry = chooseGeometry(items, payload?.choices, exerciseAssets.features);
+  const geometry = chooseGeometry(items, payload?.choices, registerAssets);
   const registerName = String(payload?.fileName ?? '').replace(/[^\w .()-]/g, '').slice(0, 80);
   const savedAt = new Date().toISOString();
   const indexed = await allIndexed();

@@ -26,7 +26,7 @@ test('the heritage layer holds historic, registered, unrestricted places only', 
   assert.ok(h.features.every((f) => /Polygon$/.test(f.geometry.type) && f.properties.name));
 });
 
-test('real layers sit in and around the working area; exercise layers are inside it and labelled', () => {
+test('real layers sit in and around the working area; exercise layers are inside it and credited as synthetic', () => {
   const [w, s, e, n] = WORKING_AREA;
   for (const l of demoLayers) {
     const [bw, bs, be, bn] = turf.bbox(turf.featureCollection(l.features));
@@ -34,14 +34,27 @@ test('real layers sit in and around the working area; exercise layers are inside
     assert.ok(bw > w - 0.03 && bs > s - 0.03 && be < e + 0.03 && bn < n + 0.03, `${l.id} bbox`);
     if (l.exercise) {
       assert.ok(bw >= w && bs >= s && be <= e && bn <= n, `${l.id} inside the working area`);
-      assert.match(l.name, /^Exercise: /);
-      assert.ok(l.features.every((f) => /^Exercise /.test(f.properties.name)), `${l.id} feature names`);
+      // Named as an operations map names things (user, 12 Dec 2026); the credit says the data is synthetic.
+      assert.doesNotMatch(l.name, /^Exercise|\(/, `${l.id} name`);
+      assert.equal(l.attribution, 'Exercise data: not a real event', `${l.id} credit`);
     }
   }
 });
 
+test('the legend: access restrictions, one Heritage class, points for assets, background layers start off', () => {
+  const group = (g) => demoLayers.filter((l) => l.group === g).map((l) => l.name);
+  assert.deepEqual(group('Access restrictions'), ['Hotspot cordon', 'Tree fall hazard', 'Unstable ground', 'Unexploded ordnance', 'Restricted tracks']);
+  assert.deepEqual([...new Set(group('Layers'))], ['Heritage', 'Assets', 'Burnt area', 'Regrowth monitoring']);
+  const heritage = demoLayers.filter((l) => l.name === 'Heritage');
+  assert.deepEqual(heritage.map((l) => l.id), ['act-heritage', 'act-heritage-consult']);
+  assert.deepEqual(heritage[0].style, heritage[1].style);
+  assert.ok(heritage[1].consult && !heritage[0].consult); // one class on the map; the consult area still gives advice only
+  assert.ok(byId['ex-assets'].features.every((f) => f.geometry.type === 'Point'));
+  assert.deepEqual(demoLayers.filter((l) => l.shown === false).map((l) => l.id), ['ex-burnt-area', 'ex-regrowth-plots']);
+});
+
 test('context layers are drawn but not checked', () => {
-  assert.deepEqual(demoLayers.filter((l) => l.context).map((l) => l.id), ['act-bushfire-prone', 'ex-assets', 'ex-burnt-area']);
+  assert.deepEqual(demoLayers.filter((l) => l.context).map((l) => l.id), ['ex-assets', 'ex-burnt-area']);
   assert.ok(checkedLayers.every((l) => !l.context));
 });
 
@@ -76,7 +89,7 @@ test('a 200 m square over exercise hotspot cordon 1 is blocked by it; the only o
   // corners: the overlap is the 40 000 m² square less four corner slivers.
   const findings = checkJob(square(698050, 6097150, 200), checkedLayers.map(indexLayer));
   assert.deepEqual(findings.map((f) => [f.rule, f.layerId, f.featureName]), [
-    ['block', 'ex-hotspot-cordon', 'Exercise hotspot cordon 1'],
+    ['block', 'ex-hotspot-cordon', 'Hotspot cordon 1'],
     ['warn', 'act-heritage-consult', undefined],
   ]);
   assert.ok(findings[0].overlapM2 > 37_900 && findings[0].overlapM2 < 38_100, String(findings[0].overlapM2));
@@ -87,5 +100,5 @@ test('a square 35 m outside a regrowth plot is clear; 5 m outside is inside its 
   const layers = [indexLayer(byId['ex-regrowth-plots'])];
   assert.deepEqual(checkJob(square(697435, 6096000, 20), layers), []);
   const [f] = checkJob(square(697405, 6096000, 20), layers);
-  assert.deepEqual([f.kind, f.distanceM, f.bufferM, f.featureName], ['setback', 5, 10, 'Exercise regrowth plot A']);
+  assert.deepEqual([f.kind, f.distanceM, f.bufferM, f.featureName], ['setback', 5, 10, 'Regrowth plot A']);
 });

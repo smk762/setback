@@ -166,7 +166,7 @@ async function api(name, payload) {
     const label = await local.make.registerLabel(payload.csv);
     const existing = localJobs.read().filter((j) => j.label === label);
     if (existing.length && from === 0) return { alreadyImported: true, count: existing.length, label, keys: existing.map((j) => j.key) };
-    const placed = local.make.chooseGeometry(items, payload.choices, local.assets.exerciseAssets.features);
+    const placed = local.make.chooseGeometry(items, payload.choices, local.assets.registerAssets);
     const jobs = items.map((item, n) => {
       const geometry = placed[n].geometry;
       const findings = geometry ? local.c.checkJobParts(geometry, indexedNow) : null;
@@ -367,6 +367,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
     style: { ...strokeOf(layer), ...fillOf(layer) },
     interactive: !isArea(layer),
+    snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
@@ -377,9 +378,16 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
       interactive: false,
     }).addTo(group);
   }
-  group.addTo(map);
+  // Layers that share a name are one class on the map, with one legend entry: Heritage is the historic places and
+  // the generalised consult area. Each keeps its own rules in the checks.
+  if (overlays[layer.name]) { group.eachLayer((l) => overlays[layer.name].addLayer(l)); continue; }
+  // Background layers (burnt area, regrowth plots) start off; a person's own choice in the legend wins.
+  if (layer.shown !== false) group.addTo(map);
   overlays[layer.name] = group;
 }
+// The synthetic layers are named as an operations map would name them, so the credit line says what they are.
+// It goes first, so a narrow map that cuts the credit line short still shows it.
+if (layers.some((l) => l.exercise)) map.attributionControl.setPrefix(`<b>Exercise data: not a real event</b> · ${map.attributionControl.options.prefix}`);
 
 // Search: names of mapped features and of the project's jobs, or a "latitude, longitude" pair. It reads only what
 // the page already holds, because the Custom UI cannot call an outside geocoder.
@@ -538,8 +546,9 @@ let swatchFor = () => document.createElement('span');
       () => !hiddenStatuses.has(status),
       (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); rememberKey(`job:${status}`, on); drawJobs(); },
     );
-    const label = node.querySelector('span');
-    countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
+    const count = Object.assign(document.createElement('span'), { className: 'count' });
+    node.append(count);
+    countLabels.push((jobs) => { count.textContent = String(jobs.filter((j) => j.status === status).length); });
     return node;
   };
   const overlay = (svg, name, title) => {
@@ -572,14 +581,32 @@ let swatchFor = () => document.createElement('span');
   });
   labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
   legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
-  if (layers.length) legend.append(head('Layers'));
-  for (const layer of layers) {
-    const rule = layer.consult ? 'consult first' : layer.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[layer.rule];
-    legend.append(overlay(swatch(strokeOf(layer), fillOf(layer)), layer.name,
-      `${layer.name}: ${rule}${layer.bufferM ? `, with a ${layer.bufferM} m setback (thin dashed outline)` : ''}.`));
-  }
-  if (overlays['Terrain relief']) {
-    legend.append(overlay(swatch({ color: '#8590a2', weight: 1 }, { fillColor: '#8590a2', fillOpacity: 0.35 }), 'Terrain relief', 'Shaded terrain under the map.'));
+  // Sections: the access restrictions, the app's other layers, then data an administrator loaded (Map data).
+  // Layers that share a name share one entry. Relief is not listed: it stays on, and the layer button switches it.
+  const sectionOf = (layer) => (layer.origin ? 'Loaded data' : layer.group ?? 'Layers');
+  const pointSwatch = (color) => {
+    const svg = svgEl('svg', { width: 26, height: 16, viewBox: '0 0 26 16' });
+    svg.append(svgEl('circle', { cx: 13, cy: 8, r: 5, stroke: color, 'stroke-width': 2, fill: color, 'fill-opacity': 0.7 }));
+    return svg;
+  };
+  const cameraSwatch = (color) => {
+    const span = Object.assign(document.createElement('span'), { className: 'legend-pin', innerHTML: CAMERA });
+    if (/^#[0-9a-f]{6}$/i.test(color ?? '')) span.style.background = color;
+    return span;
+  };
+  const isPoints = (layer) => layer.features.length > 0 && layer.features.every((f) => f.geometry?.type === 'Point');
+  for (const section of ['Access restrictions', 'Layers', 'Loaded data']) {
+    const seen = new Set();
+    const members = layers.filter((l) => sectionOf(l) === section && !seen.has(l.name) && seen.add(l.name));
+    if (!members.length) continue;
+    legend.append(head(section));
+    for (const layer of members) {
+      const same = layers.filter((l) => l.name === layer.name);
+      const rules = [...new Set(same.map((l) => (l.consult ? 'consult first' : l.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[l.rule])))];
+      const setback = Math.max(0, ...same.map((l) => l.bufferM ?? 0));
+      const svg = layer.photos ? cameraSwatch(layer.style.color) : isPoints(layer) ? pointSwatch(layer.style.color) : swatch(strokeOf(layer), fillOf(layer));
+      legend.append(overlay(svg, layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`));
+    }
   }
   const fold = (open) => {
     legend.hidden = !open;
@@ -589,8 +616,8 @@ let swatchFor = () => document.createElement('span');
   toggle.addEventListener('click', () => fold(legend.hidden));
   let remembered = null;
   try { remembered = localStorage.getItem('geo-legend'); } catch { /* storage unavailable */ }
-  // Open by default on a wide screen; on a phone it starts folded, so the map is the first thing on the page.
-  fold(remembered ? remembered !== 'closed' : !window.matchMedia('(max-width: 640px)').matches);
+  // Folded by default, so the map is the first thing on the page; a person who opens it finds it open next time.
+  fold(remembered === 'open');
 }
 
 function describe(f) {
@@ -626,6 +653,12 @@ async function afterClearance() {
 }
 function render(findings) {
   shownFindings = findings;
+  // A layer that starts off (burnt area, regrowth plots) comes on when a shown finding cites it, unless the person
+  // turned it off themselves.
+  for (const f of findings) {
+    const group = overlays[f.layerName];
+    if (group && !map.hasLayer(group) && legendMemory[`layer:${f.layerName}`] === undefined) map.addLayer(group);
+  }
   const canClear = onIssue && !fieldView && Boolean(itemKey);
   list.replaceChildren();
   const items = findings.length ? findings : [{ rule: 'ok' }];
@@ -1560,7 +1593,7 @@ async function startProjectPage() {
     })
     .catch(() => {});
   await showProjectJobs();
-  if (!projectJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 27 sample jobs, or import your own register.';
+  if (!projectJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
   // After Map data changed the layers, the saved jobs are checked against the new set straight away.
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }
