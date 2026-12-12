@@ -12,7 +12,7 @@ test('every layer has a complete default style, and only layers of one name shar
     assert.ok(LINES.includes(l.style.line) && PATTERNS.includes(l.style.pattern), l.id);
     assert.ok(LAYER_STYLES[l.id], `${l.id} has an entry in the style table`);
   }
-  // Layers with the same name are one class on the map (Heritage), so they look the same; no other two do.
+  // Layers with the same name would share one legend entry, so they look the same; no other two do.
   const looks = new Map(demoLayers.map((l) => [l.name, `${l.style.color} ${l.style.line} ${l.style.pattern}`]));
   assert.equal(new Set(looks.values()).size, looks.size);
   // Red, amber and green mean job status.

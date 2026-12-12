@@ -168,9 +168,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   12 Dec 2026); each carries `exercise: true` and the credit "Exercise data: not a real event", which leads the map's
   credit line. The register, sample photos and their files keep "exercise" in their names.
 - **Demo arena (user, 12 Dec 2026):** the map reads clean. Legend sections: Jobs, Access restrictions (hotspot cordon,
-  tree fall hazard, unstable ground, unexploded ordnance, restricted tracks), Layers (Heritage, point Assets, Field
+  tree fall hazard, unstable ground, unexploded ordnance, restricted tracks), Layers (Historic heritage, Cultural heritage, point Assets, Field
   photos, then burnt area and regrowth monitoring, which start off), and Loaded data for what an administrator adds.
-  Heritage is one class on the map; its two layers keep their own rules. Relief stays on and is not in the legend. No
+  Heritage is two entries (user, 13 Dec 2026): Historic heritage (the register's historic places) and Cultural heritage (the consult area), in one colour. Relief stays on and is not in the legend. No
   bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
   fences a register row is placed on are import shapes only. The legend starts folded. The bundled register has 13
   rows; the 27-row original is `app/test/fixtures/register-27.csv` for the tests.

@@ -15,8 +15,8 @@ import { withStyle } from './styles.js';
 /** Working area, [W, S, E, N] in GDA2020 longitude/latitude: Mount Ainslie and Mount Majura, ACT. */
 export const WORKING_AREA = [149.12, -35.31, 149.23, -35.2];
 
-// In legend order: the access restrictions, then the other layers. Heritage is two layers under one name (historic
-// places, and the generalised consult area), so the map shows them as one class; their checks stay separate.
+// In legend order: the access restrictions, then the other layers. Heritage is two layers: Historic heritage (the
+// register's historic places) and Cultural heritage (its Aboriginal places, generalised to one consult area).
 const background = (layer) => layer.group === 'Layers';
 export const demoLayers = [
   ...exerciseLayers.filter((l) => !background(l)), access,
