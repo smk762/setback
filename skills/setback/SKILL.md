@@ -1,5 +1,6 @@
 ---
 name: setback-field-constraints
+license: MIT
 description: Answer questions about field jobs tracked in Jira with the SetBack app — why a job is held, what would clear it, what is blocked in a project, and what a crew can be sent to next — using SetBack's MCP tools. Use when someone asks about dispatching field work, constraint or hazard findings, setbacks, cordons or heritage advice on a Jira work item.
 ---
 
