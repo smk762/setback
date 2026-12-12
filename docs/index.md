@@ -28,6 +28,10 @@ Findings are computed by a deterministic geometry engine. No language model deci
 - Jira Cloud. The app is installed by a Jira administrator.
 - The Field constraints agent and the MCP tools need a site with Rovo. Everything else works without it.
 
+## Use it from your own AI agent
+
+A Jira administrator turns on SetBack's tools in Atlassian Administration: **Apps → Sites → *your site* → Connected apps → SetBack**. Any MCP client can then connect to `https://mcp.atlassian.com/forge/d2eea4a6-20d8-4618-a09b-01afe62ddd85` and sign in with an Atlassian account. The [SetBack skill](https://github.com/smk762/setback/blob/dev/skills/setback/SKILL.md) tells an agent how to use the tools and how to report their findings.
+
 ## Support
 
 Questions, problems and feedback: [dragonhound.dev/contact](https://dragonhound.dev/contact/). See [Support](support.html) for what to include.
