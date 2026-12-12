@@ -52,13 +52,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Top bar: import button, legend switch and the import's status line. */
 #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
 #bar #reg-msg { flex: 1 1 300px; }
-/* Under the map: the legend switch, the jump to the jobs table and the style editor; the legend opens below them. */
-#map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-top: 1px solid var(--line); }
+/* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
+#map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
+#app #map-bar button[role='tab'] { margin-bottom: -1px; border-radius: 4px 4px 0 0; border-color: transparent; background: none; color: var(--muted); }
+#app #map-bar button[role='tab']:hover { color: var(--fg); background: #f7f8f9; }
+#app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) #fff; background: #fff; color: var(--fg); font-weight: 600; }
+#app .tab-off { display: none !important; }
+#styles { padding: 8px 14px 10px; }
+#styles > div { display: grid; gap: 10px; }
+#styles h2 { display: none; } /* the tab names it */
+#styles p { margin: 0; }
+#styles p:empty { display: none; }
+#styles .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
 #app button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 #app button.with-icon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
-#legend-toggle::after { content: ' ▾'; }
-#legend-toggle[aria-expanded='false']::after { content: ' ▸'; }
 /* Register import: the form is a dialog over the page; the review table sits directly under the map. */
 #app { position: relative; }
 .modal { position: absolute; inset: 0; z-index: 2000; background: rgba(9, 30, 66, .45); }
@@ -236,14 +244,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #bar { order: 0; gap: 8px; padding: 8px 12px; }
   #map { order: 1; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
   /* The legend opens right under its button, below the map. */
-  #map-bar { order: 2; gap: 8px; padding: 8px 12px; border-top: 0; }
+  #photo-form, #reg-review { order: 2; }
+  #map-bar { order: 3; padding: 8px 12px 0; }
   #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
-  #legend { order: 3; }
-  #photo-form { order: 4; }
-  #reg-review { order: 5; }
-  #jobs { order: 6; }
-  #photos { order: 7; }
-  #panel { order: 8; }
+  #legend, #styles, #jobs, #photos { order: 4; }
+  #panel { order: 5; }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
   #bar #reg-msg { flex-basis: 100%; }
@@ -283,7 +288,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
 #view-toggle { margin-left: auto; font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
-#app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
+#app.field #legend, #app.field #styles, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }

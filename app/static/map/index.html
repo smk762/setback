@@ -68,25 +68,6 @@
           <div class="controls"><button type="button" id="data-done" class="primary">Done</button></div>
         </div>
       </div>
-      <div id="styles" class="modal" role="dialog" aria-modal="true" aria-labelledby="styles-title" hidden>
-        <div class="card wide">
-          <button type="button" class="close" id="styles-close" aria-label="Close">×</button>
-          <h2 id="styles-title">Layer styles</h2>
-          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
-              <tbody id="styles-rows"></tbody>
-            </table>
-          </div>
-          <p id="styles-msg" class="muted" role="status"></p>
-          <div class="controls">
-            <button type="button" id="styles-save" class="primary">Save for everyone</button>
-            <button type="button" id="styles-reset">Defaults</button>
-            <button type="button" id="styles-cancel">Cancel</button>
-          </div>
-        </div>
-      </div>
       <div id="import" class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title" hidden>
         <div class="card">
           <button type="button" class="close" id="reg-close" aria-label="Close">×</button>
@@ -104,12 +85,6 @@
         </div>
       </div>
       <div id="map" aria-label="Map"></div>
-      <div id="map-bar">
-          <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
-          <button type="button" id="jobs-jump" title="Scroll down to the table of jobs under the map" hidden>Jobs table ↓</button>
-          <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
-      </div>
-      <div id="legend" aria-label="Map legend"></div>
       <section id="reg-review" hidden>
         <div class="table-wrap">
           <table>
@@ -130,7 +105,32 @@
           <span id="reg-tally" class="muted" role="status"></span>
         </div>
       </section>
-      <section id="jobs" hidden>
+      <div id="map-bar" role="tablist" aria-label="Under the map">
+        <button type="button" role="tab" id="legend-toggle" aria-controls="legend" aria-selected="false">Legend</button>
+        <button type="button" role="tab" id="jobs-jump" aria-controls="jobs" aria-selected="false" title="The table of jobs on this map" hidden>Jobs</button>
+        <button type="button" role="tab" id="photos-tab" aria-controls="photos" aria-selected="false" title="The table of photos on this map" hidden>Photos</button>
+        <button type="button" role="tab" id="styles-open" aria-controls="styles" aria-selected="false" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
+      </div>
+      <div id="legend" role="tabpanel" aria-label="Map legend"></div>
+      <section id="styles" role="tabpanel" aria-labelledby="styles-title">
+        <div>
+          <h2 id="styles-title">Layer styles</h2>
+          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
+              <tbody id="styles-rows"></tbody>
+            </table>
+          </div>
+          <p id="styles-msg" class="muted" role="status"></p>
+          <div class="controls">
+            <button type="button" id="styles-save" class="primary">Save for everyone</button>
+            <button type="button" id="styles-reset">Defaults</button>
+            <button type="button" id="styles-cancel">Cancel</button>
+          </div>
+        </div>
+      </section>
+      <section id="jobs" role="tabpanel" hidden>
         <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button> <button type="button" id="jobs-recheck" title="Check every job again against the layers as they are now. Use it after a layer has been added, removed or changed. A clearance stays with a finding that is still there.">Re-check jobs</button> <span id="recheck-msg" class="muted" role="status"></span></h2>
         <p id="jobs-msg" class="muted" role="status"></p>
         <div class="table-wrap">
@@ -145,7 +145,7 @@
           </table>
         </div>
       </section>
-      <section id="photos" hidden>
+      <section id="photos" role="tabpanel" hidden>
         <h2 id="photos-title">Photos on the map</h2>
         <p id="photos-msg" class="muted" role="status"></p>
         <div class="table-wrap">
