@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_LAYER_ID, cleanPhoto, isPhotoRef, photoFeature, photoLayer, readExif } from '../src/geo/photos.js';
+import { PHOTO_LAYER_ID, adderIds, cleanPhoto, isPhotoRef, photoFeature, photoLayer, readExif, withAdderNames } from '../src/geo/photos.js';
 import { cleanFeatures } from '../src/geo/site-layers.js';
 import { geotagJpeg, jpegWithExif } from '../tools/exif-segment.mjs';
 
@@ -41,12 +41,16 @@ test('cleanPhoto requires an upload, a position and a caption, and normalises th
 });
 
 test('a photo becomes a point feature that names its work item and its picture', () => {
-  const record = { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail', kind: 'damage', takenAt: null, positionFrom: 'map', fileName: 'a.jpg', issueKey: 'WORKS-6', addedBy: { accountId: 'abc', name: 'Crew Two' }, addedAt: '2026-12-02T01:00:00.000Z' };
-  const f = photoFeature(record);
+  const record = { attachmentId: '10042', lon: 149.17, lat: -35.258333, caption: 'Burnt guardrail', kind: 'damage', takenAt: null, positionFrom: 'map', fileName: 'a.jpg', issueKey: 'WORKS-6', addedBy: { accountId: 'abc' }, addedAt: '2026-12-02T01:00:00.000Z' };
+  assert.equal(photoFeature(record).properties.addedBy, undefined); // nothing stored to show until Jira is asked
+  assert.deepEqual(adderIds([record, record, { ...record, addedBy: null }]), ['abc']);
+  const f = photoFeature(withAdderNames([record], new Map([['abc', 'Crew Two']]))[0]);
   assert.deepEqual(f.geometry, { type: 'Point', coordinates: [149.17, -35.258333] });
   assert.equal(f.properties.photo, 'attachment:10042');
   assert.equal(f.properties.workItem, 'WORKS-6');
-  assert.equal(f.properties.addedBy, 'Crew Two'); // the name only; the account id stays on the server
+  assert.equal(f.properties.addedBy, 'Crew Two'); // the name only, as Jira gives it now; the account id stays on the server
+  assert.equal(withAdderNames([{ ...record, addedBy: { accountId: 'abc', name: 'Old' } }], new Map())[0].addedBy.name, 'Old');
+  assert.equal(withAdderNames([record], new Map())[0].addedBy.name, 'a Jira user');
   assert.equal(f.properties.category, 'Damage');
   const layer = photoLayer([record]);
   assert.equal(layer.id, PHOTO_LAYER_ID);

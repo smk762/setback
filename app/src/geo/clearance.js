@@ -18,7 +18,8 @@ export const findingRef = (f) => ({ layerId: f.layerId, featureName: f.featureNa
 /**
  * Clear one finding. Returns a new findings array; throws an Error with a message fit to show the user.
  * @param ref              { layerId, featureName, part } from an untrusted caller
- * @param clearance        { by: { accountId, name }, at, evidence: { attachmentId, caption }, note }
+ * @param clearance        { by: { accountId }, at, evidence: { attachmentId, caption }, note }. Only the account id
+ *                         is stored: the name is looked up from Jira each time it is shown (see `withNames`).
  * @param clearableLayers  Map of layer id → layer, for the layers this site checks against
  */
 export function clearFinding(findings, ref, clearance, clearableLayers) {
@@ -30,9 +31,9 @@ export function clearFinding(findings, ref, clearance, clearableLayers) {
   const layer = clearableLayers.get(finding.layerId);
   if (!layer?.clearable) throw new Error(`A block from "${finding.layerName}" cannot be cleared here. Change the job area, or the layer itself.`);
   if (!/^\d{1,18}$/.test(String(clearance?.evidence?.attachmentId ?? ''))) throw new Error('Choose the field photo that is the evidence.');
-  if (!clearance?.by?.name) throw new Error('The clearance could not be signed with your name.');
+  if (!clearance?.by?.accountId) throw new Error('The clearance could not be signed with your account.');
   const cleared = {
-    by: { accountId: String(clearance.by.accountId ?? ''), name: line(clearance.by.name, 80) },
+    by: { accountId: String(clearance.by.accountId) },
     at: clearance.at,
     evidence: { attachmentId: String(clearance.evidence.attachmentId), caption: line(clearance.evidence.caption, 140) },
     note: line(clearance.note, 200) || undefined,
@@ -63,7 +64,8 @@ export function carryClearances(before, after) {
     const old = f.rule === 'block' ? cleared.find((c) => same(c, f)) : null;
     if (!old) return f;
     kept += 1;
-    return { ...f, cleared: old.cleared };
+    // A clearance stored before names were looked up also carried the name: keep the account id only.
+    return { ...f, cleared: { ...old.cleared, by: { accountId: accountIdOf(old.cleared) } } };
   });
   return { findings, dropped: cleared.length - kept };
 }
@@ -92,6 +94,24 @@ export function howToClear(finding, layer) {
   if (!layer?.clearable) return 'Cannot be cleared in the app. Change the job area so it no longer meets this feature, or wait for the layer to change.';
   return `A planner can clear it on evidence. Needed: ${layer.clearBy ?? 'a field photo from this work item.'} Then use "Accept as cleared" on the work item.`;
 }
+
+/** The account that signed a clearance, in the app's record ({ by: { accountId } }) or the property ({ accountId }). */
+export const accountIdOf = (cleared) => String(cleared?.by?.accountId ?? cleared?.accountId ?? '');
+
+/** The account ids that signed the clearances among these findings, without repeats. */
+export const signerIds = (findings) => [...new Set((findings ?? []).map((f) => f.cleared && accountIdOf(f.cleared)).filter(Boolean))];
+
+/**
+ * Findings with each clearance's signer named for display: `by` becomes { accountId, name }. `names` maps account
+ * id to the display name Jira gives now. A clearance saved before names were looked up kept the name it had then;
+ * that is used only if Jira gives none.
+ */
+export const withNames = (findings, names) => (findings ?? []).map((f) => {
+  if (!f.cleared) return f;
+  const accountId = accountIdOf(f.cleared);
+  const kept = typeof f.cleared.by === 'string' ? f.cleared.by : f.cleared.by?.name;
+  return { ...f, cleared: { ...f.cleared, by: { accountId, name: names.get(accountId) ?? kept ?? 'a Jira user' } } };
+});
 
 /** One line for a cleared finding: who, when and on what. `when` formats the time for the reader. */
 export const clearanceLine = (cleared, when = (iso) => iso) =>

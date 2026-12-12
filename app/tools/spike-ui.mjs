@@ -124,7 +124,8 @@ await page.click('#photo-cancel');
 const { jpegWithExif } = await import('./exif-segment.mjs');
 await page.setInputFiles('#photo-file', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif()) });
 await page.evaluate(() => { document.getElementById('photo-form').hidden = false; }); // the button opens it, with the file chooser
-await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+// Wait for this photo's own position: the sample photo's "GPS tag" line may still be showing until it is read.
+await page.waitForFunction(() => /35\.25833/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 const photo = { where: await page.locator('#photo-where').textContent(), openShown: await page.locator('#photo-open').isVisible() };
 await page.click('#photo-save');
 photo.needsCaption = await page.locator('#photo-msg').textContent();

@@ -89,8 +89,8 @@ const compactFinding = (f) => ({
   overlapM2: f.overlapM2,
   lengthInsideM: f.lengthInsideM,
   advice: f.advice ? String(f.advice).slice(0, 400) : undefined,
-  // Who cleared it, when, and on which photo. The account id stays in app storage.
-  cleared: f.cleared ? { by: f.cleared.by?.name, at: f.cleared.at, attachmentId: f.cleared.evidence?.attachmentId, caption: f.cleared.evidence?.caption, note: f.cleared.note } : undefined,
+  // Who cleared it (the account id; the name is looked up when shown), when, and on which photo.
+  cleared: f.cleared ? { accountId: f.cleared.by?.accountId ?? f.cleared.accountId, at: f.cleared.at, attachmentId: f.cleared.evidence?.attachmentId, caption: f.cleared.evidence?.caption, note: f.cleared.note } : undefined,
 });
 
 /**

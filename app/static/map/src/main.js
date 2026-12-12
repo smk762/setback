@@ -7,7 +7,9 @@ import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
-import { clearanceLine, findingRef } from '../../../src/geo/clearance.js';
+import { clearanceLine, findingRef, withNames } from '../../../src/geo/clearance.js';
+
+const localNamed = (findings) => withNames(findings, new Map([['local', 'Local Planner']])); // local runs have one stand-in planner
 import { measureShape, measureText } from '../../../src/geo/measure.js';
 import { sequenceNotes } from '../../../src/geo/sequence.js';
 import './style.css';
@@ -112,7 +114,8 @@ async function api(name, payload) {
     if (LOCAL_PROJECT) return { onIssue: false, onProject: true, job: null };
     // ?waits=LOCAL-5 stands in for an open "is blocked by" link, so the panel's sequence line can be seen locally.
     const waits = new URLSearchParams(location.search).get('waits');
-    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: localJob.read(), sequence: waits ? sequenceNotes('LOCAL-ISSUE', { waitsFor: [{ key: waits, status: 'To Do' }] }) : [] };
+    const job = localJob.read();
+    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: job && { ...job, findings: localNamed(job.findings) }, sequence: waits ? sequenceNotes('LOCAL-ISSUE', { waitsFor: [{ key: waits, status: 'To Do' }] }) : [] };
   }
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
   // Local stand-in for re-checking saved jobs against the layers as they are now.
@@ -133,6 +136,7 @@ async function api(name, payload) {
     return { results };
   }
   // Local stand-ins for clearing a block: the same rules, signed "Local Planner", kept with the local jobs.
+  // Like the server, local runs store the signer's account id and name it only when shown.
   if (name === 'clearFinding' || name === 'withdrawClearance') {
     const { clearFinding, unclearFinding } = await import('../../../src/geo/clearance.js');
     const jobs = localJobs.read();
@@ -143,17 +147,17 @@ async function api(name, payload) {
       const photo = localPhotos.read().find((p) => p.attachmentId === payload.attachmentId && p.issueKey === job.key);
       if (!photo) throw new Error('The evidence must be a field photo on this work item.');
       const known = new Map([...local.layers, ...siteLocal].map((l) => [l.id, l]));
-      job.findings = clearFinding(job.findings, payload.ref, { by: { accountId: 'local', name: 'Local Planner' }, at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload.note }, known);
+      job.findings = clearFinding(job.findings, payload.ref, { by: { accountId: 'local' }, at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload.note }, known);
     } else job.findings = unclearFinding(job.findings, payload.ref);
     job.status = local.r.jobStatus(job.findings);
     if (own) localJob.write({ ...own, findings: job.findings });
     else localJobs.write(jobs);
-    return { key: job.key, status: job.status, findings: job.findings, findingsTotal: job.findings.length };
+    return { key: job.key, status: job.status, findings: localNamed(job.findings), findingsTotal: job.findings.length };
   }
   // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
-  if (name === 'listJobs') return localJobs.read();
+  if (name === 'listJobs') return localJobs.read().map((j) => ({ ...j, findings: localNamed(j.findings) }));
   if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
