@@ -1,4 +1,4 @@
-// Site-wide layer styles: a dialog where a Jira administrator sets each layer's colour, outline and fill.
+// Site-wide layer styles: a tab under the map where a Jira administrator sets each layer's colour, outline and fill.
 // The settings are saved for the whole site, then the page reloads so the map and legend are drawn with them.
 const LINE_NAMES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', dashdot: 'Dash-dot' };
 const FILL_NAMES = {
@@ -17,14 +17,13 @@ const pick = (names, value, label) => {
   return select;
 };
 
-export function setupStyles({ api, layers, settings, swatchFor }) {
-  const dialog = document.getElementById('styles');
+export function setupStyles({ api, layers, settings, swatchFor, selectTab }) {
   const open = document.getElementById('styles-open');
   const rows = document.getElementById('styles-rows');
   const msg = document.getElementById('styles-msg');
   const save = document.getElementById('styles-save');
   const reset = document.getElementById('styles-reset');
-  const buttons = [save, reset, document.getElementById('styles-cancel'), document.getElementById('styles-close')];
+  const buttons = [save, reset, document.getElementById('styles-cancel')];
   open.hidden = false;
 
   // One working copy per layer; nothing changes on the map until it is saved.
@@ -32,10 +31,6 @@ export function setupStyles({ api, layers, settings, swatchFor }) {
   const say = (text, bad = false) => {
     msg.textContent = text;
     msg.className = bad ? 'bad' : 'muted';
-  };
-  const show = (on) => {
-    dialog.hidden = !on;
-    if (!on) open.focus();
   };
 
   function render(source) {
@@ -64,6 +59,7 @@ export function setupStyles({ api, layers, settings, swatchFor }) {
     try {
       await api('saveStyles', { styles });
       say('Saved. Reloading the map…');
+      selectTab('legend-toggle'); // the reloaded page shows the legend, drawn in the new styles
       location.reload();
     } catch (e) {
       say(`Not saved: ${e?.message ?? e}`, true);
@@ -72,11 +68,13 @@ export function setupStyles({ api, layers, settings, swatchFor }) {
     }
   }
 
-  open.addEventListener('click', () => {
+  // The form starts from the styles in use each time the tab is opened, and when Cancel throws a draft away.
+  const fresh = () => {
     say(settings.custom.length ? `${settings.custom.length} of ${layers.length} layers use site settings.` : 'Every layer uses its default style.');
     render((layer) => layer.style);
-    show(true);
-  });
+    wantDefaults = false;
+  };
+  open.addEventListener('click', () => { if (open.getAttribute('aria-selected') === 'true') fresh(); });
   save.addEventListener('click', () => {
     const styles = Object.fromEntries(Object.entries(draft).map(([id, s]) => [id, { color: s.color, weight: s.weight, line: s.line, pattern: s.pattern }]));
     send(styles, save);
@@ -94,8 +92,6 @@ export function setupStyles({ api, layers, settings, swatchFor }) {
     e.stopImmediatePropagation();
     send(null, save); // null clears the site settings
   }, true);
-  document.getElementById('styles-cancel').addEventListener('click', () => show(false));
-  document.getElementById('styles-close').addEventListener('click', () => show(false));
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) show(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dialog.hidden && !save.disabled) show(false); });
+  document.getElementById('styles-cancel').addEventListener('click', () => { fresh(); selectTab(null); open.focus(); });
+  fresh();
 }

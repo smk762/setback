@@ -15,6 +15,8 @@ const [url = 'http://localhost:4173/', shotArg = 'spike.png'] = process.argv.sli
 // --scale=2 takes the screenshots at 2x device pixels (for sharp images on a website); checks are unchanged.
 const SCALE = Number([...flags].find((f) => f.startsWith('--scale='))?.slice(8)) || 1;
 const shot = NO_TILES ? shotArg.replace(/\.png$/, '-no-tiles.png') : shotArg;
+// Open a tab under the map; clicking the tab that is already open would fold it.
+const openTab = async (p, sel) => { if ((await p.getAttribute(sel, 'aria-selected')) !== 'true') await p.click(sel); };
 
 let server;
 if (flags.has('--serve')) {
@@ -364,7 +366,7 @@ imp.order = await pp.evaluate(() => {
   const bar = document.getElementById('bar');
   return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap,
     barBelowMap: top('map-bar') >= document.getElementById('map').getBoundingClientRect().bottom - 1,
-    moved: ['legend-toggle', 'jobs-jump', 'styles-open'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
+    moved: ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
     cameras: ['photo-open', 'photo-export'].every((id) => bar.contains(document.getElementById(id)) && document.querySelector(`#${id} svg`)) };
 });
 await pp.fill('#geo-search', 'water tank');
@@ -406,7 +408,7 @@ imp.jobsTable = {
   legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' '))),
 };
 // Jump links, the map's side gutter, and deleting a row (with its second confirmation).
-await pp.click('#jobs-jump');
+await openTab(pp, '#jobs-jump');
 await pp.waitForTimeout(500);
 imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
 await pp.click('#map-jump');
@@ -522,6 +524,7 @@ await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout:
 imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
   jobCount: await pp.locator('#jobs-rows tr', { hasText: imp.photo.issue + '\t' }).first().locator('td').nth(7).textContent().catch(() => null) };
 await pp.waitForTimeout(900); // the view settles on the jobs first
+await openTab(pp, '#photos-tab');
 await pp.locator('#photos-rows tr td').first().click();
 await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 imp.photo.table.went = await pp.evaluate(() => ({ name: window.__spike.photoRowWent, zoom: window.__spike.map.getZoom() }));
@@ -609,6 +612,7 @@ await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and
 await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
 imp.clear.after = await card();
 imp.clear.countsAfter = await legendCounts();
+await openTab(pp, '#jobs-jump');
 imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-2\t' }).first().innerText().catch(() => '');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-done.png'), fullPage: true });
 await pp.evaluate(() => { window.__spike.cleared = 0; window.__spike.openJob('LOCAL-3'); });
@@ -630,6 +634,7 @@ await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout:
 await pp.waitForTimeout(900);
 // Job labels: each shown job's key is written on the map; a status unticked in the legend takes its labels
 // with it, and the "Job labels" tick box takes them all.
+await openTab(pp, '#legend-toggle');
 const tick = (text) => pp.locator('#legend .key', { hasText: text }).locator('input');
 const labels = { on: await pp.locator('.job-label').count(), text: await pp.locator('.job-label').first().innerText().catch(() => '') };
 await pp.screenshot({ path: shot.replace(/\.png$/, '-job-labels.png') });
@@ -655,6 +660,7 @@ const recheck = await pp.evaluate(() => {
 });
 await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await openTab(pp, '#jobs-jump');
 await pp.click('#jobs-recheck');
 await pp.waitForFunction(() => /^Re-checked|stopped/.test(document.getElementById('recheck-msg').textContent), null, { timeout: 8000 }).catch(() => {});
 recheck.msg = await pp.locator('#recheck-msg').textContent();
@@ -663,6 +669,7 @@ await pp.waitForTimeout(600);
 // Info tool: click the middle of the first job's first shape and read the dialog.
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
+await openTab(pp, '#legend-toggle');
 const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
 const heritageBox = pp.locator('#legend .key', { hasText: 'Heritage' }).locator('input');
 const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
@@ -727,6 +734,13 @@ await pp.waitForFunction(() => /already been imported/.test(document.getElementB
 imp.secondImportMsg = await pp.locator('#reg-msg').textContent();
 // Deleting a row asks a second time, then removes the work item (last, so the counts above are not disturbed).
 await pp.click('#reg-cancel').catch(() => {});
+await openTab(pp, '#legend-toggle');
+imp.tabs = { legend: await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs')].map((n) => n.checkVisibility())) };
+await openTab(pp, '#jobs-jump');
+imp.tabs.jobs = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs')].map((n) => n.checkVisibility()));
+await pp.click('#jobs-jump');
+imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs, #photos, #styles')].map((n) => n.checkVisibility()));
+await pp.click('#jobs-jump');
 const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
 await lastRow.locator('button', { hasText: 'Delete' }).click();
 imp.del = { stillThere: await pp.locator('#jobs-rows tr').count() };
@@ -834,7 +848,8 @@ const checks = {
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
-  'layout: Legend, Jobs table and Layer styles sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
+  'tabs: one section under the map at a time, and the open tab folds it': imp.tabs?.legend?.join() === 'true,false' && imp.tabs.jobs?.join() === 'false,true' && imp.tabs.folded?.every((v) => !v),
+  'layout: the Legend, Jobs, Photos and Layer styles tabs sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
   'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 14 && imp.legendColumns >= 3,

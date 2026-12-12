@@ -522,10 +522,9 @@ let drawJobs = () => {};
 let swatchFor = () => document.createElement('span');
 
 // Legend under the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
-// shows or hides it. The Legend button folds the whole grid away, and the choice is remembered.
+// shows or hides it. It is one of the tabs under the map.
 {
   const legend = document.getElementById('legend');
-  const toggle = document.getElementById('legend-toggle');
   const swatch = (stroke, fill) => {
     const svg = svgEl('svg', { width: 26, height: 16, viewBox: '0 0 26 16' });
     svg.append(svgEl('rect', { x: 2, y: 2, width: 22, height: 12, rx: 2, 'stroke-width': Math.min(stroke.weight, 3), stroke: stroke.color,
@@ -614,16 +613,44 @@ let swatchFor = () => document.createElement('span');
       legend.append(overlay(svg, layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`));
     }
   }
-  const fold = (open) => {
-    legend.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
-    try { localStorage.setItem('geo-legend', open ? 'open' : 'closed'); } catch { /* not remembered */ }
+}
+
+// Under the map, a row of tabs: Legend, Jobs, Photos and Layer styles. One is open at a time; clicking the open tab
+// folds it, so the page can be just the map. A tab's own section still hides itself when it has nothing to show.
+// The open tab is remembered in this browser. Without a remembered one the legend stays folded; the project page
+// opens on its jobs table.
+let selectTab = () => {};
+let preferTab = () => {};
+{
+  const tabs = ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].map((id) => {
+    const button = document.getElementById(id);
+    return { button, panel: document.getElementById(button.getAttribute('aria-controls')) };
+  });
+  let current = null;
+  // The tab to open once its button shows: some appear only after the page has asked the server (photos, styles).
+  let wanted = null;
+  try { wanted = localStorage.getItem('geo-tab'); } catch { /* storage unavailable */ }
+  const show = (tab) => {
+    current = tab;
+    for (const t of tabs) {
+      t.panel.classList.toggle('tab-off', t !== current);
+      t.button.setAttribute('aria-selected', String(t === current));
+    }
   };
-  toggle.addEventListener('click', () => fold(legend.hidden));
-  let remembered = null;
-  try { remembered = localStorage.getItem('geo-legend'); } catch { /* storage unavailable */ }
-  // Folded by default, so the map is the first thing on the page; a person who opens it finds it open next time.
-  fold(remembered === 'open');
+  selectTab = (id) => {
+    wanted = id ?? '';
+    show(tabs.find((t) => t.button.id === id && !t.button.hidden) ?? null);
+    try { localStorage.setItem('geo-tab', wanted); } catch { /* not remembered */ }
+  };
+  const settle = () => {
+    if (current?.button.hidden) show(null); // a tab that disappears (no photos left, say) takes its section with it
+    if (!current && wanted) show(tabs.find((t) => t.button.id === wanted && !t.button.hidden) ?? null);
+  };
+  preferTab = (id) => { if (wanted === null) { wanted = id; settle(); } };
+  for (const t of tabs) t.button.addEventListener('click', () => selectTab(current === t ? null : t.button.id));
+  new MutationObserver(settle).observe(document.getElementById('map-bar'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  show(null);
+  settle();
 }
 
 function describe(f) {
@@ -1174,6 +1201,7 @@ function listPhotosUnderMap() {
   for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(feature.properties.workItem, (photosByIssue.get(feature.properties.workItem) ?? 0) + 1);
   const section = document.getElementById('photos');
   section.hidden = !photoRows.length;
+  document.getElementById('photos-tab').hidden = !photoRows.length;
   const field = photoRows.filter((r) => r.layer.photos).length;
   document.getElementById('photos-title').textContent = `Photos on the map (${photoRows.length}${field < photoRows.length ? `: ${field} field photo${field === 1 ? '' : 's'}, ${photoRows.length - field} from layers` : ''})`;
   const cell = (text) => Object.assign(document.createElement('td'), { textContent: text || '–' });
@@ -1571,9 +1599,8 @@ async function showProjectJobs({ keepView = false } = {}) {
 async function startProjectPage() {
   document.getElementById('app').classList.add('project');
   startMeasureTools();
-  const jump = document.getElementById('jobs-jump');
-  jump.hidden = false;
-  jump.addEventListener('click', () => document.getElementById('jobs').scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  document.getElementById('jobs-jump').hidden = false;
+  preferTab('jobs-jump'); // the project page opens on its jobs table, unless another tab was left open
   document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
@@ -1595,7 +1622,7 @@ async function startProjectPage() {
     .then(async (settings) => {
       if (!settings?.canEdit) return;
       const { setupStyles } = await import('./style-ui.js');
-      setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor }); // field photos keep their own look
+      setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor, selectTab }); // field photos keep their own look
     })
     .catch(() => {});
   await showProjectJobs();
