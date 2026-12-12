@@ -220,10 +220,16 @@ resolver.define('removePhoto', async ({ payload, context }) => {
   const items = await projectPhotos(context);
   const photo = items.find((p) => p.attachmentId === String(payload?.attachmentId ?? ''));
   if (!projectId || !photo) throw new Error('That photo is not on this project\'s map.');
-  const res = await forgeApi.asUser().requestJira(route`/rest/api/3/mypermissions?issueId=${photo.issueId}&permissions=EDIT_ISSUES`, { headers: { Accept: 'application/json' } });
-  if (!res.ok || (await res.json()).permissions?.EDIT_ISSUES?.havePermission !== true) throw new Error(`You need the Edit issues permission on ${photo.issueKey} to remove its photo from the map.`);
-  let deleted = false;
-  if (payload?.deleteAttachment === true) {
+  // A work item deleted in Jira takes its attachments with it, and no one has a permission on it any more, so
+  // the photo's record is left behind. Then the person needs Edit issues in the project to take it off the map.
+  const itemGone = (await asAppJira(route`/rest/api/3/issue/${photo.issueId}?fields=project`, { headers: { Accept: 'application/json' } })).status === 404;
+  const scope = itemGone ? route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=EDIT_ISSUES` : route`/rest/api/3/mypermissions?issueId=${photo.issueId}&permissions=EDIT_ISSUES`;
+  const res = await forgeApi.asUser().requestJira(scope, { headers: { Accept: 'application/json' } });
+  if (!res.ok || (await res.json()).permissions?.EDIT_ISSUES?.havePermission !== true) {
+    throw new Error(itemGone ? 'You need the Edit issues permission in this project to remove a photo from the map.' : `You need the Edit issues permission on ${photo.issueKey} to remove its photo from the map.`);
+  }
+  let deleted = itemGone; // the picture went with the work item
+  if (payload?.deleteAttachment === true && !itemGone) {
     const gone = await forgeApi.asUser().requestJira(route`/rest/api/3/attachment/${photo.attachmentId}`, { method: 'DELETE' });
     if (gone.status === 403 || gone.status === 401) throw new Error(`You do not have permission to delete this attachment from ${photo.issueKey}. You can still remove it from the map.`);
     if (!gone.ok && gone.status !== 404) throw new Error(`Jira did not delete the picture (HTTP ${gone.status}).`);
@@ -610,6 +616,10 @@ resolver.define('deleteWorkItem', async ({ payload, context }) => {
   if (res.status === 403 || res.status === 401) throw new Error('You need the Delete issues permission in this project.');
   if (!res.ok) throw new Error(`Jira did not delete it (HTTP ${res.status}).`);
   await kvs.delete(storageKey(issue.id));
+  // Its photos went with it: take them off the project's map too.
+  const photos = await projectPhotos(context);
+  const kept = photos.filter((p) => p.issueId !== String(issue.id));
+  if (kept.length !== photos.length) await kvs.set(photosKey(project.id), { items: kept });
   return { deleted: key };
 });
 

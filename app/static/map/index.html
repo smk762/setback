@@ -12,12 +12,9 @@
         <button type="button" id="navigate" title="Open directions to this job in the phone's maps app" hidden>Directions</button>
         <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
         <button type="button" id="exercise-load" title="Read the sample register that comes with the app: 13 recovery jobs after a fictional bushfire. You review them before any work item is created." hidden>Load the exercise</button>
-        <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
         <button type="button" id="data-open" title="Add layers for your area from public datasets or your own files, and remove them. Jira administrators only." hidden>Map data</button>
-        <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
-        <button type="button" id="photo-open" title="Add a geotagged photo to the map. It is saved as an attachment on a work item." hidden>Add photo</button>
-        <button type="button" id="photo-export" title="Download the field photos as a GeoJSON file of points. It can be opened in a GIS, or uploaded as a layer in Map data." hidden>Export photos</button>
-        <button type="button" id="jobs-jump" title="Scroll down to the table of jobs under the map" hidden>Jobs table ↓</button>
+        <button type="button" id="photo-open" title="Add a geotagged photo to the map. It is saved as an attachment on a work item." aria-label="Add photo" hidden>Add</button>
+        <button type="button" id="photo-export" title="Download the field photos as a GeoJSON file of points. It can be opened in a GIS, or uploaded as a layer in Map data." aria-label="Export photos" hidden>Export</button>
         <button type="button" id="view-toggle" title="Field view is a simple map for crews on a phone. Office view has the tables, import, legend and drawing tools.">Office view</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
@@ -40,7 +37,6 @@
           <p id="photo-msg" class="muted" role="status"></p>
         </div>
       </section>
-      <div id="legend" aria-label="Map legend"></div>
       <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
         <div class="card wide">
           <button type="button" class="close" id="data-close" aria-label="Close">×</button>
@@ -108,6 +104,12 @@
         </div>
       </div>
       <div id="map" aria-label="Map"></div>
+      <div id="map-bar">
+          <button type="button" id="legend-toggle" aria-expanded="true" aria-controls="legend">Legend</button>
+          <button type="button" id="jobs-jump" title="Scroll down to the table of jobs under the map" hidden>Jobs table ↓</button>
+          <button type="button" id="styles-open" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
+      </div>
+      <div id="legend" aria-label="Map legend"></div>
       <section id="reg-review" hidden>
         <div class="table-wrap">
           <table>
