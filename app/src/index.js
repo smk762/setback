@@ -11,8 +11,8 @@ import { CATALOGUE } from './geo/sources/catalogue.js';
 import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
-import { MAX_PHOTOS, cleanPhoto, photoLayer } from './geo/photos.js';
-import { carryClearances, clearFinding, howToClear, sameFindings, unclearFinding } from './geo/clearance.js';
+import { MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
+import { carryClearances, clearFinding, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
 import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
@@ -90,7 +90,7 @@ resolver.define('getLayers', async ({ context }) => {
   let overrides = null;
   try { overrides = await kvs.get(STYLES_STORAGE_KEY); } catch { /* defaults are drawn */ }
   const layers = applyStyles(await allPublic(), overrides);
-  const photos = await projectPhotos(context).catch(() => []);
+  const photos = await projectPhotos(context).then(namedPhotos, () => []);
   return photos.length ? [...layers, photoLayer(photos)] : layers;
 });
 
@@ -106,7 +106,27 @@ async function projectPhotos(context) {
 
 // The project's photos as map features. An open page asks for this every so often, so a photo a crew has just
 // added shows up on the office's map without a reload.
-resolver.define('getPhotos', async ({ context }) => photoLayer(await projectPhotos(context)).features);
+resolver.define('getPhotos', async ({ context }) => photoLayer(await namedPhotos(await projectPhotos(context))).features);
+
+// --- People's names ---------------------------------------------------------------------------------
+// The app stores the account id of whoever cleared a block or added a photo, never a copy of their name. The name
+// is asked of Jira each time it is shown, as the viewer, so a renamed or closed account and the person's profile
+// visibility are respected. If Jira gives no name, the page says "a Jira user".
+async function displayNames(accountIds) {
+  const names = new Map();
+  for (let i = 0; i < accountIds.length; i += 100) {
+    const ids = accountIds.slice(i, i + 100);
+    const query = new URLSearchParams([...ids.map((id) => ['accountId', id]), ['maxResults', String(ids.length)]]);
+    try {
+      const res = await asUserJira(route`/rest/api/3/user/bulk?${query}`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) continue;
+      for (const u of (await res.json()).values ?? []) if (u.accountId && u.displayName) names.set(u.accountId, u.displayName);
+    } catch { /* shown as "a Jira user" */ }
+  }
+  return names;
+}
+const namedPhotos = async (photos) => withAdderNames(photos, await displayNames(adderIds(photos)));
+const namedFindings = async (findings) => withNames(findings, await displayNames(signerIds(findings)));
 
 // The work item an action is about. On a work item it comes from the context. On the project page the user
 // names one, and Jira is asked whether it is in this project before anything is done.
@@ -133,10 +153,11 @@ async function signWithComment(issueId, lines) {
   const res = await jira(route`/rest/api/3/issue/${issueId}/comment`, { method: 'POST', body: JSON.stringify({ body: { type: 'doc', version: 1, content: lines.map(paragraph) } }) });
   if (res.status === 403 || res.status === 401) throw new Error('You need permission to comment on this work item to record the decision.');
   if (!res.ok) throw new Error(`Jira did not record the decision (HTTP ${res.status}).`);
-  const author = (await res.json()).author ?? {};
-  return { accountId: String(author.accountId ?? ''), name: String(author.displayName ?? '').slice(0, 80) };
+  const accountId = String((await res.json()).author?.accountId ?? '');
+  if (!accountId) throw new Error('Jira recorded the decision without an author. Reload and look again.');
+  return { accountId };
 }
-const jobSummary = (record) => { const p = jobProperty(record); return { status: p.status, findings: p.findings, findingsTotal: p.findingsTotal }; };
+const jobSummary = async (record) => { const p = jobProperty(record); return { status: p.status, findings: await namedFindings(p.findings), findingsTotal: p.findingsTotal }; };
 
 resolver.define('clearFinding', async ({ payload, context }) => {
   const issue = await issueFor(context, payload);
@@ -147,7 +168,7 @@ resolver.define('clearFinding', async ({ payload, context }) => {
   const layers = new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
   const draft = { at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload?.note };
   // Checked in full before anything is written, so a refusal leaves no comment behind.
-  const [finding] = clearFinding(record.findings, payload?.ref, { ...draft, by: { name: 'check' } }, layers).filter((f) => f.cleared && f.cleared.at === draft.at);
+  const [finding] = clearFinding(record.findings, payload?.ref, { ...draft, by: { accountId: 'check' } }, layers).filter((f) => f.cleared && f.cleared.at === draft.at);
   const by = await signWithComment(issue.id, [
     `Cleared a block on evidence: ${finding.layerName}: ${describe(finding)}.`,
     `Evidence: field photo "${photo.caption}" (${photo.fileName}).${finding.cleared.note ? ` Note: ${finding.cleared.note}` : ''}`,
@@ -155,7 +176,7 @@ resolver.define('clearFinding', async ({ payload, context }) => {
   const next = { ...record, findings: clearFinding(record.findings, payload.ref, { ...draft, by }, layers) };
   await writeProperty(issue.id, jobProperty(next));
   await kvs.set(storageKey(issue.id), next);
-  return { key: issue.key, ...jobSummary(next) };
+  return { key: issue.key, ...(await jobSummary(next)) };
 });
 
 resolver.define('withdrawClearance', async ({ payload, context }) => {
@@ -168,7 +189,7 @@ resolver.define('withdrawClearance', async ({ payload, context }) => {
   const next = { ...record, findings };
   await writeProperty(issue.id, jobProperty(next));
   await kvs.set(storageKey(issue.id), next);
-  return { key: issue.key, ...jobSummary(next) };
+  return { key: issue.key, ...(await jobSummary(next)) };
 });
 
 resolver.define('addPhoto', async ({ payload, context }) => {
@@ -183,11 +204,12 @@ resolver.define('addPhoto', async ({ payload, context }) => {
   if (!/^image\//.test(attached.mimeType ?? '')) throw new Error('That attachment is not an image.');
   const items = await projectPhotos(context);
   if (items.length >= MAX_PHOTOS) throw new Error(`This project already has ${MAX_PHOTOS} photos on the map. Remove some first.`);
-  // Who added it: the person Jira records as the attachment's author. No extra permission is needed to read that.
-  const addedBy = attached.author?.displayName ? { accountId: String(attached.author.accountId ?? ''), name: String(attached.author.displayName).slice(0, 80) } : null;
+  // Who added it: the person Jira records as the attachment's author, kept as the account id only.
+  const addedBy = attached.author?.accountId ? { accountId: String(attached.author.accountId) } : null;
   const record = { ...photo, fileName: attached.filename ?? photo.fileName, issueId: String(issue.id), issueKey: issue.key, addedBy, addedAt: new Date().toISOString() };
   await kvs.set(photosKey(projectId), { items: [...items.filter((p) => p.attachmentId !== photo.attachmentId), record] });
-  return { photo: record, count: items.length + 1 };
+  const [named] = await namedPhotos([record]);
+  return { photo: named, count: items.length + 1 };
 });
 
 // Takes a photo off the map. With `deleteAttachment` the picture is also deleted from the work item, as the
@@ -361,11 +383,13 @@ async function sequenceFor(idOrKey, request) {
 const asUserJira = (path, options) => forgeApi.asUser().requestJira(path, options);
 const asAppJira = (path, options) => forgeApi.asApp().requestJira(path, options);
 
+const namedJob = async (record) => (record ? { ...record, findings: await namedFindings(record.findings) } : null);
+
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
   // The sequence is advice on the panel; if the links cannot be read the panel still loads.
   const sequence = id ? await sequenceFor(id, asUserJira).then((s) => sequenceNotes(s.key, s), () => []) : [];
-  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? ((await kvs.get(storageKey(id))) ?? null) : null, sequence };
+  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? await namedJob(await kvs.get(storageKey(id))) : null, sequence };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
@@ -596,8 +620,9 @@ resolver.define('listJobs', async ({ context }) => {
   const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
   if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
-  return ((await res.json()).issues ?? [])
-    .filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson)
+  const issues = ((await res.json()).issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson);
+  const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY].findings)))]);
+  return issues
     .map((i) => {
       const job = i.properties[JOB_PROPERTY_KEY];
       return {
@@ -608,7 +633,7 @@ resolver.define('listJobs', async ({ context }) => {
         dueDate: i.fields?.duedate ?? null,
         status: job.status,
         findingsTotal: job.findingsTotal,
-        findings: job.findings ?? [],
+        findings: withNames(job.findings, names),
         risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null,
         ref: i.properties[REGISTER_PROPERTY_KEY]?.ref ?? null,
         geojson: job.geojson,
@@ -680,7 +705,7 @@ async function siteOrigin(payload) {
 
 const layersById = async () => new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
 const waitsForView = (waitsFor) => waitsFor.map((b) => ({ workItem: b.key, summary: b.summary, workflowStatus: b.status }));
-const jobView = (key, p, extra = {}, origin = null, layers = new Map(), waitsFor = []) => ({
+const jobView = (key, p, extra = {}, origin = null, layers = new Map(), waitsFor = [], names = new Map()) => ({
   workItem: key,
   ...(origin ? { url: `${origin}/browse/${key}` } : {}),
   ...extra,
@@ -693,8 +718,8 @@ const jobView = (key, p, extra = {}, origin = null, layers = new Map(), waitsFor
   measuredIn: p.measureCrs ?? undefined,
   parts: p.parts ?? 1,
   findingsTotal: p.findingsTotal,
-  findings: (p.findings ?? []).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f),
-    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}),
+  findings: withNames(p.findings, names).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f),
+    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by.name} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}),
     // What would release this block, so "what is needed to unblock it?" has an exact answer.
     ...(howToClear(f, layers.get(f.layerId)) ? { toClear: howToClear(f, layers.get(f.layerId)) } : {}) })),
 });
@@ -708,7 +733,7 @@ export async function jobFindings(payload) {
   if (res.status === 404) return { workItem: key, error: 'No saved job location on this work item, or you cannot view it.' };
   if (!res.ok) return { workItem: key, error: `Jira returned HTTP ${res.status}.` };
   const property = (await res.json()).value;
-  const view = jobView(key, property, {}, await siteOrigin(payload), await layersById());
+  const view = jobView(key, property, {}, await siteOrigin(payload), await layersById(), [], await displayNames(signerIds(property?.findings)));
   // The order of work: what this job waits for, from its "is blocked by" links. The gate holds on these too.
   try {
     const s = await sequenceFor(key, asUserJira);
@@ -778,6 +803,7 @@ export async function flaggedJobs(payload) {
   const origin = await siteOrigin(payload);
   const layers = await layersById();
   const waits = await waitsForEach(issues);
+  const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties?.[JOB_PROPERTY_KEY]?.findings)))]);
   return {
     status,
     project: project || 'all projects you can view',
@@ -789,7 +815,7 @@ export async function flaggedJobs(payload) {
           summary: i.fields?.summary,
           workflowStatus: i.fields?.status?.name,
           dueDate: i.fields?.duedate ?? null,
-        }, origin, layers, waits.get(i.key)),
+        }, origin, layers, waits.get(i.key), names),
       ),
   };
 }

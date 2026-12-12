@@ -35,6 +35,19 @@ export function cleanPhoto(input) {
   };
 }
 
+/** The account ids of the people who added these photos, without repeats. */
+export const adderIds = (photos) => [...new Set((photos ?? []).map((p) => String(p.addedBy?.accountId ?? '')).filter(Boolean))];
+
+/**
+ * Photo records with the adder named for display: `addedBy` becomes { accountId, name }. `names` maps account id
+ * to the display name Jira gives now; a record saved before names were looked up kept its name as a fallback.
+ */
+export const withAdderNames = (photos, names) => (photos ?? []).map((p) => {
+  const accountId = String(p.addedBy?.accountId ?? '');
+  if (!accountId) return p;
+  return { ...p, addedBy: { accountId, name: names.get(accountId) ?? p.addedBy?.name ?? 'a Jira user' } };
+});
+
 /** A photo record as a GeoJSON point. `photo` is the reference the map uses to load the picture. */
 export const photoFeature = (p) => ({
   type: 'Feature',
@@ -43,7 +56,7 @@ export const photoFeature = (p) => ({
     category: KIND_LABEL[p.kind] ?? p.kind,
     workItem: p.issueKey,
     takenAt: p.takenAt ?? undefined,
-    addedBy: p.addedBy?.name ?? undefined,
+    addedBy: p.addedBy?.name ?? undefined, // set by `withAdderNames` from Jira; only the account id is stored
     addedAt: p.addedAt,
     positionFrom: p.positionFrom === 'photo' ? "the photo's GPS tag" : 'placed on the map',
     fileName: p.fileName,
