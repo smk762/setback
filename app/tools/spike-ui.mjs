@@ -12,6 +12,8 @@ const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
 const NO_TILES = flags.has('--no-tiles');
 const [url = 'http://localhost:4173/', shotArg = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 // The two modes write different files, so a no-tiles run never overwrites the screenshots of a full run.
+// --scale=2 takes the screenshots at 2x device pixels (for sharp images on a website); checks are unchanged.
+const SCALE = Number([...flags].find((f) => f.startsWith('--scale='))?.slice(8)) || 1;
 const shot = NO_TILES ? shotArg.replace(/\.png$/, '-no-tiles.png') : shotArg;
 
 let server;
@@ -32,7 +34,7 @@ const stopServer = () => {
 process.on('exit', stopServer);
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
+const page = await browser.newPage({ viewport: { width: 1100, height: 640 }, deviceScaleFactor: SCALE });
 const consoleErrors = [];
 page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
@@ -154,7 +156,7 @@ photo.pinsAfterRemove = await page.locator('.photo-pin').count();
 
 // Clearing a block from the work item itself: the panel offers "Accept as cleared" beside the block once a
 // field photo is on the work item, and the cleared finding is signed in place. Own context: own storage.
-const clearContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-AU' });
+const clearContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
 const cp = await clearContext.newPage();
 await cp.addInitScript(() => {
   if (sessionStorage.getItem('seeded')) return;
@@ -307,7 +309,7 @@ await phoneContext.close();
 
 // Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
 // Dates are shown in the viewer's locale; the check pins one so it reads the same on any machine.
-const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU' });
+const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
 const ppErrors = [];
 pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
 pp.on('pageerror', (e) => ppErrors.push(String(e)));
