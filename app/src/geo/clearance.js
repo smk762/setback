@@ -4,6 +4,7 @@
 // clearance is a recorded decision: who, when, which photo. The finding stays on the job, marked cleared.
 // A clearance does not survive a change of the job's shape, because the finding it answered is recomputed.
 // Pure functions: no Forge imports.
+import { FORMER_USER } from './personal-data.js';
 
 const same = (f, ref) => f.layerId === ref?.layerId && (f.featureName ?? null) === (ref?.featureName ?? null) && (f.part ?? null) === (ref?.part ?? null);
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -65,7 +66,8 @@ export function carryClearances(before, after) {
     if (!old) return f;
     kept += 1;
     // A clearance stored before names were looked up also carried the name: keep the account id only.
-    return { ...f, cleared: { ...old.cleared, by: { accountId: accountIdOf(old.cleared) } } };
+    const by = old.cleared.by?.former ? { former: true } : { accountId: accountIdOf(old.cleared) };
+    return { ...f, cleared: { ...old.cleared, by } };
   });
   return { findings, dropped: cleared.length - kept };
 }
@@ -109,6 +111,8 @@ export const signerIds = (findings) => [...new Set((findings ?? []).map((f) => f
 export const withNames = (findings, names) => (findings ?? []).map((f) => {
   if (!f.cleared) return f;
   const accountId = accountIdOf(f.cleared);
+  // An account Atlassian reported as closed was erased (personal-data.js): the clearance stays, unnamed.
+  if (f.cleared.by?.former || f.cleared.former) return { ...f, cleared: { ...f.cleared, by: { former: true, name: FORMER_USER } } };
   const kept = typeof f.cleared.by === 'string' ? f.cleared.by : f.cleared.by?.name;
   return { ...f, cleared: { ...f.cleared, by: { accountId, name: names.get(accountId) ?? kept ?? 'a Jira user' } } };
 });

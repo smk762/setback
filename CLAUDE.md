@@ -57,6 +57,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/dispatch.js     the agent's dispatch answer and what can be dispatched next; pure, unit-tested
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
+  src/geo/personal-data.js  account ids the app keeps: the weekly report to Atlassian, erasing closed accounts; pure, unit-tested
   src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested
   src/geo/sources/        catalogue.js (public datasets an admin can add; each needs a DATA.md row) and arcgis.js
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)

@@ -1,6 +1,6 @@
 import * as ResolverModule from '@forge/resolver';
 import * as ForgeApi from '@forge/api';
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 import { checkJobParts, describe, indexLayer, measureCrsOf } from './geo/checks.js';
 import { evidenceDecision, gateDecision } from './geo/gate.js';
 import { JOB_PROPERTY_KEY, jobProperty, jobStatus, validateJob } from './geo/job-record.js';
@@ -14,6 +14,7 @@ import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures,
 import { MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
 import { carryClearances, clearFinding, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
 import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
+import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } from './geo/personal-data.js';
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
@@ -642,6 +643,47 @@ resolver.define('listJobs', async ({ context }) => {
 });
 
 export const handler = resolver.getDefinitions();
+
+// --- Personal data reporting (scheduled weekly) --------------------------------------------------
+// The app keeps account ids only (who cleared a block, who added a photo). Once a cycle it reports them to
+// Atlassian and erases each one Atlassian reports as closed, in app storage and in the work item's property.
+// "updated" needs nothing: no copy of a name or address is kept to refresh.
+const privacy = ForgeApi.privacy ?? ForgeApi.default?.privacy;
+async function storedEntries(prefix) {
+  const entries = [];
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    entries.push(...page.results);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return entries;
+}
+
+export async function reportPersonalData() {
+  const entries = [...(await storedEntries(JOB_PREFIX)), ...(await storedEntries(PHOTOS_PREFIX))];
+  const accounts = accountsOf(entries);
+  if (!accounts.length) return;
+  const closed = new Set((await privacy.reportPersonalData(accounts)).filter((u) => u.status === 'closed').map((u) => u.accountId));
+  let erased = 0;
+  for (const { key, value } of entries) {
+    const next = key.startsWith(JOB_PREFIX) ? forgetInJob(value, closed) : forgetInPhotos(value, closed);
+    if (!next) continue;
+    await kvs.set(key, next);
+    if (key.startsWith(JOB_PREFIX)) {
+      const issueId = key.slice(JOB_PREFIX.length);
+      const res = await asAppJira(route`/rest/api/3/issue/${issueId}/properties/${JOB_PROPERTY_KEY}`, {
+        method: 'PUT', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(jobProperty(next)),
+      });
+      // A deleted work item has no property left to erase from.
+      if (!res.ok && res.status !== 404) console.error(`personal data: property on ${issueId} not updated (HTTP ${res.status})`);
+    }
+    erased += 1;
+  }
+  console.log(`personal data: reported ${accounts.length} account(s); ${closed.size} closed; ${erased} record(s) erased`);
+}
 
 // --- Workflow validator: the dispatch gate -------------------------------------------------------
 // Jira calls this on every transition the validator is attached to. The issue id comes from Jira.
