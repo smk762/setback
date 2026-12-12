@@ -671,7 +671,7 @@ await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
 await openTab(pp, '#legend-toggle');
 const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
-const heritageBox = pp.locator('#legend .key', { hasText: 'Heritage' }).locator('input');
+const heritageBox = pp.locator('#legend .key', { hasText: 'Historic heritage' }).locator('input');
 const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
 imp.toggle = { jobsBefore: await pp.evaluate(() => window.__spike.jobsDrawn), shapesBefore: await shapes() };
 await warnBox.uncheck();
@@ -852,7 +852,7 @@ const checks = {
   'layout: the Legend, Jobs, Photos and Layer styles tabs sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
-  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 14 && imp.legendColumns >= 3,
+  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 15 && imp.legendColumns >= 3,
   'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
   'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked 5', 'Warnings 18', 'Clear 1']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
@@ -881,7 +881,7 @@ const checks = {
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
   'legend: it starts folded, and the Legend button opens and folds it': imp.legendFoldedAtStart === true && imp.legendFolded === true,
   'legend: sections for jobs, access restrictions and the other layers; relief is not listed': /^Jobs/i.test(imp.legendSections?.[0] ?? '') && imp.legendSections.slice(1).join('|') === 'Access restrictions|Layers',
-  // The access restrictions carry the patterns; Heritage is a light tint, so far fewer shapes are patterned than before.
+  // The access restrictions carry the patterns; Cultural heritage is a light tint, so far fewer shapes are patterned than before.
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 5 && imp.patterns.used >= 6,
   'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',

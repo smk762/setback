@@ -384,8 +384,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
       interactive: false,
     }).addTo(group);
   }
-  // Layers that share a name are one class on the map, with one legend entry: Heritage is the historic places and
-  // the generalised consult area. Each keeps its own rules in the checks.
+  // Layers that share a name are one class on the map, with one legend entry. Each keeps its own rules in the checks.
   if (overlays[layer.name]) { group.eachLayer((l) => overlays[layer.name].addLayer(l)); continue; }
   // Background layers (burnt area, regrowth plots) start off; a person's own choice in the legend wins.
   if (layer.shown !== false) group.addTo(map);

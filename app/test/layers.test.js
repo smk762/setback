@@ -41,14 +41,11 @@ test('real layers sit in and around the working area; exercise layers are inside
   }
 });
 
-test('the legend: access restrictions, one Heritage class, points for assets, background layers start off', () => {
+test('the legend: access restrictions, cultural and historic heritage, points for assets, background layers start off', () => {
   const group = (g) => demoLayers.filter((l) => l.group === g).map((l) => l.name);
   assert.deepEqual(group('Access restrictions'), ['Hotspot cordon', 'Tree fall hazard', 'Unstable ground', 'Unexploded ordnance', 'Restricted tracks']);
-  assert.deepEqual([...new Set(group('Layers'))], ['Heritage', 'Assets', 'Burnt area', 'Regrowth monitoring']);
-  const heritage = demoLayers.filter((l) => l.name === 'Heritage');
-  assert.deepEqual(heritage.map((l) => l.id), ['act-heritage', 'act-heritage-consult']);
-  assert.deepEqual(heritage[0].style, heritage[1].style);
-  assert.ok(heritage[1].consult && !heritage[0].consult); // one class on the map; the consult area still gives advice only
+  assert.deepEqual([...new Set(group('Layers'))], ['Historic heritage', 'Cultural heritage', 'Assets', 'Burnt area', 'Regrowth monitoring']);
+  assert.ok(byId['act-heritage-consult'].consult && !byId['act-heritage'].consult); // cultural heritage gives advice only
   assert.ok(byId['ex-assets'].features.every((f) => f.geometry.type === 'Point'));
   assert.deepEqual(demoLayers.filter((l) => l.shown === false).map((l) => l.id), ['ex-burnt-area', 'ex-regrowth-plots']);
 });

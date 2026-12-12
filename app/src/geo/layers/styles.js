@@ -13,7 +13,7 @@ export const PATTERNS = ['solid', 'none', 'diagonal', 'backdiagonal', 'cross', '
 export const STYLES_STORAGE_KEY = 'styles-site';
 
 export const LAYER_STYLES = {
-  // Heritage: one style for both layers, so they read as one class on the map.
+  // Heritage: one colour for both. Cultural heritage is a light tint; Historic heritage is hatched.
   'act-heritage-consult': { color: '#7e22ce', weight: 1.5, line: 'solid', pattern: 'solid', fillOpacity: 0.08 },
   'ex-assets': { color: '#1d4ed8', weight: 2.5, line: 'solid', pattern: 'none' },
   'ex-burnt-area': { color: '#44403c', weight: 1.5, line: 'dashdot', pattern: 'solid', fillOpacity: 0.1 },
@@ -22,7 +22,7 @@ export const LAYER_STYLES = {
   'ex-unstable-slopes': { color: '#0e7490', weight: 2, line: 'solid', pattern: 'horizontal' },
   'ex-uxo': { color: '#1f2937', weight: 2, line: 'solid', pattern: 'cross' },
   'ex-regrowth-plots': { color: '#4d7c0f', weight: 2, line: 'dotted', pattern: 'backdiagonal' },
-  'act-heritage': { color: '#7e22ce', weight: 1.5, line: 'solid', pattern: 'solid', fillOpacity: 0.08 },
+  'act-heritage': { color: '#7e22ce', weight: 1.5, line: 'solid', pattern: 'diagonal' },
   'act-access': { color: '#334155', weight: 2, line: 'dashed', pattern: 'none' },
 };
 

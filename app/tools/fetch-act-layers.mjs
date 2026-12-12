@@ -40,7 +40,7 @@ const LAYERS = [
     }),
     layer: {
       id: 'act-heritage',
-      name: 'Heritage', // one class on the map with the consult area below (user, 12 Dec 2026)
+      name: 'Historic heritage', // its own legend entry beside Cultural heritage (user, 13 Dec 2026)
       group: 'Layers',
       rule: 'block',
       bufferM: 10,
@@ -60,7 +60,7 @@ const LAYERS = [
     dissolve: true,
     layer: {
       id: 'act-heritage-consult',
-      name: 'Heritage', // shares the historic places' legend entry; the finding is still advice only
+      name: 'Cultural heritage', // the generalised consult area; the finding is advice only (user, 13 Dec 2026)
       group: 'Layers',
       rule: 'warn',
       consult: true, // yes/no finding with advice: no feature names, no measurements
