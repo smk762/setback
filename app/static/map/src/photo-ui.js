@@ -231,7 +231,10 @@ export function setupPhotoExport(layer) {
   const button = document.getElementById('photo-export');
   const update = () => {
     button.hidden = !layer.features.length;
-    button.textContent = `Export ${layer.features.length} photo${layer.features.length === 1 ? '' : 's'} (GeoJSON)`;
+    // The button reads "Export" and a camera (set in main.js); the count is in its name and tooltip.
+    const label = `Export ${layer.features.length} photo${layer.features.length === 1 ? '' : 's'} as GeoJSON`;
+    button.setAttribute('aria-label', label);
+    button.title = `${label}. The file opens in a GIS, or can be uploaded as a layer in Map data.`;
   };
   update();
   button.addEventListener('click', () => {

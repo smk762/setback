@@ -262,11 +262,11 @@ await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catc
 field.officeAfterSwitch = await phone.evaluate(() => window.__spike.fieldView === false);
 const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
-// The legend opens under its button, above the map; the enlarge button makes the map fill the screen's height.
+// The legend opens under its button, below the map; the enlarge button makes the map fill the screen's height.
 await phone.tap('#legend-toggle');
 mobile.legend = await phone.evaluate(() => {
   const r = (id) => document.getElementById(id).getBoundingClientRect();
-  return { shown: !document.getElementById('legend').hidden, aboveMap: r('legend').bottom <= r('map').top + 1, underButton: r('legend').top >= r('legend-toggle').bottom - 1, height: Math.round(r('legend').height) };
+  return { shown: !document.getElementById('legend').hidden, belowMap: r('legend').top >= r('map').bottom - 1, underButton: r('legend').top >= r('legend-toggle').bottom - 1, height: Math.round(r('legend').height) };
 });
 await phone.tap('#legend-toggle');
 // Every map tool must be inside the map and reachable on a phone.
@@ -359,8 +359,13 @@ await pp.click('#legend-toggle');
 imp.tips = await pp.locator('#reg-review th .tip').count();
 imp.order = await pp.evaluate(() => {
   const top = (id) => document.getElementById(id).getBoundingClientRect().top;
-  const gap = document.getElementById('reg-review').getBoundingClientRect().top - document.getElementById('map').getBoundingClientRect().bottom;
-  return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap };
+  const under = document.getElementById(document.getElementById('legend').hidden ? 'map-bar' : 'legend').getBoundingClientRect().bottom;
+  const gap = document.getElementById('reg-review').getBoundingClientRect().top - under;
+  const bar = document.getElementById('bar');
+  return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap,
+    barBelowMap: top('map-bar') >= document.getElementById('map').getBoundingClientRect().bottom - 1,
+    moved: ['legend-toggle', 'jobs-jump', 'styles-open'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
+    cameras: ['photo-open', 'photo-export'].every((id) => bar.contains(document.getElementById(id)) && document.querySelector(`#${id} svg`)) };
 });
 await pp.fill('#geo-search', 'water tank');
 imp.searchHits = await pp.locator('.geo-search li').count();
@@ -808,7 +813,7 @@ const checks = {
   'field view: Office view switches the page over': field.officeAfterSwitch === true,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
   'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
-  'phone: the legend opens under its button and above the map, no taller than 230 px': mobile.legend?.shown && mobile.legend.aboveMap && mobile.legend.underButton && mobile.legend.height <= 231,
+  'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
   'phone: a photo without a GPS tag is placed by a tap on the map': /no GPS position/.test(mobile.noGps ?? '') && /placed on the map/.test(mobile.where ?? ''),
@@ -828,7 +833,8 @@ const checks = {
   'exercise: the bundled 13-row register loads with no file, and the button goes once there are jobs': imp.exerciseShown && imp.exerciseRows === 13 && imp.exerciseHiddenAfter,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
-  'import: the controls are above the map and the table starts within 12 px under it': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
+  'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
+  'layout: Legend, Jobs table and Layer styles sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
   'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 14 && imp.legendColumns >= 3,

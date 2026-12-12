@@ -348,6 +348,12 @@ const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, das
 
 const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 5a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>';
 const PIN = window.matchMedia('(max-width: 640px)').matches ? [36, 36] : [26, 26]; // a bigger target for a finger
+// The photo buttons in the bar read "Add" and "Export" beside a camera.
+for (const id of ['photo-open', 'photo-export']) {
+  const button = document.getElementById(id);
+  button.innerHTML = `<span>${button.textContent}</span>${CAMERA}`;
+  button.classList.add('with-icon');
+}
 const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: PIN, iconAnchor: [PIN[0] / 2, PIN[1] / 2] });
 
 // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
@@ -515,7 +521,7 @@ const countLabels = []; // legend labels that show how many jobs have each statu
 let drawJobs = () => {};
 let swatchFor = () => document.createElement('span');
 
-// Legend above the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
+// Legend under the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
 // shows or hides it. The Legend button folds the whole grid away, and the choice is remembered.
 {
   const legend = document.getElementById('legend');

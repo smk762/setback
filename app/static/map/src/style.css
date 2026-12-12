@@ -52,6 +52,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Top bar: import button, legend switch and the import's status line. */
 #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
 #bar #reg-msg { flex: 1 1 300px; }
+/* Under the map: the legend switch, the jump to the jobs table and the style editor; the legend opens below them. */
+#map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-top: 1px solid var(--line); }
+#map-bar:not(:has(button:not([hidden]))) { display: none; }
+#app button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+#app button.with-icon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 #legend-toggle::after { content: ' ▾'; }
 #legend-toggle[aria-expanded='false']::after { content: ' ▸'; }
 /* Register import: the form is a dialog over the page; the review table sits directly under the map. */
@@ -108,7 +113,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .tip.end::after { left: auto; right: -8px; }
 .tip:hover::after, .tip:focus::after { display: block; }
 
-/* Legend: a grid of keys above the map; the Legend button folds it away. */
+/* Legend: a grid of keys under the map; the Legend button folds it away. */
 #legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 16px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--fg); }
 #legend:empty { display: none; }
 #legend b { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -229,17 +234,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    and scroll sideways where they must. */
 @media (max-width: 640px) {
   #bar { order: 0; gap: 8px; padding: 8px 12px; }
-  /* The legend opens right under its button, above the map, so pressing the button visibly does something.
-     It scrolls inside a fixed height rather than pushing the map off the screen. */
-  #legend { order: 1; max-height: 230px; box-sizing: border-box; overflow-y: auto; }
-  #map { order: 2; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
-  #photo-form { order: 3; }
-  #reg-review { order: 4; }
-  #jobs { order: 5; }
-  #photos { order: 6; }
-  #panel { order: 7; }
+  #map { order: 1; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
+  /* The legend opens right under its button, below the map. */
+  #map-bar { order: 2; gap: 8px; padding: 8px 12px; border-top: 0; }
+  #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
+  #legend { order: 3; }
+  #photo-form { order: 4; }
+  #reg-review { order: 5; }
+  #jobs { order: 6; }
+  #photos { order: 7; }
+  #panel { order: 8; }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
-  #bar #photo-open { order: -1; flex: 1 1 100%; min-height: 52px; font-size: 17px !important; font-weight: 600; background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
+  #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
   #bar #reg-msg { flex-basis: 100%; }
 
   #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
@@ -281,7 +287,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
-#app.field #bar { display: none; } /* the actions are on the map */
+#app.field #bar, #app.field #map-bar { display: none; } /* the actions are on the map */
 #app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
 #app.field #panel h2 { display: none; }
 #app.field #panel header { display: none; }
