@@ -13,16 +13,17 @@ export const PATTERNS = ['solid', 'none', 'diagonal', 'backdiagonal', 'cross', '
 export const STYLES_STORAGE_KEY = 'styles-site';
 
 export const LAYER_STYLES = {
-  'act-bushfire-prone': { color: '#a16207', weight: 1, line: 'dotted', pattern: 'none' },
-  'act-heritage-consult': { color: '#6d28d9', weight: 1.5, line: 'dashed', pattern: 'dots' },
+  // Heritage: one style for both layers, so they read as one class on the map.
+  'act-heritage-consult': { color: '#7e22ce', weight: 1.5, line: 'solid', pattern: 'solid', fillOpacity: 0.08 },
   'ex-assets': { color: '#1d4ed8', weight: 2.5, line: 'solid', pattern: 'none' },
   'ex-burnt-area': { color: '#44403c', weight: 1.5, line: 'dashdot', pattern: 'solid', fillOpacity: 0.1 },
   'ex-hotspot-cordon': { color: '#c026d3', weight: 2.5, line: 'solid', pattern: 'cross' },
   'ex-hazard-trees': { color: '#7c2d12', weight: 2, line: 'solid', pattern: 'vertical' },
   'ex-unstable-slopes': { color: '#0e7490', weight: 2, line: 'solid', pattern: 'horizontal' },
+  'ex-uxo': { color: '#1f2937', weight: 2, line: 'solid', pattern: 'cross' },
   'ex-regrowth-plots': { color: '#4d7c0f', weight: 2, line: 'dotted', pattern: 'backdiagonal' },
-  'act-heritage': { color: '#9d174d', weight: 1.5, line: 'solid', pattern: 'diagonal' },
-  'act-access': { color: '#0f172a', weight: 2, line: 'dashed', pattern: 'backdiagonal' },
+  'act-heritage': { color: '#7e22ce', weight: 1.5, line: 'solid', pattern: 'solid', fillOpacity: 0.08 },
+  'act-access': { color: '#334155', weight: 2, line: 'dashed', pattern: 'none' },
 };
 
 const FALLBACK = { color: '#555555', weight: 2, line: 'solid', pattern: 'solid', fillOpacity: 0.15 };

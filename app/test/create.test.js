@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRegister } from '../src/import/register.js';
 import { REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, registerLabel } from '../src/import/create.js';
-import { assetIndex, exerciseAssets } from '../src/geo/layers/exercise-assets.js';
+import { assetIndex, registerAssets } from '../src/geo/layers/exercise-assets.js';
 import { isJqlReserved } from '../src/jql-reserved.js';
 
-const csv = readFileSync(new URL('../demo/exercise-register.csv', import.meta.url), 'utf8');
+const csv = readFileSync(new URL('./fixtures/register-27.csv', import.meta.url), 'utf8');
 const { items } = readRegister(csv, { assessmentDate: '2026-12-04', assets: assetIndex });
 const by = Object.fromEntries(items.map((i) => [i.ref, i]));
 const ctx = { projectId: 10202, issueTypeId: 10203, label: 'reg-0a1b2c3d', registerName: 'exercise-register.csv', assessmentDate: '2026-12-04', checked: null };
@@ -19,7 +19,7 @@ test('registerLabel is stable for a file and differs when the file changes', asy
 });
 
 test('chooseGeometry takes exact and likely matches by default, and leaves weak or missing ones unplaced', () => {
-  const chosen = Object.fromEntries(chooseGeometry(items, {}, exerciseAssets.features).map((c) => [c.ref, c]));
+  const chosen = Object.fromEntries(chooseGeometry(items, {}, registerAssets).map((c) => [c.ref, c]));
   assert.equal(chosen.R01.assetId, 'saddle-fire-trail'); // exact
   assert.equal(chosen.R06.assetId, 'eastern-boundary-fence'); // likely
   assert.equal(chosen.R17.assetId, null); // only a weak suggestion
@@ -30,7 +30,7 @@ test('chooseGeometry takes exact and likely matches by default, and leaves weak 
 });
 
 test('chooseGeometry honours the planner: a different asset, place later, and no unknown ids', () => {
-  const pick = (choices) => Object.fromEntries(chooseGeometry(items, choices, exerciseAssets.features).map((c) => [c.ref, c.assetId]));
+  const pick = (choices) => Object.fromEntries(chooseGeometry(items, choices, registerAssets).map((c) => [c.ref, c.assetId]));
   assert.equal(pick({ R17: 'summit-lookout' }).R17, 'summit-lookout');
   assert.equal(pick({ R01: null }).R01, null);
   assert.throws(() => pick({ R01: 'somewhere-else' }), /Row R01: "somewhere-else" is not an asset on this map\./);

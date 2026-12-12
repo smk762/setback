@@ -40,7 +40,8 @@ const LAYERS = [
     }),
     layer: {
       id: 'act-heritage',
-      name: 'Heritage Register (historic places)',
+      name: 'Heritage', // one class on the map with the consult area below (user, 12 Dec 2026)
+      group: 'Layers',
       rule: 'block',
       bufferM: 10,
       accuracyM: 5,
@@ -59,7 +60,8 @@ const LAYERS = [
     dissolve: true,
     layer: {
       id: 'act-heritage-consult',
-      name: 'Aboriginal heritage: consult before ground disturbance',
+      name: 'Heritage', // shares the historic places' legend entry; the finding is still advice only
+      group: 'Layers',
       rule: 'warn',
       consult: true, // yes/no finding with advice: no feature names, no measurements
       bufferM: 0,
@@ -85,7 +87,8 @@ const LAYERS = [
     }),
     layer: {
       id: 'act-access',
-      name: 'Access restrictions',
+      name: 'Restricted tracks',
+      group: 'Access restrictions',
       rule: 'warn',
       bufferM: 0,
       accuracyM: 5,
@@ -93,26 +96,6 @@ const LAYERS = [
       attribution: 'ACTGOV Access Restrictions from ACTmapi ©Australian Capital Territory',
       terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
       style: { color: '#b26a00' },
-    },
-  },
-  {
-    file: 'act-bushfire-prone.js',
-    service: 'Bushfire_Prone_Area_Overview_2026/FeatureServer/0',
-    where: '1=1',
-    fields: ['OBJECTID'],
-    props: () => ({ name: 'Bushfire prone area' }),
-    clip: true, // very large polygons: cut to the working area and thin to 5 m
-    layer: {
-      id: 'act-bushfire-prone',
-      name: 'Bushfire prone area (2026 overview)',
-      rule: 'info',
-      context: true, // drawn for orientation, not checked: nearly every job in a reserve is inside it
-      bufferM: 0,
-      accuracyM: 25,
-      source: 'Bushfire Prone Area Overview 2026, ACTmapi',
-      attribution: 'Bushfire Prone Area Overview 2026 from ACTmapi ©Australian Capital Territory',
-      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
-      style: { color: '#8a6d3b' },
     },
   },
 ];

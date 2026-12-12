@@ -5,12 +5,12 @@
 // The pictures are drawings made here, embedded in the file, and labelled as exercise images. No real
 // photograph, place damage or event is shown. Each point sits on a fictional exercise asset.
 import { writeFileSync } from 'node:fs';
-import { exerciseAssets } from '../src/geo/layers/exercise-assets.js';
+import { registerAssets } from '../src/geo/layers/exercise-assets.js';
 import { isPhotoRef, readExif } from '../src/geo/photos.js';
 import { geotagJpeg } from './exif-segment.mjs';
 import { chromium } from 'playwright';
 
-const asset = (id) => exerciseAssets.features.find((f) => f.properties.id === id);
+const asset = (id) => registerAssets.find((f) => f.properties.id === id);
 // A position on the asset: the point itself, a vertex part-way along a line, or a polygon corner.
 const on = (id, fraction = 0.5) => {
   const g = asset(id).geometry;

@@ -1,5 +1,6 @@
 // Synthetic layers for the scenario exercise: recovery works after a FICTIONAL bushfire on the Mount Ainslie –
-// Mount Majura ridge. Nothing here records a real event. Every layer and feature is labelled "Exercise".
+// Mount Majura ridge. Nothing here records a real event. Names read as they would on an operations map (user,
+// 12 Dec 2026); every layer still carries exercise: true and the source and credit below, which say it is synthetic.
 // Shapes are authored in MGA2020 zone 55 eastings and northings and stored as GDA2020 longitude/latitude.
 import * as turf from '@turf/turf';
 import { measureCrs } from '../crs.js';
@@ -28,6 +29,7 @@ const corridor = (line, halfM, name) =>
 const layer = (id, name, rule, bufferM, color, features, extra = {}) => ({
   id,
   name,
+  group: 'Access restrictions', // the legend section; layers that are not an access restriction say otherwise
   rule,
   bufferM,
   accuracyM: 5,
@@ -43,7 +45,7 @@ const layer = (id, name, rule, bufferM, color, features, extra = {}) => ({
 export const exerciseLayers = [
   layer(
     'ex-burnt-area',
-    'Exercise: burnt area',
+    'Burnt area',
     'info',
     0,
     '#5e4b3c',
@@ -54,32 +56,35 @@ export const exerciseLayers = [
           [699500, 6098300], [699600, 6097300], [699200, 6096300], [698700, 6095500], [698000, 6094900],
           [697200, 6094800], [696600, 6095300],
         ],
-        'Exercise burnt area',
+        'Burnt area',
       ),
     ],
-    { context: true },
+    { context: true, group: 'Layers', shown: false },
   ),
-  layer('ex-hotspot-cordon', 'Exercise: hotspot cordon', 'block', 30, '#d1242f', [
-    circle([698150, 6097250], 120, 'Exercise hotspot cordon 1'),
-    circle([698950, 6096400], 90, 'Exercise hotspot cordon 2'),
+  layer('ex-hotspot-cordon', 'Hotspot cordon', 'block', 30, '#d1242f', [
+    circle([698150, 6097250], 120, 'Hotspot cordon 1'),
+    circle([698950, 6096400], 90, 'Hotspot cordon 2'),
   ]),
-  layer('ex-hazard-trees', 'Exercise: fire-damaged trees, not yet assessed', 'block', 0, '#9a3412', [
-    corridor([[696900, 6096250], [697250, 6096700], [697450, 6097250]], 40, 'Exercise fire-damaged trees: western track'),
-    corridor([[698300, 6095300], [698800, 6095800], [699050, 6096150]], 40, 'Exercise fire-damaged trees: summit road'),
-    corridor([[697800, 6098150], [698300, 6098500]], 40, 'Exercise fire-damaged trees: northern saddle'),
+  layer('ex-hazard-trees', 'Tree fall hazard', 'block', 0, '#9a3412', [
+    corridor([[696900, 6096250], [697250, 6096700], [697450, 6097250]], 40, 'Fire-damaged trees: western track'),
+    corridor([[698300, 6095300], [698800, 6095800], [699050, 6096150]], 40, 'Fire-damaged trees: summit road'),
+    corridor([[697800, 6098150], [698300, 6098500]], 40, 'Fire-damaged trees: northern saddle'),
   ], {
     // A planner may clear a block from this layer on evidence from the field: the zone is blocked only until
     // its trees are assessed. Cordons, heritage and consult areas are not like that and cannot be cleared.
     clearable: true,
     clearBy: 'An assessment of the fire-damaged trees in the zone, with a field photo as evidence.',
   }),
-  layer('ex-unstable-slopes', 'Exercise: unstable burnt slope', 'warn', 20, '#b26a00', [
-    polygon([[697700, 6097500], [698050, 6097800], [698300, 6098250], [698000, 6098350], [697600, 6097950]], 'Exercise unstable slope: west face'),
-    polygon([[698500, 6095700], [698900, 6095650], [699000, 6095950], [698650, 6096050]], 'Exercise unstable slope: southern gully'),
+  layer('ex-unstable-slopes', 'Unstable ground', 'warn', 20, '#b26a00', [
+    polygon([[697700, 6097500], [698050, 6097800], [698300, 6098250], [698000, 6098350], [697600, 6097950]], 'Burnt slope: west face'),
+    polygon([[698500, 6095700], [698900, 6095650], [699000, 6095950], [698650, 6096050]], 'Karst subsidence: southern gully'),
   ]),
-  layer('ex-regrowth-plots', 'Exercise: regrowth monitoring plot', 'warn', 10, '#216e4e', [
-    square([697350, 6096000], 50, 'Exercise regrowth plot A'),
-    square([698450, 6097600], 50, 'Exercise regrowth plot B'),
-    square([699150, 6097000], 50, 'Exercise regrowth plot C'),
+  layer('ex-uxo', 'Unexploded ordnance', 'block', 50, '#1f2937', [
+    polygon([[699900, 6097300], [700500, 6097350], [700450, 6097900], [699950, 6097850]], 'UXO area: eastern footslope'),
   ]),
+  layer('ex-regrowth-plots', 'Regrowth monitoring', 'warn', 10, '#216e4e', [
+    square([697350, 6096000], 50, 'Regrowth plot A'),
+    square([698450, 6097600], 50, 'Regrowth plot B'),
+    square([699150, 6097000], 50, 'Regrowth plot C'),
+  ], { group: 'Layers', shown: false }),
 ];

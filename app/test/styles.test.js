@@ -6,14 +6,15 @@ import { LAYER_STYLES, LINES, PATTERNS, applyStyles, cleanStyles } from '../src/
 const ids = demoLayers.map((l) => l.id);
 const good = { color: '#123ABC', weight: 2.2, line: 'dashed', pattern: 'cross' };
 
-test('every layer has a complete default style, and no two layers share one', () => {
+test('every layer has a complete default style, and only layers of one name share one', () => {
   for (const l of demoLayers) {
     assert.match(l.style.color, /^#[0-9a-f]{6}$/, l.id);
     assert.ok(LINES.includes(l.style.line) && PATTERNS.includes(l.style.pattern), l.id);
     assert.ok(LAYER_STYLES[l.id], `${l.id} has an entry in the style table`);
   }
-  const looks = demoLayers.map((l) => `${l.style.color} ${l.style.line} ${l.style.pattern}`);
-  assert.equal(new Set(looks).size, looks.length);
+  // Layers with the same name are one class on the map (Heritage), so they look the same; no other two do.
+  const looks = new Map(demoLayers.map((l) => [l.name, `${l.style.color} ${l.style.line} ${l.style.pattern}`]));
+  assert.equal(new Set(looks.values()).size, looks.size);
   // Red, amber and green mean job status.
   assert.ok(!demoLayers.some((l) => ['#b3261e', '#b26a00', '#216e4e'].includes(l.style.color)));
 });
