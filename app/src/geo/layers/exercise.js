@@ -73,6 +73,7 @@ export const exerciseLayers = [
     // A planner may clear a block from this layer on evidence from the field: the zone is blocked only until
     // its trees are assessed. Cordons, heritage and consult areas are not like that and cannot be cleared.
     clearable: true,
+    clearKind: 'assessment', // only a photo of this kind is evidence (#42)
     clearBy: 'An assessment of the fire-damaged trees in the zone, with a field photo as evidence.',
   }),
   layer('ex-unstable-slopes', 'Unstable ground', 'warn', 20, '#b26a00', [

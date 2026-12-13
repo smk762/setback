@@ -168,7 +168,7 @@ await cp.addInitScript(() => {
     findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155 }],
     savedAt: new Date().toISOString(),
   }));
-  localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'after', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
+  localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
 });
 await cp.goto(new URL('?waits=LOCAL-5', url).href, { waitUntil: 'networkidle' }); // LOCAL-5 stands in for an open "is blocked by" link
 const panelClear = {};
@@ -596,7 +596,7 @@ await pp.keyboard.press('Escape');
 // cannot be cleared. Withdrawing puts LOCAL-2's block back.
 const jobsBefore = await pp.evaluate(() => localStorage.getItem('geo-jobs-local'));
 await pp.evaluate(() => {
-  const photo = (id, key, caption) => ({ attachmentId: id, lon: 149.168, lat: -35.253, caption, kind: 'after', takenAt: null, positionFrom: 'map', fileName: `${id}.jpg`, issueId: '1', issueKey: key, addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() });
+  const photo = (id, key, caption) => ({ attachmentId: id, lon: 149.168, lat: -35.253, caption, kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: `${id}.jpg`, issueId: '1', issueKey: key, addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() });
   localStorage.setItem('geo-photos-local', JSON.stringify([photo('881', 'LOCAL-2', 'Western track: trees assessed, two felled'), photo('882', 'LOCAL-3', 'Summit road: trees assessed')]));
 });
 await pp.evaluate(() => window.__spike.checkPhotos());
@@ -875,7 +875,7 @@ const checks = {
   'removal elsewhere: a pin drawn at page load goes too': imp.arrival?.goneLoaded?.before >= 1 && imp.arrival.goneLoaded.pins === 0,
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
-  'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
+  'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the Assessment photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
   'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked 5, Warnings 18, Clear 1' && imp.clear.countsAfter === 'Blocked 4, Warnings 19, Clear 1' && /WARNINGS/.test(imp.clear.row),
   'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),

@@ -37,7 +37,7 @@ From an external client there is no "current work item" or "current project", so
 - `status`: the job's last check, `blocked`, `warn` or `clear`. `checkedAt`: when that check ran.
 - `findings[]`: each has `rule` (`block`, `warn` or `info`), `layer`, `feature` and `detail`. The detail is the measurement, such as "12 m from Exercise hotspot cordon (setback 50 m)", "1,240 m² inside …" or "85 m of … inside the job area".
   - A block may also have `toClear`, which says what would release it.
-  - A block that a person has cleared on field evidence has `cleared`, which says who cleared it, when and on which photo.
+  - A block that a person has cleared on field evidence has `cleared`, which says who cleared it, when and on which photo, and the photo's kind.
 - `waitsFor[]`: work items this job waits for, with their workflow status. `sequence` is a note on links that form a loop; loops are reported but never enforced.
 - `url`: a link to the work item, when the app could work out the site address.
 - `dispatch-next` returns `ready[]` (in the order to send them: earliest due date, then highest risk, then key), `held[]` and a `note`.

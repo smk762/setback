@@ -10,7 +10,7 @@ const layers = new Map(demoLayers.map((l) => [l.id, l]));
 const trees = { rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Exercise: fire-damaged trees, not yet assessed', featureName: 'Exercise fire-damaged trees: western track', lengthInsideM: 1155 };
 const cordon = { rule: 'block', kind: 'setback', layerId: 'ex-hotspot-cordon', layerName: 'Exercise: hotspot cordon', featureName: 'Exercise hotspot cordon 2', distanceM: 12, bufferM: 30 };
 const consult = { rule: 'warn', kind: 'consult', layerId: 'act-heritage-consult', layerName: 'Aboriginal heritage: consult before ground disturbance', advice: 'Consult first.' };
-const signed = { by: { accountId: 'abc' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: '  Checked   against the arborist sheet ' };
+const signed = { by: { accountId: 'abc' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled', kind: 'assessment' }, note: '  Checked   against the arborist sheet ' };
 const geometry = turf.featureCollection([turf.polygon([[[149.1, -35.3], [149.101, -35.3], [149.101, -35.299], [149.1, -35.3]]])]);
 
 test('only the fire-damaged trees layer can be cleared in the demo; cordons, heritage and consult areas cannot', () => {
@@ -20,7 +20,7 @@ test('only the fire-damaged trees layer can be cleared in the demo; cordons, her
 
 test('clearing a fire-damaged trees block records who, when and on which photo, and stops it holding the job', () => {
   const findings = clearFinding([trees, consult], findingRef(trees), signed, layers);
-  assert.deepEqual(findings[0].cleared, { by: { accountId: 'abc' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled' }, note: 'Checked against the arborist sheet' });
+  assert.deepEqual(findings[0].cleared, { by: { accountId: 'abc' }, at: '2026-12-03T02:00:00.000Z', evidence: { attachmentId: '10042', caption: 'Trees assessed, two felled', kind: 'assessment' }, note: 'Checked against the arborist sheet' });
   assert.equal(findings[0].lengthInsideM, 1155); // the finding itself is unchanged
   assert.equal(openBlocks(findings).length, 0);
   assert.equal(clearedCount(findings), 1);
@@ -43,6 +43,9 @@ test('a block from a layer that is not clearable is refused, as is a warning or 
   assert.throws(() => clearFinding([consult], findingRef(consult), signed, layers), /Only a blocking finding/);
   assert.throws(() => clearFinding([trees], findingRef(trees), { ...signed, evidence: {} }, layers), /field photo that is the evidence/);
   assert.throws(() => clearFinding([trees], findingRef(trees), { ...signed, by: {} }, layers), /signed with your account/);
+  // The layer names the kind of photo that is its evidence (#42): an "After works" photo does not clear it.
+  assert.throws(() => clearFinding([trees], findingRef(trees), { ...signed, evidence: { ...signed.evidence, kind: 'after' } }, layers),
+    /Only a photo of kind "Assessment" can clear a block from .*This one is "After works"\./);
   assert.throws(() => clearFinding([trees], { layerId: 'ex-hazard-trees', featureName: 'another zone' }, signed, layers), /not on this job any more/);
   const once = clearFinding([trees], findingRef(trees), signed, layers);
   assert.throws(() => clearFinding(once, findingRef(trees), signed, layers), /already been cleared/);
@@ -60,14 +63,14 @@ test('the Jira property counts a cleared block separately and carries the cleara
   const findings = clearFinding([trees, consult], findingRef(trees), signed, layers);
   const p = jobProperty({ geometry, findings, savedAt: 'x' });
   assert.deepEqual([p.status, p.blockCount, p.warnCount, p.clearedCount], ['warn', 0, 1, 1]);
-  assert.deepEqual(p.findings[0].cleared, { accountId: 'abc', at: '2026-12-03T02:00:00.000Z', attachmentId: '10042', caption: 'Trees assessed, two felled', note: 'Checked against the arborist sheet' });
+  assert.deepEqual(p.findings[0].cleared, { accountId: 'abc', at: '2026-12-03T02:00:00.000Z', attachmentId: '10042', caption: 'Trees assessed, two felled', kind: 'assessment', note: 'Checked against the arborist sheet' });
   assert.ok(!JSON.stringify(p).includes('Planner One')); // names are looked up from Jira, never stored
   assert.equal(dispatchVerdict(p.status, p), 'This job can be dispatched. Read the warning first. 1 block was cleared on evidence.');
-  assert.equal(clearanceLine(withNames(findings, new Map([['abc', 'Planner One']]))[0].cleared), 'Cleared by Planner One, 2026-12-03T02:00:00.000Z, on the photo "Trees assessed, two felled". Checked against the arborist sheet');
+  assert.equal(clearanceLine(withNames(findings, new Map([['abc', 'Planner One']]))[0].cleared), 'Cleared by Planner One, 2026-12-03T02:00:00.000Z, on the Assessment photo "Trees assessed, two felled". Checked against the arborist sheet');
 });
 
 test('what would clear a block: the layer\'s requirement for a clearable layer, a plain no for the rest', () => {
-  assert.match(howToClear(trees, layers.get('ex-hazard-trees')), /An assessment of the fire-damaged trees in the zone, with a field photo as evidence\./);
+  assert.match(howToClear(trees, layers.get('ex-hazard-trees')), /An assessment of the fire-damaged trees in the zone, with a field photo as evidence\. The photo's kind must be "Assessment"\./);
   assert.match(howToClear({ rule: 'block', layerId: 'ex-hotspot-cordon' }, layers.get('ex-hotspot-cordon')), /^Cannot be cleared in the app\./);
   assert.match(howToClear({ rule: 'block', layerId: 'gone' }, undefined), /^Cannot be cleared in the app\./);
   assert.equal(howToClear({ rule: 'warn', layerId: 'ex-hazard-trees' }, layers.get('ex-hazard-trees')), null);

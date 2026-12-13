@@ -7,8 +7,10 @@ import { FORMER_USER } from './personal-data.js';
 
 export const PHOTO_LAYER_ID = 'field-photos';
 export const MAX_PHOTOS = 400; // per project: the index is one stored value
-export const PHOTO_KINDS = ['damage', 'hazard', 'before', 'after', 'other'];
-export const KIND_LABEL = { damage: 'Damage', hazard: 'Hazard', before: 'Before works', after: 'After works', other: 'Other' };
+// "Assessment" is the evidence that clears a block from a layer that names it (`clearKind`): fire-damaged trees
+// assessed before works. "After works" is the evidence that closes a job (gate.js).
+export const PHOTO_KINDS = ['damage', 'hazard', 'assessment', 'before', 'after', 'other'];
+export const KIND_LABEL = { damage: 'Damage', hazard: 'Hazard', assessment: 'Assessment', before: 'Before works', after: 'After works', other: 'Other' };
 
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const round = (n) => Math.round(n * 1e6) / 1e6;
@@ -57,6 +59,7 @@ export const photoFeature = (p) => ({
   properties: {
     name: p.caption,
     category: KIND_LABEL[p.kind] ?? p.kind,
+    kind: p.kind,
     workItem: p.issueKey,
     takenAt: p.takenAt ?? undefined,
     addedBy: p.addedBy?.name ?? undefined, // set by `withAdderNames` from Jira; only the account id is stored
