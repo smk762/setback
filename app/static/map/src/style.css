@@ -233,6 +233,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs td:last-child { white-space: nowrap; text-align: right; }
 #jobs td button { padding: 2px 8px !important; font-size: 12px !important; }
 #jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; margin-right: 4px; }
+#jobs h2 button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
 /* Field photos */
 #photo-form { display: flex; gap: 12px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); }
 #photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--empty); flex: none; }

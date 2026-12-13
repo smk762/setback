@@ -375,6 +375,16 @@ imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg:
     button: getComputedStyle(document.getElementById('data-open') ?? document.getElementById('photo-open')).backgroundColor,
     text: getComputedStyle(document.getElementById('app')).color,
   }));
+  // Clear exercise data: the first press asks, the second deletes them all, and the page is empty again.
+  await openTab(ep, '#jobs-jump');
+  await ep.click('#exercise-clear');
+  imp.clearEx = { asks: await ep.locator('#exercise-clear').textContent(), keep: await ep.locator('#exercise-keep').isVisible(), still: await ep.evaluate(() => window.__spike.projectJobs) };
+  await ep.click('#exercise-clear');
+  await ep.waitForFunction(() => /^Deleted/.test(document.getElementById('recheck-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+  Object.assign(imp.clearEx, await ep.evaluate(() => ({
+    msg: document.getElementById('recheck-msg').textContent, jobs: window.__spike.projectJobs, unplaced: window.__spike.unplacedJobs,
+    load: !document.getElementById('exercise-load').hidden, button: !document.getElementById('exercise-clear').hidden, empty: !document.getElementById('jobs-empty').hidden,
+  })));
   await ctx.close();
 }
 await pp.click('#reg-open');
@@ -879,6 +889,8 @@ const checks = {
   'dark: in the Jira dark theme the page, buttons and text follow it': imp.dark.page === 'rgb(31, 31, 33)' && imp.dark.button === 'rgb(36, 37, 40)' && imp.dark.text === 'rgb(206, 207, 210)',
   'jobs: with none yet, the tab says so and its Load the exercise button works': imp.noJobs.empty && !imp.noJobs.table && imp.exercise.jobs === 11,
   'jobs: the 2 work items with no location are listed first, marked "Needs location"': imp.exercise.needs === 2 && imp.exercise.firstNeeds,
+  'clear exercise: asks once, then deletes all 13 exercise work items and the page is empty again': imp.clearEx.asks === 'Delete 13 exercise work items' && imp.clearEx.keep && imp.clearEx.still === 11
+    && /^Deleted 13 exercise work items/.test(imp.clearEx.msg) && imp.clearEx.jobs === 0 && imp.clearEx.unplaced === 0 && imp.clearEx.load && !imp.clearEx.button && imp.clearEx.empty,
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,

@@ -6,6 +6,10 @@ export const MAX_REGISTER_BYTES = 500_000;
 export const MAX_REGISTER_ROWS = 200;
 
 /** A short, stable label for one register file, so the same file is not imported twice: "reg-" + 8 hex of SHA-256. */
+// The label every work item from the bundled exercise register carries (demo/exercise-register.csv). A test checks
+// it against the file, so a change to the register must change it too. "Clear exercise data" deletes by it.
+export const EXERCISE_LABEL = 'reg-063df69a';
+
 export async function registerLabel(csvText) {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(csvText));
   return `reg-${[...new Uint8Array(digest).slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
