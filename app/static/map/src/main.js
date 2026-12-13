@@ -177,7 +177,7 @@ async function api(name, payload) {
       return { key: `LOCAL-${from + n + 1}`, url: null, summary: item.summary, dueDate: item.dueDate, risk: item.risk, ref: item.ref, label,
         status: findings ? local.r.jobStatus(findings) : null, findingsTotal: findings?.length ?? 0, findings: findings ?? [], geojson: geometry };
     });
-    localJobs.write([...localJobs.read(), ...jobs.filter((j) => j.geojson)]);
+    localJobs.write([...localJobs.read(), ...jobs.map((j) => (j.geojson ? j : { ...j, status: 'unplaced' }))]);
     return {
       total: all.length, label, workType: 'Task', failed: [], linksFailed: 0, links: 0,
       created: jobs.map((j) => ({ ref: j.ref, key: j.key, placed: Boolean(j.geojson), status: j.status })),
@@ -717,7 +717,8 @@ function render(findings) {
 let photoPick = null; // while a photo is being placed, map clicks set its position
 // Info tool: with it on, a click lists everything under that point (jobs first, then layer features) in a
 // dialog over the map. It tests the click against the data, so faint area layers answer as well.
-let projectJobs = [];
+let projectJobs = []; // the jobs with a shape, drawn on the map
+let unplacedJobs = []; // register rows created without a location; listed in the table until one is drawn
 const PRETTY = { category: 'Kind', workItem: 'Work item', takenAt: 'Taken', addedBy: 'Added by', addedAt: 'Added', positionFrom: 'Position', fileName: 'File', asset: 'Asset', severity: 'Severity', action: 'Action', ref: 'Register reference', block: 'Land block', type: 'Type', access: 'Access', vehicleRestriction: 'Vehicle restriction' };
 const ruleText = (layer) => {
   if (layer.consult) return 'A job that meets this area gets advice to consult first. No site detail is held here.';
@@ -1192,7 +1193,7 @@ drawJobs = () => {
 };
 
 // The same jobs as a table under the map. Clicking a row moves the map to that job.
-const STATUS_WORD = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear' };
+const STATUS_WORD = { blocked: 'Blocked', warn: 'Warnings', clear: 'Clear', unplaced: 'No location' };
 const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
 // Every photo on the map as a table: field photos first, then photos that came in with a layer. A row click
 // moves the map to the photo and opens it.
@@ -1475,6 +1476,9 @@ for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
   th.addEventListener('click', sortBy);
   th.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === th) sortBy(e); });
 }
+// The empty Jobs panel's buttons do what the bar's do; the exercise counts up on the bar's button.
+document.getElementById('jobs-exercise').addEventListener('click', () => document.getElementById('exercise-load').click());
+document.getElementById('jobs-import').addEventListener('click', () => document.getElementById('reg-open').click());
 function listJobsUnderMap() {
   const section = document.getElementById('jobs');
   const value = SORT_VALUE[jobSort.by];
@@ -1487,11 +1491,18 @@ function listJobsUnderMap() {
   for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
     th.setAttribute('aria-sort', th.dataset.sort !== jobSort.by ? 'none' : jobSort.reverse ? 'descending' : 'ascending');
   }
-  section.hidden = !projectJobs.length;
-  document.getElementById('jobs-title').textContent =
-    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}; the rest are unticked in the legend` : ''})`;
+  // With no jobs the tab stays: its panel says so and offers the same two ways in as the bar.
+  section.hidden = false;
+  const any = projectJobs.length + unplacedJobs.length > 0;
+  document.getElementById('jobs-empty').hidden = any;
+  document.getElementById('jobs-table').hidden = !any;
+  for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
+  document.getElementById('jobs-title').textContent = !any ? 'Jobs on the map' :
+    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}; the rest are unticked in the legend` : ''})`
+    + (unplacedJobs.length ? `, ${unplacedJobs.length} without a location` : '');
   const cell = (text, cls) => Object.assign(document.createElement('td'), { textContent: text ?? '–', className: cls ?? '' });
-  document.getElementById('jobs-rows').replaceChildren(...shown.map((job) => {
+  // Work items with no location come first: they cannot be dispatched until one is drawn.
+  document.getElementById('jobs-rows').replaceChildren(...[...unplacedJobs, ...shown].map((job) => {
     const row = document.createElement('tr');
     row.tabIndex = 0;
     row.title = 'Show this job on the map';
@@ -1512,6 +1523,13 @@ function listJobsUnderMap() {
     if (job.risk) risk.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk }));
     else risk.textContent = '–';
     const summary = cell(job.summary);
+    if (!job.geojson) {
+      row.classList.add('unplaced');
+      // The summary leads with what is missing, and says where to add it.
+      row.title = 'Open the work item to draw its location';
+      summary.prepend(Object.assign(document.createElement('strong'), { className: 'needs', textContent: 'Needs location: ' }));
+      summary.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: 'Open the work item and draw its shape in "Location & constraints". The dispatch check holds it until then.' }));
+    }
     if (job.offMap) {
       row.title = 'This job is outside the area this map covers';
       summary.append(Object.assign(document.createElement('div'), { className: 'bad', textContent: 'Outside the area this map covers, so it is not drawn. Open the work item to replace its location.' }));
@@ -1546,7 +1564,13 @@ function listJobsUnderMap() {
     offer();
     actions.title = 'Delete this work item from Jira';
     row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), cell(photosByIssue.get(job.key) ? String(photosByIssue.get(job.key)) : '–'), actions);
-    const go = () => {
+    const go = async () => {
+      if (!job.geojson) {
+        // Nothing to show on the map: open the work item, where its location is drawn.
+        if (job.url && IN_FORGE) (await import('@forge/bridge')).router.open(job.url);
+        else if (job.url) window.open(job.url, '_blank', 'noopener');
+        return;
+      }
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
       document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1598,9 +1622,12 @@ async function recheckJobs() {
 document.getElementById('jobs-recheck').addEventListener('click', recheckJobs);
 
 async function showProjectJobs({ keepView = false } = {}) {
-  projectJobs = await api('listJobs');
+  const all = await api('listJobs');
+  projectJobs = all.filter((j) => j.geojson);
+  unplacedJobs = all.filter((j) => !j.geojson);
   spike.projectJobs = projectJobs.length;
-  document.getElementById('exercise-load').hidden = projectJobs.length > 0;
+  spike.unplacedJobs = unplacedJobs.length;
+  document.getElementById('exercise-load').hidden = all.length > 0;
   for (const update of countLabels) update(projectJobs);
   const bounds = drawJobs();
   if (bounds.isValid() && !keepView) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
@@ -1636,7 +1663,7 @@ async function startProjectPage() {
     })
     .catch(() => {});
   await showProjectJobs();
-  if (!projectJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
+  if (!projectJobs.length && !unplacedJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
   // After Map data changed the layers, the saved jobs are checked against the new set straight away.
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }

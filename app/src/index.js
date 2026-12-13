@@ -627,15 +627,17 @@ resolver.define('deleteWorkItem', async ({ payload, context }) => {
 resolver.define('listJobs', async ({ context }) => {
   const project = projectOf(context);
   if (!project?.id) return [];
-  const jql = `project = ${Number(project.id)} AND geoStatus is not EMPTY ORDER BY key ASC`;
+  // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
+  // those come back with no geojson and status "unplaced", so the table can say a location is needed.
+  const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
   const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
   if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
-  const issues = ((await res.json()).issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson);
-  const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY].findings)))]);
+  const issues = ((await res.json()).issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
+  const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY]?.findings)))]);
   return issues
     .map((i) => {
-      const job = i.properties[JOB_PROPERTY_KEY];
+      const job = i.properties[JOB_PROPERTY_KEY]?.geojson ? i.properties[JOB_PROPERTY_KEY] : { status: 'unplaced', findingsTotal: 0, findings: [], geojson: null };
       return {
         key: i.key,
         url: origin ? `${origin}/browse/${i.key}` : null,

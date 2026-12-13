@@ -133,7 +133,8 @@
       <section id="jobs" role="tabpanel" hidden>
         <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button> <button type="button" id="jobs-recheck" title="Check every job again against the layers as they are now. Use it after a layer has been added, removed or changed. A clearance stays with a finding that is still there.">Re-check jobs</button> <span id="recheck-msg" class="muted" role="status"></span></h2>
         <p id="jobs-msg" class="muted" role="status"></p>
-        <div class="table-wrap">
+        <p id="jobs-empty" class="empty" hidden>No jobs imported yet. <button type="button" id="jobs-exercise">Load the exercise</button> <button type="button" id="jobs-import">Import risk register</button></p>
+        <div class="table-wrap" id="jobs-table">
           <table>
             <thead><tr>
               <th data-sort="key">Work item</th>
@@ -148,7 +149,7 @@
       <section id="photos" role="tabpanel" hidden>
         <h2 id="photos-title">Photos on the map</h2>
         <p id="photos-msg" class="muted" role="status"></p>
-        <p id="photos-empty" hidden>No photos on the map yet. <button type="button" id="photos-add" class="with-icon">Add a photo</button></p>
+        <p id="photos-empty" class="empty" hidden>No photos on the map yet. <button type="button" id="photos-add" class="with-icon">Add a photo</button></p>
         <div class="table-wrap" id="photos-table">
           <table>
             <thead><tr><th>Photo</th><th>Kind</th><th>Work item</th><th>Taken</th><th>Added by</th>
