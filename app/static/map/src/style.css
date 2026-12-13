@@ -204,6 +204,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--on-primary); background: var(--ok); }
 .check.blocked { background: var(--block); }
 .check.warn { background: var(--warn); }
+.check.unplaced { background: var(--muted); }
 /* Layer style editor */
 #styles .table-wrap { max-height: 360px; }
 #styles td { vertical-align: middle; }
@@ -448,4 +449,4 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
    a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
 html[data-color-mode='dark'] #legend .key > svg, html[data-color-mode='dark'] #styles td svg { background: #e8eef2; border-radius: 3px; }
-#photos-empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }
+#app .empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }

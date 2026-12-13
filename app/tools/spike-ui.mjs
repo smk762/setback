@@ -351,11 +351,16 @@ imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg:
     window.__seen = [];
     new MutationObserver(() => window.__seen.push(button.textContent)).observe(button, { childList: true, characterData: true, subtree: true });
   });
-  await ep.click('#exercise-load');
+  // With no jobs the Jobs tab says so and offers the exercise; its button starts the same load as the bar's.
+  await openTab(ep, '#jobs-jump');
+  imp.noJobs = { empty: await ep.locator('#jobs-empty').isVisible(), table: await ep.locator('#jobs-table').isVisible() };
+  await ep.click('#jobs-exercise');
   await ep.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 10000 }).catch(() => {});
   imp.exercise = await ep.evaluate(() => ({
     seen: window.__seen, jobs: window.__spike.projectJobs, msg: document.getElementById('reg-msg').textContent,
     reviewHidden: document.getElementById('reg-review').hidden, buttonHidden: document.getElementById('exercise-load').hidden,
+    needs: [...document.querySelectorAll('#jobs-rows tr')].filter((r) => r.querySelector('strong.needs')?.textContent.startsWith('Needs location')).length,
+    firstNeeds: Boolean(document.querySelector('#jobs-rows tr:first-child strong.needs')),
   }));
   // With no photos yet, the Photos tab is still there; its panel says so and its button opens Add photo.
   await openTab(ep, '#photos-tab');
@@ -430,7 +435,7 @@ imp.jobsOnMap = await pp.evaluate(() => window.__spike.projectJobs);
 imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
 // Jobs table under the map, and the status counts in the legend.
 imp.jobsTable = {
-  rows: await pp.locator('#jobs-rows tr').count(),
+  rows: await pp.locator('#jobs-rows tr:not(.unplaced)').count(),
   title: await pp.locator('#jobs-title').textContent(),
   legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' '))),
 };
@@ -440,12 +445,12 @@ await pp.waitForTimeout(500);
 imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
 await pp.click('#map-jump');
 await pp.waitForTimeout(400);
-const firstKey = () => pp.locator('#jobs-rows tr td:first-child').first().textContent();
+const firstKey = () => pp.locator('#jobs-rows tr:not(.unplaced) td:first-child').first().textContent();
 imp.sort = { byKey: await firstKey() };
 await pp.click('#jobs th[data-sort="findings"]');
-imp.sort.byFindings = await pp.locator('#jobs-rows tr td:nth-child(3)').first().textContent();
+imp.sort.byFindings = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
 await pp.click('#jobs th[data-sort="findings"]');
-imp.sort.reversed = await pp.locator('#jobs-rows tr td:nth-child(3)').first().textContent();
+imp.sort.reversed = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
 await pp.click('#jobs th[data-sort="key"]');
 imp.sort.back = await firstKey();
 await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
@@ -549,7 +554,7 @@ imp.photo.pins = await pp.locator('.photo-pin').count();
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 // The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
 imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
-  jobCount: await pp.locator('#jobs-rows tr', { hasText: imp.photo.issue + '\t' }).first().locator('td').nth(7).textContent().catch(() => null) };
+  jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td').nth(7).textContent().catch(() => null) };
 await pp.waitForTimeout(900); // the view settles on the jobs first
 await openTab(pp, '#photos-tab');
 await pp.locator('#photos-rows tr td').first().click();
@@ -577,7 +582,7 @@ imp.arrival = { found: await pp.evaluate(() => window.__spike.checkPhotos()) };
 imp.arrival.note = await pp.locator('#map-note').textContent();
 imp.arrival.freshPins = await pp.locator('.photo-pin.fresh').count();
 imp.arrival.row = await pp.locator('#photos-rows tr.arrived').innerText().catch(() => '');
-imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-12\t' }).first().locator('td').nth(7).textContent().catch(() => null);
+imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-12(?!\d)/ }).first().locator('td').nth(7).textContent().catch(() => null);
 imp.arrival.noReload = await pp.evaluate(() => window.__sameLoad === true);
 imp.arrival.again = await pp.evaluate(() => window.__spike.checkPhotos()); // nothing new the second time
 await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-arrived.png'), fullPage: true });
@@ -640,7 +645,7 @@ await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 50
 imp.clear.after = await card();
 imp.clear.countsAfter = await legendCounts();
 await openTab(pp, '#jobs-jump');
-imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-2\t' }).first().innerText().catch(() => '');
+imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-2(?!\d)/ }).first().innerText().catch(() => '');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-done.png'), fullPage: true });
 await pp.evaluate(() => { window.__spike.cleared = 0; window.__spike.openJob('LOCAL-3'); });
 imp.clear.second = { before: await card() };
@@ -683,7 +688,7 @@ const recheck = await pp.evaluate(() => {
   const job = jobs.find((j) => j.findings?.some((f) => f.layerId === 'ex-hazard-trees'));
   for (const f of job?.findings ?? []) if (f.layerId === 'ex-hazard-trees') f.featureName = 'Exercise: a name from before';
   localStorage.setItem('geo-jobs-local', JSON.stringify(jobs));
-  return { key: job?.key, jobs: jobs.length };
+  return { key: job?.key, jobs: jobs.filter((j) => j.geojson).length };
 });
 await pp.reload({ waitUntil: 'networkidle' });
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
@@ -770,12 +775,12 @@ imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend
 await pp.click('#jobs-jump');
 const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
 await lastRow.locator('button', { hasText: 'Delete' }).click();
-imp.del = { stillThere: await pp.locator('#jobs-rows tr').count() };
+imp.del = { stillThere: await pp.locator('#jobs-rows tr:not(.unplaced)').count() };
 await lastRow.locator('button', { hasText: 'Keep' }).click();
 await lastRow.locator('button', { hasText: 'Delete' }).click();
 await lastRow.locator('button.danger').click();
 await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
-imp.del.after = await pp.locator('#jobs-rows tr').count();
+imp.del.after = await pp.locator('#jobs-rows tr:not(.unplaced)').count();
 imp.del.msg = await pp.locator('#jobs-msg').textContent();
 // Field map: the line tool measures. A 3-4-5 line laid out on the grid (300 m east, 400 m north) reads 500 m.
 // Nothing is checked or saved, and the job-drawing tools are not offered here.
@@ -870,8 +875,10 @@ const checks = {
   'import: 27 work items are created, 24 on the map, with 4 links':
     /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
   'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
-  'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
+  'import: the same file cannot be imported twice': /already been imported: 27 work items/.test(imp.secondImportMsg ?? ''),
   'dark: in the Jira dark theme the page, buttons and text follow it': imp.dark.page === 'rgb(31, 31, 33)' && imp.dark.button === 'rgb(36, 37, 40)' && imp.dark.text === 'rgb(206, 207, 210)',
+  'jobs: with none yet, the tab says so and its Load the exercise button works': imp.noJobs.empty && !imp.noJobs.table && imp.exercise.jobs === 11,
+  'jobs: the 2 work items with no location are listed first, marked "Needs location"': imp.exercise.needs === 2 && imp.exercise.firstNeeds,
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
