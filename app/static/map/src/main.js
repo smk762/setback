@@ -23,6 +23,10 @@ document.addEventListener('securitypolicyviolation', (e) =>
 );
 
 const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
+// Follow Jira's light or dark theme: Forge then sets data-color-mode on <html>, and style.css swaps its colours.
+// Local runs take ?theme=dark, so the dark colours can be checked outside Jira.
+if (IN_FORGE) import('@forge/bridge').then(({ view }) => view.theme.enable()).catch(() => {});
+else if (new URLSearchParams(location.search).get('theme') === 'dark') document.documentElement.dataset.colorMode = 'dark';
 // Local runs stand in for a work item; add ?view=project to stand in for the project page instead.
 const LOCAL_PROJECT = !IN_FORGE && new URLSearchParams(location.search).get('view') === 'project';
 const status = document.getElementById('status');
