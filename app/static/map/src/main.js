@@ -353,7 +353,7 @@ const strokeOf = ({ style }) => ({ color: style.color, weight: style.weight, das
 const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.5 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.500L15 4zm3 5a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zm0 2a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></svg>';
 const PIN = window.matchMedia('(max-width: 640px)').matches ? [36, 36] : [26, 26]; // a bigger target for a finger
 // The photo buttons in the bar read "Add" and "Export" beside a camera.
-for (const id of ['photo-open', 'photo-export']) {
+for (const id of ['photo-open', 'photo-export', 'photos-add']) {
   const button = document.getElementById(id);
   button.innerHTML = `<span>${button.textContent}</span>${CAMERA}`;
   button.classList.add('with-icon');
@@ -1197,14 +1197,17 @@ const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString
 // Every photo on the map as a table: field photos first, then photos that came in with a layer. A row click
 // moves the map to the photo and opens it.
 const photosByIssue = new Map();
+document.getElementById('photos-add').addEventListener('click', () => document.getElementById('photo-open').click());
 function listPhotosUnderMap() {
   const photoRows = layers.flatMap((layer) => layer.features.filter((f) => f.properties?.photo).map((feature) => ({ layer, feature })))
     .sort((a, b) => Boolean(b.layer.photos) - Boolean(a.layer.photos));
   photosByIssue.clear();
   for (const { layer, feature } of photoRows) if (layer.photos) photosByIssue.set(feature.properties.workItem, (photosByIssue.get(feature.properties.workItem) ?? 0) + 1);
-  const section = document.getElementById('photos');
-  section.hidden = !photoRows.length;
-  document.getElementById('photos-tab').hidden = !photoRows.length;
+  // The tab stays when there are none: its panel says so and offers the same Add as the bar.
+  document.getElementById('photos').hidden = false;
+  document.getElementById('photos-tab').hidden = false;
+  document.getElementById('photos-empty').hidden = photoRows.length > 0;
+  document.getElementById('photos-table').hidden = !photoRows.length;
   const field = photoRows.filter((r) => r.layer.photos).length;
   document.getElementById('photos-title').textContent = `Photos on the map (${photoRows.length}${field < photoRows.length ? `: ${field} field photo${field === 1 ? '' : 's'}, ${photoRows.length - field} from layers` : ''})`;
   const cell = (text) => Object.assign(document.createElement('td'), { textContent: text || '–' });

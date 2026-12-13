@@ -148,7 +148,8 @@
       <section id="photos" role="tabpanel" hidden>
         <h2 id="photos-title">Photos on the map</h2>
         <p id="photos-msg" class="muted" role="status"></p>
-        <div class="table-wrap">
+        <p id="photos-empty" hidden>No photos on the map yet. <button type="button" id="photos-add" class="with-icon">Add a photo</button></p>
+        <div class="table-wrap" id="photos-table">
           <table>
             <thead><tr><th>Photo</th><th>Kind</th><th>Work item</th><th>Taken</th><th>Added by</th>
               <th>From <span class="tip end" tabindex="0" data-tip="Field photos are pictures attached to work items; they can be removed from the map or deleted here. Photos that came in with an uploaded layer belong to that layer and go when the layer is removed in Map data.">i</span></th><th></th></tr></thead>
