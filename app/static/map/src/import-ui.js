@@ -1,5 +1,6 @@
 // The register import on the project page: a dialog to choose the file, then a review under the map of what
-// each row becomes and where it goes, then the work items are created. The server parses the file; this only shows the result and collects choices.
+// each row becomes and where it goes, then the work items are created. The exercise skips the review: its rows
+// all have their suggested places, so one click creates the work items. The server parses the file; this only shows the result and collects choices.
 import exerciseCsv from '../../../demo/exercise-register.csv?raw'; // the scenario exercise, bundled so anyone can try the app with no files
 
 const EXERCISE_FILE = 'exercise-register.csv';
@@ -66,8 +67,10 @@ export function setupImport({ api, onImported }) {
     create.textContent = `Create ${plural(total, 'work item')}`;
   }
 
+  // The place a row gets unless someone picks another: its exact or likely name match, or none.
+  const suggested = (item) => item.candidates.find((c) => c.confidence === 'exact' || c.confidence === 'likely');
   function locationSelect(item) {
-    const best = item.candidates.find((c) => c.confidence === 'exact' || c.confidence === 'likely');
+    const best = suggested(item);
     const select = el('select', { ariaLabel: `Location for ${item.ref}` });
     select.dataset.ref = item.ref;
     select.append(el('option', { value: '', textContent: 'Place later' }));
@@ -76,9 +79,9 @@ export function setupImport({ api, onImported }) {
       for (const c of item.candidates) group.append(el('option', { value: c.assetId, textContent: `${c.name} (${c.confidence})` }));
       select.append(group);
     }
-    const suggested = new Set(item.candidates.map((c) => c.assetId));
+    const named = new Set(item.candidates.map((c) => c.assetId));
     const rest = el('optgroup', { label: 'All assets' });
-    for (const a of preview.assets) if (!suggested.has(a.id)) rest.append(el('option', { value: a.id, textContent: a.name }));
+    for (const a of preview.assets) if (!named.has(a.id)) rest.append(el('option', { value: a.id, textContent: a.name }));
     select.append(rest);
     select.value = best?.assetId ?? '';
     select.addEventListener('change', updateTally);
@@ -133,10 +136,28 @@ export function setupImport({ api, onImported }) {
     }
     readRegister(read, picked.name, () => picked.text());
   });
-  // The exercise goes through the same review as any register, so nothing is created on this click alone.
+  // The exercise is created straight away, each row at its suggested place. The count shows on the bar's
+  // "Load the exercise" button from the click on, so it is in view while the work items are made.
   for (const button of [exercise, exerciseInForm]) button.addEventListener('click', async () => {
-    await readRegister(button, EXERCISE_FILE, () => exerciseCsv);
-    if (!review.hidden) review.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    show(false);
+    review.hidden = true;
+    exercise.hidden = false;
+    busy(exercise, true);
+    exercise.textContent = 'Reading…';
+    say('Reading the exercise…');
+    try {
+      csv = exerciseCsv;
+      fileName = EXERCISE_FILE;
+      preview = await api('previewRegister', request());
+      if (preview.problems.length) return say(preview.problems.join(' '), true);
+      const picked = Object.fromEntries(preview.items.map((item) => [item.ref, suggested(item)?.assetId ?? null]));
+      await createAll(exercise, picked);
+    } catch (e) {
+      say(e?.message ?? String(e), true);
+    } finally {
+      busy(exercise, false);
+      exercise.textContent = 'Load the exercise';
+    }
   });
 
   // Back out of a review: nothing has been created at this point.
@@ -149,17 +170,29 @@ export function setupImport({ api, onImported }) {
 
   create.addEventListener('click', async () => {
     busy(create, true);
+    try {
+      await createAll(create, choices());
+    } finally {
+      busy(create, false);
+      if (preview) create.textContent = `Create ${plural(preview.items.length, 'work item')}`;
+    }
+  });
+
+  // Create the work items for the rows read, each at the place picked for it. The count shows on the button that
+  // started it. Errors are reported here; the caller only turns its button back on.
+  async function createAll(button, picked) {
     const total = preview.items.length;
+    const reviewing = !review.hidden;
     // The count shows on the button and in the line above the map, which is in view when the table is long.
     const progress = (done) => {
-      create.textContent = `Creating… ${done} / ${total}`;
+      button.textContent = `Creating… ${done} / ${total}`;
       say(`Creating work items… ${done} / ${total}`);
     };
     tally.textContent = 'Creating the work items and checking each location. Keep this page open until it finishes.';
     progress(0);
+    if (!reviewing) say(`Creating the ${plural(total, 'work item')} of the exercise… 0 / ${total}. Keep this page open until it finishes.`);
     // Sent a few rows at a time so the button can count up. The links go on last, once every key is known.
     const BATCH = 3;
-    const picked = choices();
     const result = { created: [], failed: [], links: 0, linksFailed: 0, workType: '' };
     try {
       for (let start = 0; start < total; start += BATCH) {
@@ -175,7 +208,7 @@ export function setupImport({ api, onImported }) {
         result.leftOut = part.leftOut;
         progress(Math.min(start + BATCH, total));
       }
-      create.textContent = 'Adding links…';
+      button.textContent = 'Adding links…';
       const keys = Object.fromEntries(result.created.map((c) => [c.ref, c.key]));
       Object.assign(result, await api('linkRegister', { ...request(), keys }).catch(() => ({ links: 0, linksFailed: -1 })));
       const made = result.created;
@@ -200,13 +233,12 @@ export function setupImport({ api, onImported }) {
         ? `Stopped after ${plural(made, 'work item')} (${result.created[0].key} to ${result.created.at(-1).key}): ${e?.message ?? e}. The rest were not created, and this file now counts as imported.`
         : `Not created: ${e?.message ?? e}`;
       say(text, true);
-      updateTally();
-      tally.className = 'bad';
-      tally.textContent = text;
+      if (reviewing) {
+        updateTally();
+        tally.className = 'bad';
+        tally.textContent = text;
+      }
       if (made) await onImported().catch(() => {});
-    } finally {
-      busy(create, false);
-      if (preview) create.textContent = `Create ${plural(preview.items.length, 'work item')}`;
     }
-  });
+  }
 }

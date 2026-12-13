@@ -172,7 +172,8 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   photos, then burnt area and regrowth monitoring, which start off), and Loaded data for what an administrator adds.
   Heritage is two entries (user, 13 Dec 2026): Historic heritage (the register's historic places) and Cultural heritage (the consult area), in one colour. Relief stays on and is not in the legend. No
   bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
-  fences a register row is placed on are import shapes only. The legend starts folded. The bundled register has 13
+  fences a register row is placed on are import shapes only. The legend starts folded. "Load the exercise" creates
+  its work items in one click with no review (user, 13 Dec 2026); a register file still goes through the review. The bundled register has 13
   rows; the 27-row original is `app/test/fixtures/register-27.csv` for the tests.
 - **Heritage data:** people cannot plan around what is not on their map, so nothing protective is silently dropped.
   - Historic places are an ordinary named layer.
@@ -183,6 +184,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
     sent to a browser (`publicLayers` excludes it; `npm run check:size` fails if one reaches the UI bundle).
   - Publicly visible places such as communities and occupied land are ordinary visible layers with a
     "contact before entry" rule.
+- **Theme:** the Custom UI follows Jira's light or dark theme (`view.theme.enable()`; colours are variables in
+  `style.css`, and `?theme=dark` shows the dark set locally). Screenshots for the docs and the video are taken in the
+  dark theme. The map tiles keep their own colours. (User, 13 Dec 2026.)
 - **Two devices:** field screens (adding a photo, looking at a job on the map) are designed for a phone first: one
   column, touch targets of at least 44 px, 16 px text in fields. Office screens (register import, tables, Map data,
   Layer styles) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.

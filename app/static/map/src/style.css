@@ -6,28 +6,61 @@
   --warn: #b26a00;
   --ok: #216e4e;
   --line: #dfe1e6;
+  --info: var(--info);
+  --surface: #fff;        /* cards, inputs, the open tab */
+  --surface-2: var(--surface-2);   /* table heads, findings, thumbnails */
+  --surface-3: var(--surface-3);
+  --hover: var(--hover);
+  --input-line: var(--input-line);
+  --empty: var(--empty);       /* where a picture or the map has not drawn yet */
+  --primary: var(--primary);
+  --on-primary: #fff;
+  --note-bg: var(--note-bg);
+  color-scheme: light;
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--fg);
+}
+/* Jira's dark theme: Forge sets data-color-mode on <html> once the app asks for the theme (main.js). The map's
+   tiles and the controls on it keep their own colours; everything around the map follows Jira. */
+html[data-color-mode='dark'] {
+  --bg: #1f1f21;
+  --fg: #cecfd2;
+  --muted: #96999e;
+  --block: #fd9891;
+  --warn: #fbc828;
+  --ok: #7ee2b8;
+  --line: #3d3f43;
+  --info: #a9abaf;
+  --surface: #242528;
+  --surface-2: #2b2c2f;
+  --surface-3: #303134;
+  --hover: #1c2b42;
+  --input-line: #505258;
+  --empty: #2b2c2f;
+  --primary: #669df1;
+  --on-primary: #1f1f21;
+  --note-bg: #332e1b;
+  color-scheme: dark;
 }
 html, body { margin: 0; height: 100%; background: var(--bg); }
 #app { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 /* Full-width map, findings underneath. Fixed px height: Forge auto-sizes the iframe to content, so vh would feed back. */
-#map { height: 440px; background: #e8eef2; }
+#map { height: 440px; background: var(--empty); }
 #panel { padding: 10px 14px 4px; border-top: 1px solid var(--line); }
 #panel header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-content: space-between; }
 #panel h2 { font-size: 15px; margin: 0; }
 #hint { margin: 6px 0; color: var(--muted); }
 #findings { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
 #findings:empty { display: none; }
-#findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid; background: #f7f8f9; }
+#findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid; background: var(--surface-2); }
 #findings li.block { border-color: var(--block); }
 #findings li.warn { border-color: var(--warn); }
-#findings li.info { border-color: #44546f; }
+#findings li.info { border-color: var(--info); }
 #findings li.ok { border-color: var(--ok); }
 #findings .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 #findings li.block .rule { color: var(--block); }
 #findings li.warn .rule { color: var(--warn); }
-#findings li.info .rule { color: #44546f; }
+#findings li.info .rule { color: var(--info); }
 #findings li.ok .rule { color: var(--ok); }
 .muted { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
@@ -56,8 +89,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
 #app #map-bar button[role='tab'] { margin-bottom: -1px; border-radius: 4px 4px 0 0; border-color: transparent; background: none; color: var(--muted); }
-#app #map-bar button[role='tab']:hover { color: var(--fg); background: #f7f8f9; }
-#app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) #fff; background: #fff; color: var(--fg); font-weight: 600; }
+#app #map-bar button[role='tab']:hover { color: var(--fg); background: var(--surface-2); }
+#app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) var(--surface); background: var(--surface); color: var(--fg); font-weight: 600; }
 #app .tab-off { display: none !important; }
 #styles { padding: 8px 14px 10px; }
 #styles > div { display: grid; gap: 10px; }
@@ -70,7 +103,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Register import: the form is a dialog over the page; the review table sits directly under the map. */
 #app { position: relative; }
 .modal { position: absolute; inset: 0; z-index: 2000; background: rgba(9, 30, 66, .45); }
-.modal .card { position: relative; box-sizing: border-box; width: min(440px, calc(100% - 32px)); margin: 48px auto 0; padding: 16px 18px; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(9, 30, 66, .35); display: grid; gap: 10px; }
+.modal .card { position: relative; box-sizing: border-box; width: min(440px, calc(100% - 32px)); margin: 48px auto 0; padding: 16px 18px; border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(9, 30, 66, .35); display: grid; gap: 10px; }
 .modal .card p { margin: 0; }
 .modal .card p:empty { display: none; }
 .modal .close { position: absolute; top: 8px; right: 8px; border: 0 !important; background: none !important; font-size: 20px !important; line-height: 1; padding: 2px 8px !important; }
@@ -80,11 +113,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; }
 #reg-review .controls { margin-top: 8px; align-items: center; }
 #import label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
-#app input, #app select, #app button { font: inherit; color: var(--fg); padding: 4px 6px; border: 1px solid #b3b9c4; border-radius: 4px; background: #fff; }
+#app input, #app select, #app button { font: inherit; color: var(--fg); padding: 4px 6px; border: 1px solid var(--input-line); border-radius: 4px; background: var(--surface); }
 #import input[type='number'] { width: 5em; }
 #import input[type='file'] { width: 100%; box-sizing: border-box; }
 #app button { cursor: pointer; padding: 5px 12px; }
-#app button.primary { background: #0c66e4; border-color: #0c66e4; color: #fff; }
+#app button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 #app button:disabled { opacity: 0.6; cursor: default; }
 #app button.busy::before {
   content: ''; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 6px; vertical-align: -1px;
@@ -95,7 +128,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #reg-review .table-wrap, #jobs .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
 #app table { border-collapse: collapse; width: 100%; font-size: 13px; }
 #app th, #app td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-#app th { position: sticky; top: 0; z-index: 2; background: #f7f8f9; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+#app th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
 #reg-review td:nth-child(1), #reg-review td:nth-child(3), #reg-review td:nth-child(6) { white-space: nowrap; }
 #reg-review td select { max-width: 240px; }
 .risk { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #fff; background: #626f86; }
@@ -139,18 +172,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Search box on the map. */
 .geo-search { position: relative; width: 230px; }
 .geo-search input { width: 100%; box-sizing: border-box; padding: 6px 8px !important; border: 2px solid rgba(0, 0, 0, .2) !important; border-radius: 4px; background-clip: padding-box !important; }
-.geo-search ul { list-style: none; margin: 2px 0 0; padding: 0; max-height: 260px; overflow-y: auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+.geo-search ul { list-style: none; margin: 2px 0 0; padding: 0; max-height: 260px; overflow-y: auto; background: var(--surface); border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
 .geo-search ul:empty { display: none; }
 .geo-search li { padding: 5px 8px; cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--line); }
-.geo-search li:hover, .geo-search li.active { background: #e9f2ff; }
+.geo-search li:hover, .geo-search li.active { background: var(--hover); }
 .geo-search li small { display: block; color: var(--muted); }
 
 /* Info tool and its dialog over the map. */
 .info-tool a { font: 700 17px/30px Georgia, serif; text-align: center; color: #172b4d; }
-.info-tool a.on { background: #0c66e4; color: #fff; }
+.info-tool a.on { background: var(--primary); color: var(--on-primary); }
 #map.info-mode, #map.info-mode .leaflet-interactive { cursor: help; }
 #info-dialog { position: absolute; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; background: rgba(9, 30, 66, .35); cursor: default; }
-#info-dialog .card { position: relative; box-sizing: border-box; width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; padding: 14px 16px; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(9, 30, 66, .35); font-size: 13px; }
+#info-dialog .card { position: relative; box-sizing: border-box; width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; padding: 14px 16px; border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(9, 30, 66, .35); font-size: 13px; }
 #info-dialog h3 { margin: 0 28px 2px 0; font-size: 15px; }
 #info-dialog h4 { margin: 0; font-size: 14px; }
 #info-dialog section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -166,9 +199,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs h2 { font-size: 13px; margin: 0 0 6px; }
 #jobs .table-wrap { max-height: 300px; }
 #jobs tbody tr { cursor: pointer; }
-#jobs tbody tr:hover, #jobs tbody tr:focus { background: #e9f2ff; outline: none; }
+#jobs tbody tr:hover, #jobs tbody tr:focus { background: var(--hover); outline: none; }
 #jobs td.nowrap, #jobs td:first-child { white-space: nowrap; }
-.check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #fff; background: var(--ok); }
+.check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--on-primary); background: var(--ok); }
 .check.blocked { background: var(--block); }
 .check.warn { background: var(--warn); }
 /* Layer style editor */
@@ -198,10 +231,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs p { margin: 0 0 6px; }
 #jobs td:last-child { white-space: nowrap; text-align: right; }
 #jobs td button { padding: 2px 8px !important; font-size: 12px !important; }
-#jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; margin-right: 4px; }
+#jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; margin-right: 4px; }
 /* Field photos */
 #photo-form { display: flex; gap: 12px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-#photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: #e8eef2; flex: none; }
+#photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--empty); flex: none; }
 #photo-form img:not([src]) { visibility: hidden; }
 #photo-form .fields { flex: 1; min-width: 0; }
 #photo-form p { margin: 0 0 6px; }
@@ -211,26 +244,26 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .photo-pin { width: 22px; height: 22px; border-radius: 5px; border: 2px solid #fff; background: #0b5cad; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); display: grid; place-items: center; cursor: pointer; }
 .photo-pin svg { width: 14px; height: 14px; fill: #fff; }
 .photo-pin.new { background: #c2410c; }
-#info-dialog img.photo { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 4px; background: #e8eef2; margin: 6px 0; }
+#info-dialog img.photo { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 4px; background: var(--empty); margin: 6px 0; }
 #info-dialog section button { margin-top: 4px; font-size: 12px !important; padding: 2px 8px !important; }
 #map.placing, #map.placing .leaflet-interactive { cursor: crosshair; }
 #data p[role='status'] { margin: 0; }
 #data p[role='status']:empty { display: none; }
 #info-dialog .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 #info-dialog .actions p { flex-basis: 100%; margin: 0; }
-#info-dialog button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
+#info-dialog button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
 /* Photos table under the map */
 #photos { padding: 8px 14px; }
 #photos h2 { font-size: 13px; margin: 0 0 6px; }
 #photos p:empty { display: none; }
 #photos .table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 #photos tbody tr { cursor: pointer; }
-#photos tbody tr:hover, #photos tbody tr:focus { background: #e9f2ff; outline: none; }
+#photos tbody tr:hover, #photos tbody tr:focus { background: var(--hover); outline: none; }
 #photos td:last-child { white-space: nowrap; }
 #photos .actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 #photos .actions p { flex-basis: 100%; margin: 0; white-space: normal; }
 #photos td button { padding: 2px 8px !important; font-size: 12px !important; }
-#photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: #fff !important; }
+#photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
 
 /* Choosing a photo: the button to choose again, for a phone. On a wide screen the file chooser is enough. */
 #photo-form .source { margin-bottom: 6px; }
@@ -250,7 +283,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #legend, #styles, #jobs, #photos { order: 4; }
   #panel { order: 5; }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
-  #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
+  #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
   #bar #reg-msg { flex-basis: 100%; }
   #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
 
@@ -281,7 +314,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* Enlarged map: full screen where the browser allows it, otherwise a tall map that fills the screen's height. */
 .enlarge-tool a { font-size: 18px; line-height: 30px; text-align: center; color: #172b4d; }
-.enlarge-tool a.on { background: #0c66e4; color: #fff; }
+.enlarge-tool a.on { background: var(--primary); color: var(--on-primary); }
 #map.tall { margin: 0; }
 #map:fullscreen { margin: 0; width: 100%; height: 100% !important; }
 
@@ -306,9 +339,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app button.icon svg { width: 20px; height: 20px; fill: currentColor; display: block; }
 #app .field-actions { display: flex; flex-direction: column; gap: 10px; }
 #app .leaflet-bottom .field-actions { margin: 0 0 26px 10px; }
-#app .field-actions button.icon { width: 48px; height: 48px; padding: 0; border: 2px solid rgba(0, 0, 0, .2); border-radius: 6px; background: #fff; background-clip: padding-box; color: #172b4d; }
+#app .field-actions button.icon { width: 48px; height: 48px; padding: 0; border: 2px solid rgba(0, 0, 0, .2); border-radius: 6px; background: var(--surface); background-clip: padding-box; color: var(--fg); }
 #app .field-actions button.icon svg { width: 26px; height: 26px; }
-#app .field-actions #photo-open { width: 60px; height: 60px; border-radius: 50%; border-color: #0c66e4; background: #0c66e4; color: #fff; box-shadow: 0 2px 6px rgba(9, 30, 66, .35); }
+#app .field-actions #photo-open { width: 60px; height: 60px; border-radius: 50%; border-color: var(--primary); background: var(--primary); color: var(--on-primary); box-shadow: 0 2px 6px rgba(9, 30, 66, .35); }
 #app .field-actions #photo-open svg { width: 30px; height: 30px; }
 #app .field-actions button[hidden] { display: none; }
 #app .field-actions #navigate:not([hidden]) { display: inline-grid; }
@@ -329,7 +362,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field .chips button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* One primary button; Cancel is quiet. */
 #app.field #photo-cancel { border-color: transparent !important; background: none !important; color: var(--muted) !important; text-decoration: underline; }
-#app.field .chips button[aria-pressed='true'] { background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
+#app.field .chips button[aria-pressed='true'] { background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
 /* Placing a photo in field view: a pin fixed over the middle of the map; the map moves under it. */
 #app.field #map.placing::after {
   content: ''; position: absolute; left: 50%; top: 50%; z-index: 900; width: 30px; height: 30px; margin: -30px 0 0 -15px; pointer-events: none;
@@ -346,12 +379,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* A photo that has just arrived: its pin pulses for a while, and its table row is tinted. */
 .photo-pin.fresh { animation: arrive 1.4s ease-out 6; }
 @keyframes arrive { 0% { box-shadow: 0 0 0 0 rgba(12, 102, 228, .7); } 100% { box-shadow: 0 0 0 22px rgba(12, 102, 228, 0); } }
-#photos tr.arrived { background: #e9f2ff; }
+#photos tr.arrived { background: var(--hover); }
 /* A work item's own photos, beside its findings. */
 #item-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 8px 0; }
 #item-photos .rule { flex-basis: 100%; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-#item-photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; max-width: 340px; background: #f7f8f9 !important; }
-#item-photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: #e8eef2; }
+#item-photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; max-width: 340px; background: var(--surface-2) !important; }
+#item-photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: var(--empty); }
 #item-photos .thumb span { font-size: 12px; color: var(--muted); }
 #item-photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
 #app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
@@ -361,21 +394,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Job card: verdict first, then the findings as on a work item, then photos from the field. */
 #info-dialog .card.job h3 { font-size: 15px; line-height: 1.35; }
 #info-dialog .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-#info-dialog .badges .plain { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; background: #f1f2f4; color: var(--fg); }
+#info-dialog .badges .plain { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; background: var(--surface-3); color: var(--fg); }
 #info-dialog .verdict { margin: 8px 0; font-weight: 600; }
 #info-dialog .verdict.blocked { color: var(--block); }
 #info-dialog .verdict.warn { color: var(--warn); }
 #info-dialog .verdict.clear { color: var(--ok); }
 #info-dialog ul.findings { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
-#info-dialog ul.findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid #44546f; background: #f7f8f9; }
+#info-dialog ul.findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid var(--info); background: var(--surface-2); }
 #info-dialog ul.findings li.block { border-color: var(--block); }
 #info-dialog ul.findings li.warn { border-color: var(--warn); }
 #info-dialog ul.findings .rule, #info-dialog .photos .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 #info-dialog ul.findings li.block .rule { color: var(--block); }
 #info-dialog ul.findings li.warn .rule { color: var(--warn); }
 #info-dialog .photos { display: grid; gap: 6px; margin-top: 10px; }
-#info-dialog .photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; background: #f7f8f9 !important; margin: 0; }
-#info-dialog .photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: #e8eef2; }
+#info-dialog .photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; background: var(--surface-2) !important; margin: 0; }
+#info-dialog .photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: var(--empty); }
 #info-dialog .photos .thumb span { font-size: 12px; color: var(--muted); }
 #info-dialog .photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
 #map-note.link { pointer-events: auto; cursor: pointer; text-decoration: underline; }
@@ -387,10 +420,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .clearance { margin-top: 6px; display: grid; gap: 6px; justify-items: start; }
 .clearance p { margin: 0; }
 .clearance .evidence { display: grid; gap: 4px; width: 100%; }
-.clearance .evidence label { display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
-.clearance .evidence img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: #e8eef2; flex: none; }
+.clearance .evidence label { display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); cursor: pointer; }
+.clearance .evidence img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--empty); flex: none; }
 .clearance input[type='text'] { width: 100%; box-sizing: border-box; }
-.clearance button.primary { background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
+.clearance button.primary { background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
 
 /* The product name, small, at the start of the bar. */
 #brand { font-weight: 700; font-size: 14px; letter-spacing: .01em; color: var(--fg); margin-right: 4px; }
@@ -407,8 +440,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .leaflet-tooltip.job-label.warn { border-color: #b26a00; }
 .label-swatch { flex: none; padding: 0 3px; border: 1.5px solid #626f86; border-radius: 3px; background: #fff; font: 600 9px/1.5 system-ui, sans-serif; color: #172b4d; }
 #recheck-msg { margin-left: 8px; font-weight: 400; font-size: 12px; }
-#recheck-msg.bad { color: #ae2a19; }
+#recheck-msg.bad { color: var(--block); }
 
 /* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
-#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid #b26a00; background: #fff7e6; color: #172b4d; font-size: 13px; }
+#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--note-bg); color: var(--fg); font-size: 13px; }
 #app.field #sequence { font-size: 16px; }

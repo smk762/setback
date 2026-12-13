@@ -339,12 +339,34 @@ await pp.screenshot({ path: shot.replace(/\.png$/, '-import-review.png'), fullPa
 await pp.click('#reg-cancel');
 imp.exerciseShown = await pp.locator('#exercise-load').isVisible();
 imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg: await pp.locator('#reg-msg').textContent() };
-// The bundled exercise reads with no file chosen. Back out of it too: the rest of the check imports the 27-row
-// fixture, which covers more of the import (likely matches, rows with no match, four links).
-await pp.click('#exercise-load');
-await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
-imp.exerciseRows = await pp.locator('#reg-rows tr').count();
-await pp.click('#reg-cancel');
+// The bundled exercise is created in one click, with no review, in a fresh page so its jobs stay out of the rest of
+// the check (which imports the 27-row fixture: likely matches, rows with no match, four links).
+{
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, locale: 'en-AU' });
+  const ep = await ctx.newPage();
+  if (NO_TILES) await ep.route('**/*.pmtiles', (r) => r.abort());
+  await ep.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+  await ep.evaluate(() => {
+    const button = document.getElementById('exercise-load');
+    window.__seen = [];
+    new MutationObserver(() => window.__seen.push(button.textContent)).observe(button, { childList: true, characterData: true, subtree: true });
+  });
+  await ep.click('#exercise-load');
+  await ep.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 10000 }).catch(() => {});
+  imp.exercise = await ep.evaluate(() => ({
+    seen: window.__seen, jobs: window.__spike.projectJobs, msg: document.getElementById('reg-msg').textContent,
+    reviewHidden: document.getElementById('reg-review').hidden, buttonHidden: document.getElementById('exercise-load').hidden,
+  }));
+  // Jira's dark theme (?theme=dark stands in for it locally): the page, tables and inputs go dark, the map does not.
+  await ep.goto(new URL('?view=project&theme=dark', url).href, { waitUntil: 'networkidle' });
+  await ep.screenshot({ path: shot.replace(/\.png$/, '-dark.png'), fullPage: true });
+  imp.dark = await ep.evaluate(() => ({
+    page: getComputedStyle(document.body).backgroundColor,
+    button: getComputedStyle(document.getElementById('data-open') ?? document.getElementById('photo-open')).backgroundColor,
+    text: getComputedStyle(document.getElementById('app')).color,
+  }));
+  await ctx.close();
+}
 await pp.click('#reg-open');
 await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
 await pp.click('#reg-read');
@@ -844,7 +866,9 @@ const checks = {
     /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
   'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
   'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
-  'exercise: the bundled 13-row register loads with no file, and the button goes once there are jobs': imp.exerciseShown && imp.exerciseRows === 13 && imp.exerciseHiddenAfter,
+  'dark: in the Jira dark theme the page, buttons and text follow it': imp.dark.page === 'rgb(31, 31, 33)' && imp.dark.button === 'rgb(36, 37, 40)' && imp.dark.text === 'rgb(206, 207, 210)',
+  'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
+    && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
