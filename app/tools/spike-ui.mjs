@@ -357,6 +357,11 @@ imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg:
     seen: window.__seen, jobs: window.__spike.projectJobs, msg: document.getElementById('reg-msg').textContent,
     reviewHidden: document.getElementById('reg-review').hidden, buttonHidden: document.getElementById('exercise-load').hidden,
   }));
+  // With no photos yet, the Photos tab is still there; its panel says so and its button opens Add photo.
+  await openTab(ep, '#photos-tab');
+  imp.noPhotos = { empty: await ep.locator('#photos-empty').isVisible(), table: await ep.locator('#photos-table').isVisible() };
+  await ep.click('#photos-add');
+  imp.noPhotos.formOpen = await ep.locator('#photo-form').isVisible();
   // Jira's dark theme (?theme=dark stands in for it locally): the page, tables and inputs go dark, the map does not.
   await ep.goto(new URL('?view=project&theme=dark', url).href, { waitUntil: 'networkidle' });
   await ep.screenshot({ path: shot.replace(/\.png$/, '-dark.png'), fullPage: true });
@@ -867,6 +872,7 @@ const checks = {
   'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
   'import: the same file cannot be imported twice': /already been imported: 24 work items/.test(imp.secondImportMsg ?? ''),
   'dark: in the Jira dark theme the page, buttons and text follow it': imp.dark.page === 'rgb(31, 31, 33)' && imp.dark.button === 'rgb(36, 37, 40)' && imp.dark.text === 'rgb(206, 207, 210)',
+  'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),

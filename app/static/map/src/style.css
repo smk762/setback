@@ -445,3 +445,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
 #sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--note-bg); color: var(--fg); font-size: 13px; }
 #app.field #sequence { font-size: 16px; }
+/* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
+   a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
+html[data-color-mode='dark'] #legend .key > svg, html[data-color-mode='dark'] #styles td svg { background: #e8eef2; border-radius: 3px; }
+#photos-empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }
