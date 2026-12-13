@@ -18,7 +18,7 @@ import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } fr
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
-import { MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, registerLabel } from './import/create.js';
+import { EXERCISE_LABEL, MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -623,6 +623,36 @@ resolver.define('deleteWorkItem', async ({ payload, context }) => {
   return { deleted: key };
 });
 
+/**
+ * "Clear exercise data": delete this project's work items from the bundled exercise register, a few per call so a
+ * call stays inside the time limit; the page calls again while some remain. Deleted as the user, so Jira's Delete
+ * issues permission applies. Their saved checks and photo records go too. Nothing else is touched.
+ */
+const CLEAR_BATCH = 8;
+resolver.define('clearExercise', async ({ context }) => {
+  const project = projectOf(context);
+  if (!project?.id) throw new Error('Open the Field map of a project first.');
+  const jql = `project = ${Number(project.id)} AND labels = "${EXERCISE_LABEL}" ORDER BY key ASC`;
+  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=project&maxResults=${CLEAR_BATCH + 1}`);
+  if (!res.ok) throw new Error(`Jira could not find the exercise work items (HTTP ${res.status}).`);
+  const issues = ((await res.json()).issues ?? []).filter((i) => String(i.fields?.project?.id) === String(project.id));
+  const deleted = [];
+  for (const issue of issues.slice(0, CLEAR_BATCH)) {
+    const del = await jira(route`/rest/api/3/issue/${issue.id}`, { method: 'DELETE' });
+    if (del.status === 403 || del.status === 401) throw new Error('You need the Delete issues permission in this project.');
+    if (del.status === 404) continue; // already gone; the search can list a deleted work item for a moment
+    if (!del.ok) throw new Error(`Jira did not delete ${issue.key} (HTTP ${del.status}).`);
+    await kvs.delete(storageKey(issue.id));
+    deleted.push(String(issue.id));
+  }
+  if (deleted.length) {
+    const photos = await projectPhotos(context);
+    const kept = photos.filter((p) => !deleted.includes(String(p.issueId)));
+    if (kept.length !== photos.length) await kvs.set(photosKey(project.id), { items: kept });
+  }
+  return { deleted: deleted.length, more: issues.length > CLEAR_BATCH };
+});
+
 /** Every job in the project that has a location, for the project map. */
 resolver.define('listJobs', async ({ context }) => {
   const project = projectOf(context);
@@ -630,7 +660,7 @@ resolver.define('listJobs', async ({ context }) => {
   // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
   // those come back with no geojson and status "unplaced", so the table can say a location is needed.
   const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
-  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
+  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,labels&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
   if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
   const issues = ((await res.json()).issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
@@ -642,6 +672,7 @@ resolver.define('listJobs', async ({ context }) => {
         key: i.key,
         url: origin ? `${origin}/browse/${i.key}` : null,
         summary: i.fields?.summary,
+        exercise: (i.fields?.labels ?? []).includes(EXERCISE_LABEL),
         workflowStatus: i.fields?.status?.name,
         dueDate: i.fields?.duedate ?? null,
         status: job.status,

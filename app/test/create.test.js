@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRegister } from '../src/import/register.js';
-import { REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, registerLabel } from '../src/import/create.js';
+import { EXERCISE_LABEL, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, registerLabel } from '../src/import/create.js';
 import { assetIndex, registerAssets } from '../src/geo/layers/exercise-assets.js';
 import { isJqlReserved } from '../src/jql-reserved.js';
 
@@ -10,6 +10,11 @@ const csv = readFileSync(new URL('./fixtures/register-27.csv', import.meta.url),
 const { items } = readRegister(csv, { assessmentDate: '2026-12-04', assets: assetIndex });
 const by = Object.fromEntries(items.map((i) => [i.ref, i]));
 const ctx = { projectId: 10202, issueTypeId: 10203, label: 'reg-0a1b2c3d', registerName: 'exercise-register.csv', assessmentDate: '2026-12-04', checked: null };
+
+test('EXERCISE_LABEL is the label of the bundled exercise register', async () => {
+  const exercise = readFileSync(new URL('../demo/exercise-register.csv', import.meta.url), 'utf8');
+  assert.equal(await registerLabel(exercise), EXERCISE_LABEL);
+});
 
 test('registerLabel is stable for a file and differs when the file changes', async () => {
   const a = await registerLabel(csv);

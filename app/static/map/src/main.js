@@ -161,7 +161,12 @@ async function api(name, payload) {
   // Local stand-ins for the register import: same parsing and checks, with made-up work item keys.
   const readLocal = (p) => local.reg.readRegister(p.csv, { assessmentDate: p.assessmentDate, asapDays: p.asapDays, assets: local.assets.assetIndex });
   if (name === 'previewRegister') return { ...readLocal(payload), assets: local.assets.assetIndex };
-  if (name === 'listJobs') return localJobs.read().map((j) => ({ ...j, findings: localNamed(j.findings) }));
+  if (name === 'clearExercise') {
+    const gone = new Set(localJobs.read().filter((j) => j.label === local.make.EXERCISE_LABEL).slice(0, 8).map((j) => j.key));
+    localJobs.write(localJobs.read().filter((j) => !gone.has(j.key)));
+    return { deleted: gone.size, more: localJobs.read().some((j) => j.label === local.make.EXERCISE_LABEL) };
+  }
+  if (name === 'listJobs') return localJobs.read().map((j) => ({ ...j, exercise: j.label === local.make.EXERCISE_LABEL, findings: localNamed(j.findings) }));
   if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
@@ -1621,6 +1626,48 @@ async function recheckJobs() {
 }
 document.getElementById('jobs-recheck').addEventListener('click', recheckJobs);
 
+// Clear exercise data: delete the work items the exercise created, after one more press to confirm. The server
+// deletes a few per call; the page calls again while some remain, and then lists the jobs again.
+let exerciseCount = 0;
+const clearButton = document.getElementById('exercise-clear');
+const keepButton = document.getElementById('exercise-keep');
+function resetClear() {
+  clearButton.hidden = !exerciseCount;
+  clearButton.classList.remove('danger', 'busy');
+  clearButton.disabled = false;
+  clearButton.textContent = 'Clear exercise data';
+  keepButton.hidden = true;
+}
+keepButton.addEventListener('click', resetClear);
+clearButton.addEventListener('click', async () => {
+  if (!clearButton.classList.contains('danger')) {
+    clearButton.classList.add('danger');
+    clearButton.textContent = `Delete ${exerciseCount} exercise work item${exerciseCount === 1 ? '' : 's'}`;
+    keepButton.hidden = false;
+    return;
+  }
+  const msg = document.getElementById('recheck-msg');
+  keepButton.hidden = true;
+  clearButton.disabled = true;
+  clearButton.classList.add('busy');
+  let done = 0;
+  try {
+    for (let round = 0; round < 20; round += 1) {
+      clearButton.textContent = `Deleting… ${done} / ${exerciseCount}`;
+      const { deleted, more } = await api('clearExercise');
+      done += deleted;
+      if (!more || !deleted) break;
+    }
+    msg.className = 'muted';
+    msg.textContent = `Deleted ${done} exercise work item${done === 1 ? '' : 's'} from Jira, with their photos.`;
+  } catch (e) {
+    msg.className = 'bad';
+    msg.textContent = `${done ? `Deleted ${done}, then stopped` : 'Nothing was deleted'}: ${e?.message ?? e}`;
+  }
+  await showProjectJobs({ keepView: true }).catch(() => {});
+  resetClear();
+});
+
 async function showProjectJobs({ keepView = false } = {}) {
   const all = await api('listJobs');
   projectJobs = all.filter((j) => j.geojson);
@@ -1628,6 +1675,8 @@ async function showProjectJobs({ keepView = false } = {}) {
   spike.projectJobs = projectJobs.length;
   spike.unplacedJobs = unplacedJobs.length;
   document.getElementById('exercise-load').hidden = all.length > 0;
+  exerciseCount = all.filter((j) => j.exercise).length;
+  resetClear();
   for (const update of countLabels) update(projectJobs);
   const bounds = drawJobs();
   if (bounds.isValid() && !keepView) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });

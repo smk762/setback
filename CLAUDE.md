@@ -173,7 +173,9 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   Heritage is two entries (user, 13 Dec 2026): Historic heritage (the register's historic places) and Cultural heritage (the consult area), in one colour. Relief stays on and is not in the legend. No
   bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
   fences a register row is placed on are import shapes only. The legend starts folded. "Load the exercise" creates
-  its work items in one click with no review (user, 13 Dec 2026); a register file still goes through the review. The bundled register has 13
+  its work items in one click with no review (user, 13 Dec 2026); a register file still goes through the review.
+  "Clear exercise data" in the Jobs tab deletes, as the user, only the work items carrying the exercise register's
+  label (`EXERCISE_LABEL` in `src/import/create.js`, tested against the CSV) and their photo records. The bundled register has 13
   rows; the 27-row original is `app/test/fixtures/register-27.csv` for the tests.
 - **Heritage data:** people cannot plan around what is not on their map, so nothing protective is silently dropped.
   - Historic places are an ordinary named layer.
