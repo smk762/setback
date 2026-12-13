@@ -252,6 +252,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
   #bar #reg-msg { flex-basis: 100%; }
+  #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
 
   #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
   #photo-form img { width: 100%; height: 200px; }
@@ -322,8 +323,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #photo-form #photo-save { min-height: 56px; font-size: 17px !important; font-weight: 600; }
 #app.field #photo-kind { display: none; }
 .chips { display: none; }
-#app.field .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-#app.field .chips button { flex: 1 1 30%; min-height: 44px; }
+/* Kind buttons in even rows of two; an odd one out takes the whole last row. */
+#app.field .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#app.field .chips button { min-height: 44px; }
+#app.field .chips button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* One primary button; Cancel is quiet. */
+#app.field #photo-cancel { border-color: transparent !important; background: none !important; color: var(--muted) !important; text-decoration: underline; }
 #app.field .chips button[aria-pressed='true'] { background: #0c66e4 !important; border-color: #0c66e4 !important; color: #fff !important; }
 /* Placing a photo in field view: a pin fixed over the middle of the map; the map moves under it. */
 #app.field #map.placing::after {
