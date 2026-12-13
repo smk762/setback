@@ -135,7 +135,7 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
 - **Detection is deterministic:** no LLM in the checks. Every finding cites the layer, the feature and the measured
   distance, overlap area or length. Rovo and MCP only explain and query.
 - **Clearing a block:** a finding is never edited or deleted. A block from a layer marked `clearable` (only the
-  "Tree fall hazard" zones of fire-damaged trees in the demo) can be cleared by a person on a field photo from that work item; the
+  "Tree fall hazard" zones of fire-damaged trees in the demo) can be cleared by a person on a field photo from that work item, of the kind the layer names (`clearKind`: an "Assessment" photo for the tree fall zones; #42, 13 Dec 2026); the
   clearance records who, when and which photo, is signed by a comment on the work item, and can be withdrawn. It is
   dropped when the job's shape changes. Consult areas, heritage and cordons are never clearable.
 - **Stale results:** a saved job keeps the findings from its last check. The dispatch gate checks the saved shape

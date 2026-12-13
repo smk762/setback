@@ -5,6 +5,7 @@
 // A clearance does not survive a change of the job's shape, because the finding it answered is recomputed.
 // Pure functions: no Forge imports.
 import { FORMER_USER } from './personal-data.js';
+import { KIND_LABEL } from './photos.js';
 
 const same = (f, ref) => f.layerId === ref?.layerId && (f.featureName ?? null) === (ref?.featureName ?? null) && (f.part ?? null) === (ref?.part ?? null);
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -32,11 +33,15 @@ export function clearFinding(findings, ref, clearance, clearableLayers) {
   const layer = clearableLayers.get(finding.layerId);
   if (!layer?.clearable) throw new Error(`A block from "${finding.layerName}" cannot be cleared here. Change the job area, or the layer itself.`);
   if (!/^\d{1,18}$/.test(String(clearance?.evidence?.attachmentId ?? ''))) throw new Error('Choose the field photo that is the evidence.');
+  const kind = clearance.evidence.kind;
+  if (layer.clearKind && kind !== layer.clearKind) {
+    throw new Error(`Only a photo of kind "${KIND_LABEL[layer.clearKind]}" can clear a block from "${finding.layerName}". This one is "${KIND_LABEL[kind] ?? 'Other'}".`);
+  }
   if (!clearance?.by?.accountId) throw new Error('The clearance could not be signed with your account.');
   const cleared = {
     by: { accountId: String(clearance.by.accountId) },
     at: clearance.at,
-    evidence: { attachmentId: String(clearance.evidence.attachmentId), caption: line(clearance.evidence.caption, 140) },
+    evidence: { attachmentId: String(clearance.evidence.attachmentId), caption: line(clearance.evidence.caption, 140), ...(KIND_LABEL[kind] ? { kind } : {}) },
     note: line(clearance.note, 200) || undefined,
   };
   return findings.map((f, n) => (n === i ? { ...f, cleared } : f));
@@ -94,7 +99,8 @@ export function sameFindings(a, b) {
 export function howToClear(finding, layer) {
   if (finding?.rule !== 'block' || finding.cleared) return null;
   if (!layer?.clearable) return 'Cannot be cleared in the app. Change the job area so it no longer meets this feature, or wait for the layer to change.';
-  return `A planner can clear it on evidence. Needed: ${layer.clearBy ?? 'a field photo from this work item.'} Then use "Accept as cleared" on the work item.`;
+  const kind = layer.clearKind ? ` The photo's kind must be "${KIND_LABEL[layer.clearKind]}".` : '';
+  return `A planner can clear it on evidence. Needed: ${layer.clearBy ?? 'a field photo from this work item.'}${kind} Then use "Accept as cleared" on the work item.`;
 }
 
 /** The account that signed a clearance, in the app's record ({ by: { accountId } }) or the property ({ accountId }). */
@@ -119,4 +125,4 @@ export const withNames = (findings, names) => (findings ?? []).map((f) => {
 
 /** One line for a cleared finding: who, when and on what. `when` formats the time for the reader. */
 export const clearanceLine = (cleared, when = (iso) => iso) =>
-  `Cleared by ${cleared.by?.name ?? 'a planner'}, ${when(cleared.at)}, on the photo "${cleared.evidence?.caption ?? ''}"${cleared.note ? `. ${cleared.note}` : ''}`;
+  `Cleared by ${cleared.by?.name ?? 'a planner'}, ${when(cleared.at)}, on the ${KIND_LABEL[cleared.evidence?.kind] ? `${KIND_LABEL[cleared.evidence.kind]} ` : ''}photo "${cleared.evidence?.caption ?? ''}"${cleared.note ? `. ${cleared.note}` : ''}`;

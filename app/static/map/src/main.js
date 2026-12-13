@@ -5,7 +5,7 @@ import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css';
 import * as turf from '@turf/turf';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
-import { photoFeature, photoLayer } from '../../../src/geo/photos.js';
+import { KIND_LABEL, photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
 import { clearanceLine, findingRef, withNames } from '../../../src/geo/clearance.js';
 
@@ -147,7 +147,7 @@ async function api(name, payload) {
       const photo = localPhotos.read().find((p) => p.attachmentId === payload.attachmentId && p.issueKey === job.key);
       if (!photo) throw new Error('The evidence must be a field photo on this work item.');
       const known = new Map([...local.layers, ...siteLocal].map((l) => [l.id, l]));
-      job.findings = clearFinding(job.findings, payload.ref, { by: { accountId: 'local' }, at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload.note }, known);
+      job.findings = clearFinding(job.findings, payload.ref, { by: { accountId: 'local' }, at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption, kind: photo.kind }, note: payload.note }, known);
     } else job.findings = unclearFinding(job.findings, payload.ref);
     job.status = local.r.jobStatus(job.findings);
     if (own) localJob.write({ ...own, findings: job.findings });
@@ -665,7 +665,7 @@ function describe(f) {
 
 // A clearance as stored in full (by: { name }, evidence: { caption }) or as mirrored into the Jira property
 // (by: name, caption), in one shape for display.
-const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evidence: { caption: c.evidence?.caption ?? c.caption, attachmentId: c.evidence?.attachmentId ?? c.attachmentId }, note: c.note });
+const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evidence: { caption: c.evidence?.caption ?? c.caption, attachmentId: c.evidence?.attachmentId ?? c.attachmentId, kind: c.evidence?.kind ?? c.kind }, note: c.note });
 
 // On a saved work item, in office view, a block carries its clearance controls: accept a field photo as
 // evidence, or withdraw. The same controls are on the job card of the project map.
@@ -1356,9 +1356,13 @@ function clearanceControls(job, finding, on = {}) {
     box.append(make('div', 'This block cannot be cleared here. Change the job area, or wait for the layer to change.', 'muted'));
     return box;
   }
-  const photos = photosLayer.features.filter((f) => f.properties.workItem === job.key);
+  // Only photos of the kind the layer accepts are offered as evidence.
+  const own = photosLayer.features.filter((f) => f.properties.workItem === job.key);
+  const photos = own.filter((f) => !layer.clearKind || f.properties.kind === layer.clearKind);
   if (!photos.length) {
-    box.append(make('div', `Can be cleared on evidence. ${layer.clearBy ?? ''} No field photo has arrived for this job yet.`, 'muted'));
+    const kindName = layer.clearKind ? `"${KIND_LABEL[layer.clearKind]}" ` : '';
+    const others = own.length ? ` This job has ${own.length} field photo${own.length === 1 ? '' : 's'}, none of kind ${kindName.trim()}.` : '';
+    box.append(make('div', `Can be cleared on evidence. ${layer.clearBy ?? ''} No ${kindName}field photo has arrived for this job yet.${others}`, 'muted'));
     return box;
   }
   const start = make('button', 'Accept as cleared…');

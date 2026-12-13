@@ -11,7 +11,7 @@ import { CATALOGUE } from './geo/sources/catalogue.js';
 import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
-import { MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
+import { KIND_LABEL, MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
 import { carryClearances, clearFinding, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
 import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
 import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } from './geo/personal-data.js';
@@ -167,12 +167,12 @@ resolver.define('clearFinding', async ({ payload, context }) => {
   const photo = (await projectPhotos(context)).find((p) => p.attachmentId === String(payload?.attachmentId ?? '') && p.issueId === issue.id);
   if (!photo) throw new Error('The evidence must be a field photo on this work item.');
   const layers = new Map((await allIndexed()).map(({ layer }) => [layer.id, layer]));
-  const draft = { at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption }, note: payload?.note };
+  const draft = { at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption, kind: photo.kind }, note: payload?.note };
   // Checked in full before anything is written, so a refusal leaves no comment behind.
   const [finding] = clearFinding(record.findings, payload?.ref, { ...draft, by: { accountId: 'check' } }, layers).filter((f) => f.cleared && f.cleared.at === draft.at);
   const by = await signWithComment(issue.id, [
     `Cleared a block on evidence: ${finding.layerName}: ${describe(finding)}.`,
-    `Evidence: field photo "${photo.caption}" (${photo.fileName}).${finding.cleared.note ? ` Note: ${finding.cleared.note}` : ''}`,
+    `Evidence: field photo "${photo.caption}" (${photo.fileName}), kind ${KIND_LABEL[photo.kind] ?? 'Other'}.${finding.cleared.note ? ` Note: ${finding.cleared.note}` : ''}`,
   ]);
   const next = { ...record, findings: clearFinding(record.findings, payload.ref, { ...draft, by }, layers) };
   await writeProperty(issue.id, jobProperty(next));
@@ -771,7 +771,7 @@ const jobView = (key, p, extra = {}, origin = null, layers = new Map(), waitsFor
   parts: p.parts ?? 1,
   findingsTotal: p.findingsTotal,
   findings: withNames(p.findings, names).map((f) => ({ rule: f.rule, part: f.part, layer: f.layerName, feature: f.featureName, detail: describe(f),
-    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by.name} at ${f.cleared.at} on the field photo "${f.cleared.caption}"` } : {}),
+    ...(f.cleared ? { cleared: `Cleared by ${f.cleared.by.name} at ${f.cleared.at} on the ${KIND_LABEL[f.cleared.kind] ? `${KIND_LABEL[f.cleared.kind]} ` : ''}field photo "${f.cleared.caption}"` } : {}),
     // What would release this block, so "what is needed to unblock it?" has an exact answer.
     ...(howToClear(f, layers.get(f.layerId)) ? { toClear: howToClear(f, layers.get(f.layerId)) } : {}) })),
 });
