@@ -84,7 +84,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* Top bar: import button, legend switch and the import's status line. */
 #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
-#bar #reg-msg { flex: 1 1 300px; }
+/* The name stays left and the buttons sit right; a status message takes its own line under them. */
+#bar #brand { margin-right: auto; }
+#bar #reg-msg { order: 1; flex: 1 1 100%; text-align: right; }
+#bar #reg-msg:empty { display: none; }
 /* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
 #map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
@@ -284,7 +287,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
   #legend, #styles, #jobs, #photos { order: 4; }
   #panel { order: 5; }
-  #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
+  #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; justify-content: center; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
   #bar #reg-msg { flex-basis: 100%; }
   #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
@@ -323,7 +326,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* ---- Field view --------------------------------------------------------------------------------------
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
-#view-toggle { margin-left: auto; font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
+#view-toggle { font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
 #app.field #legend, #app.field #styles, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
