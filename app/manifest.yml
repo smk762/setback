@@ -14,20 +14,180 @@ modules:
         function: resolver
       render: default
       title: Field map
+  jira:entityProperty:
+    - key: geo-job-property
+      entityType: issue
+      propertyKey: geo-job
+      values:
+        - path: status
+          type: string
+          searchAlias: geoStatus
+        - path: blockCount
+          type: number
+          searchAlias: geoBlocks
+        - path: warnCount
+          type: number
+          searchAlias: geoWarnings
+        - path: savedAt
+          type: date
+          searchAlias: geoCheckedAt
+    - key: geo-register-property
+      entityType: issue
+      propertyKey: geo-register
+      values:
+        - path: risk
+          type: string
+          searchAlias: geoRisk
+        - path: ref
+          type: string
+          searchAlias: geoRegisterRef
+        - path: priority
+          type: string
+          searchAlias: geoPriority
+  jira:workflowValidator:
+    - key: geo-dispatch-gate
+      name: Constraint check cleared
+      description: Holds the transition while the job has no location, has a blocking constraint finding, or waits for a work item that is not done.
+      function: validate
+      projectTypes:
+        - company-managed
+        - team-managed
+    - key: geo-evidence-gate
+      name: Field evidence attached
+      description: Holds the transition until the work item has an "After works" field photo from the crew.
+      function: validateEvidence
+      projectTypes:
+        - company-managed
+        - team-managed
+  rovo:agent:
+    - key: geo-agent
+      name: Field constraints
+      description: Explains the spatial constraint findings on field work items.
+      prompt: >
+        You help planners understand spatial constraint checks on field work items in Jira.
+        Use the job-findings action for one work item and the flagged-jobs action to list work items
+        by check status. Findings are computed by a deterministic geometry engine; report them exactly
+        as returned, with the layer, the feature and the measured distance, area or length. Never
+        estimate, round or invent a measurement, and never say a job is clear unless the action
+        returned status clear. If an action returns an error, say what it was. Refer to work items
+        by their key; give a link only when the action returned a url, and never construct one.
+        When asked why a job is held, or whether it can be dispatched, answer first with the
+        dispatchReason sentence the action returned, then quote the detail of each blocking finding
+        word for word, then list any warnings briefly. When asked what is needed to unblock or clear
+        a job, give the toClear text of each blocking finding as returned and suggest nothing else;
+        you cannot clear a block yourself. When asked what can be dispatched, or what to do next,
+        use the dispatch-next action: list the ready jobs in the order returned with their due dates and risk,
+        then say how many are held, and give the note it returned. If the action returned a sequence sentence, give it as
+        returned: a job also stays held while a work item it waits for is not done. Keep the answer short.
+      conversationStarters:
+        - Why is this job held?
+        - What is needed to unblock this job?
+        - What can be dispatched next?
+        - What is blocked in this project and why?
+        - Explain the constraint findings on this work item
+      actions:
+        - job-findings
+        - flagged-jobs
+        - dispatch-next
+  rovo:mcp:
+    - key: geo-mcp
+      name: Field constraints
+      tools:
+        - job-findings
+        - flagged-jobs
+        - dispatch-next
+  action:
+    - key: job-findings
+      name: Get constraint findings for a work item
+      function: jobFindings
+      actionVerb: GET
+      description: >
+        Returns the saved spatial constraint check for one Jira work item: status, when it was checked,
+        each finding with its layer, feature and measurement, and the work items it waits for.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example WORKS-1. Defaults to the work item being viewed.
+    - key: flagged-jobs
+      name: List work items by constraint status
+      function: flaggedJobs
+      actionVerb: GET
+      description: >
+        Lists Jira work items whose spatial constraint check has the given status, with their findings.
+        Use it to answer what is blocked, or what has warnings, in a project.
+      inputs:
+        status:
+          title: Check status
+          type: string
+          required: false
+          description: One of blocked, warn or clear. Defaults to blocked.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Limit to one Jira project, for example WORKS. Defaults to the project being viewed.
+    - key: dispatch-next
+      name: List what can be dispatched next
+      function: dispatchNext
+      actionVerb: GET
+      description: >
+        Lists the jobs in a Jira project that can be dispatched now, in order of due date and risk, and the
+        jobs that are held with the reason for each. Use it to answer what to send a crew to next.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project, for example WORKS. Defaults to the project being viewed.
+  scheduledTrigger:
+    # Personal data reporting: the account ids the app keeps, once a cycle (7 days); see src/geo/personal-data.js.
+    - key: report-personal-data
+      function: reportPersonalData
+      interval: week
   function:
     - key: resolver
       handler: index.handler
+    - key: validate
+      handler: index.validate
+    - key: validateEvidence
+      handler: index.validateEvidence
+    - key: jobFindings
+      handler: index.jobFindings
+    - key: flaggedJobs
+      handler: index.flaggedJobs
+    - key: dispatchNext
+      handler: index.dispatchNext
+    - key: reportPersonalData
+      handler: index.reportPersonalData
 resources:
   - key: map
     path: static/map/dist
 permissions:
   scopes:
     - read:jira-work
+    - read:jira-user
+    - report:personal-data
+    - write:jira-work
     - storage:app
   content:
     styles:
       - 'unsafe-inline'
+  external:
+    fetch:
+      backend:
+        # ACTmapi feature services, read by the layer catalogue (src/geo/sources/catalogue.js).
+        - address: services1.arcgis.com
 app:
   id: ari:cloud:ecosystem::app/d2eea4a6-20d8-4618-a09b-01afe62ddd85
+  rovo:
+    tag: setback
+    description: "Spatial checks for field jobs: why a job is held, what clears it, and what to dispatch next"
+    keywords:
+      - field-work
+      - constraints
+      - dispatch
+      - spatial
   runtime:
     name: nodejs22.x

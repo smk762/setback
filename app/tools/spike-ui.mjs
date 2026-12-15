@@ -1,15 +1,49 @@
-// Spike check: load the built map under a Forge-like CSP, draw a job polygon with the real geoman UI,
-// and report tile loads, CSP violations, console errors and findings. Usage: node tools/spike-ui.mjs <url> <screenshot.png>
+// UI check: load the built map under a Forge-like CSP, draw a job with the real geoman UI, reload, and
+// fail (exit 1) on any regression: CSP violations, console errors, a missing finding, a lost shape.
+//
+//   node tools/spike-ui.mjs [url] [screenshot.png] [--serve] [--no-tiles]
+//
+//   --serve     start `vite preview` on port 4173 for the run (needs `npm run build:ui` first)
+//   --no-tiles  block tile requests and skip tile assertions (CI has no PMTiles; they are gitignored)
+import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
-const [url = 'http://localhost:4173/', shot = 'spike.png'] = process.argv.slice(2);
+const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith('--')));
+const NO_TILES = flags.has('--no-tiles');
+const [url = 'http://localhost:4173/', shotArg = 'spike.png'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// The two modes write different files, so a no-tiles run never overwrites the screenshots of a full run.
+// --scale=2 takes the screenshots at 2x device pixels (for sharp images on a website); checks are unchanged.
+const SCALE = Number([...flags].find((f) => f.startsWith('--scale='))?.slice(8)) || 1;
+const shot = NO_TILES ? shotArg.replace(/\.png$/, '-no-tiles.png') : shotArg;
+// Open a tab under the map; clicking the tab that is already open would fold it.
+const openTab = async (p, sel) => { if ((await p.getAttribute(sel, 'aria-selected')) !== 'true') await p.click(sel); };
+
+let server;
+if (flags.has('--serve')) {
+  server = spawn('npx', ['vite', 'preview', '--port', '4173', '--strictPort'], {
+    cwd: new URL('../static/map/', import.meta.url),
+    stdio: 'ignore',
+    detached: true,
+  });
+  for (let i = 0; i < 50; i++) {
+    if (await fetch(url).then((r) => r.ok, () => false)) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+const stopServer = () => {
+  if (server) try { process.kill(-server.pid); } catch { /* already gone */ }
+};
+process.on('exit', stopServer);
+
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
+const page = await browser.newPage({ viewport: { width: 1100, height: 640 }, deviceScaleFactor: SCALE });
 const consoleErrors = [];
 page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
+if (NO_TILES) await page.route('**/*.pmtiles', (r) => r.abort());
 const resp = await page.goto(url, { waitUntil: 'networkidle' });
+const panelSequenceHidden = await page.locator('#sequence').isHidden();
 if (!(await page.evaluate(() => !!window.__spike?.map))) {
   await page.screenshot({ path: shot });
   console.log(JSON.stringify({ booted: false, consoleErrors }, null, 2));
@@ -20,8 +54,10 @@ const csp = resp.headers()['content-security-policy'];
 await page.waitForFunction(() => window.__spike?.tilesLoaded > 0 || window.__spike?.tileErrors > 0, null, { timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
-// Draw a polygon across the synthetic heritage site and near the stream, using the geoman toolbar.
-const ring = [[-41.2795, 174.7725], [-41.2790, 174.7765], [-41.2815, 174.7775], [-41.2822, 174.7730]];
+// Zoom to a fixed view, then draw a 200 m square over exercise hotspot cordon 1 with the geoman toolbar.
+await page.evaluate((c) => window.__spike.map.setView(c, 14, { animate: false }), [[-35.240937,149.159563]][0]);
+await page.waitForTimeout(800);
+const ring = [[-35.249192,149.176816],[-35.249152,149.179013],[-35.24735,149.178964],[-35.24739,149.176768]];
 const pts = await page.evaluate((ring) => ring.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ring);
 const box = await page.locator('#map').boundingBox();
 await page.locator('.leaflet-pm-icon-polygon').click();
@@ -29,14 +65,890 @@ for (const p of pts) await page.mouse.click(box.x + p.x, box.y + p.y);
 await page.mouse.click(box.x + pts[0].x, box.y + pts[0].y); // close the ring
 await page.waitForFunction(() => window.__spike.findings !== null, null, { timeout: 5000 }).catch(() => {});
 await page.waitForTimeout(500);
+// Second shape, a 200 m triangle clear of every checked layer, finished with a double-click on its last vertex.
+const tri = [[-35.230897,149.141168],[-35.230858,149.143365],[-35.23268,149.142314]];
+const tp = await page.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), tri);
+// The polygon tool is still selected after the first shape, so no toolbar click here.
+const toolKept = await page.evaluate(() => window.__spike.map.pm.Draw.Polygon._enabled);
+await page.mouse.click(box.x + tp[0].x, box.y + tp[0].y);
+await page.mouse.click(box.x + tp[1].x, box.y + tp[1].y);
+await page.screenshot({ path: shot.replace(/\.png$/, '-drawing.png') });
+const actions = await page.locator('.leaflet-pm-actions-container:visible').boundingBox();
+await page.mouse.dblclick(box.x + tp[2].x, box.y + tp[2].y);
+await page.waitForFunction(() => window.__spike.job?.features.length === 2, null, { timeout: 5000 }).catch(() => {});
+await page.waitForTimeout(500);
+await page.mouse.click(box.x + 600, box.y + 300, { button: 'right' }); // put the tool down
+const drawn = await page.evaluate(() => ({
+  toolAfterRightClick: window.__spike.map.pm.Draw.Polygon._enabled,
+  parts: window.__spike.job?.features.length,
+  ringSizes: window.__spike.job?.features.map((f) => f.geometry.coordinates[0].length),
+  zoomAfterDblclick: window.__spike.map.getZoom(),
+  findingParts: window.__spike.findings?.map((f) => f.part),
+}));
 await page.screenshot({ path: shot });
 
 const s = await page.evaluate(() => ({
   engine: window.__spike.engine,
   tilesLoaded: window.__spike.tilesLoaded,
   tileErrors: window.__spike.tileErrors,
+  reliefTiles: window.__spike.reliefTiles ?? 0,
   cspViolations: window.__spike.cspViolations,
   findings: window.__spike.findings,
 }));
-console.log(JSON.stringify({ cspHeaderPresent: !!csp, ...s, consoleErrors }, null, 2));
+// Reload: the saved job must come back with its findings (local runs keep it in localStorage).
+const savedText = await page.locator('#saved').textContent();
+const property = await page.evaluate(() => window.__spike.property && { status: window.__spike.property.status, parts: window.__spike.property.parts, bytes: JSON.stringify(window.__spike.property).length });
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__spike?.restored, null, { timeout: 5000 }).catch(() => {});
+const restore = await page.evaluate(() => ({
+  restored: window.__spike.restored ?? 0,
+  findingsAfterReload: window.__spike.findings?.length ?? null,
+  jobError: window.__spike.jobError,
+}));
+await page.screenshot({ path: shot.replace(/\.png$/, '-reload.png') });
+// A job saved outside the area the map covers: the panel says so and offers to clear it.
+await page.evaluate(() => localStorage.setItem('geo-job-local', JSON.stringify({
+  geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[174.77, -41.29], [174.78, -41.29], [174.78, -41.28], [174.77, -41.29]]] } }] },
+  findings: [{ rule: 'block', kind: 'intersects', layerName: 'Old layer', featureName: 'Old feature', overlapM2: 10 }], savedAt: '2026-12-01T00:00:00.000Z',
+})));
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__spike?.offMap, null, { timeout: 5000 }).catch(() => {});
+const offMap = { text: await page.locator('#saved').textContent(), centre: await page.evaluate(() => window.__spike.map.getCenter().lat) };
+await page.click('#saved button');
+await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
+offMap.after = await page.locator('#saved').textContent();
+offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
+await page.evaluate(() => { document.getElementById('photo-form').hidden = false; });
+await page.click('#photo-sample');
+await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+const samplePhoto = await page.locator('#photo-where').textContent();
+await page.click('#photo-cancel');
+// Field photo from a work item: the position comes from the photo's GPS tag, the photo gets a camera pin,
+// its picture opens from the pin, it exports as GeoJSON, and it can be taken off the map.
+const { jpegWithExif } = await import('./exif-segment.mjs');
+await page.setInputFiles('#photo-file', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif()) });
+await page.evaluate(() => { document.getElementById('photo-form').hidden = false; }); // the button opens it, with the file chooser
+// Wait for this photo's own position: the sample photo's "GPS tag" line may still be showing until it is read.
+await page.waitForFunction(() => /35\.25833/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+const photo = { where: await page.locator('#photo-where').textContent(), openShown: await page.locator('#photo-open').isVisible() };
+await page.click('#photo-save');
+photo.needsCaption = await page.locator('#photo-msg').textContent();
+await page.fill('#photo-caption', 'Burnt guardrail at the second bend');
+await page.selectOption('#photo-kind', 'damage');
+await page.evaluate(() => { window.__sameLoad = true; });
+await page.click('#photo-save');
+await page.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
+photo.noReload = await page.evaluate(() => window.__sameLoad === true);
+photo.note = await page.locator('#map-note').textContent();
+photo.strip = { thumbs: await page.locator('#item-photos .thumb').count(), text: await page.locator('#item-photos').innerText().catch(() => '') };
+photo.pins = await page.locator('.photo-pin').count();
+photo.legend = await page.locator('#legend .key', { hasText: 'Field photos' }).count();
+await page.locator('.photo-pin').first().click();
+await page.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+photo.dialog = await page.locator('#info-dialog').innerText().catch(() => '');
+photo.shown = await page.evaluate(() => window.__spike.photoShown ?? 0);
+await page.screenshot({ path: shot.replace(/\.png$/, '-photo.png') });
+await page.keyboard.press('Escape');
+await page.click('#photo-export');
+photo.exported = await page.evaluate(() => window.__spike.photoExport?.features?.map((f) => ({ at: f.geometry.coordinates, ref: f.properties.photo, name: f.properties.name })));
+await page.locator('.photo-pin').first().click();
+await Promise.all([page.waitForEvent('load'), page.locator('#info-dialog button', { hasText: 'Remove from map' }).click()]);
+await page.waitForTimeout(500);
+photo.pinsAfterRemove = await page.locator('.photo-pin').count();
+
+// Clearing a block from the work item itself: the panel offers "Accept as cleared" beside the block once a
+// field photo is on the work item, and the cleared finding is signed in place. Own context: own storage.
+const clearContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
+const cp = await clearContext.newPage();
+await cp.addInitScript(() => {
+  if (sessionStorage.getItem('seeded')) return;
+  sessionStorage.setItem('seeded', '1');
+  localStorage.setItem('geo-job-local', JSON.stringify({
+    geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
+    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155 }],
+    savedAt: new Date().toISOString(),
+  }));
+  localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
+});
+await cp.goto(new URL('?waits=LOCAL-5', url).href, { waitUntil: 'networkidle' }); // LOCAL-5 stands in for an open "is blocked by" link
+const panelClear = {};
+panelClear.sequence = await cp.locator('#sequence').innerText().catch(() => null);
+await cp.waitForSelector('#findings .clearance button', { timeout: 5000 }).catch(() => {});
+panelClear.before = await cp.locator('#findings').innerText().catch(() => '');
+await cp.locator('#findings .clearance button', { hasText: 'Accept as cleared' }).click().catch(() => {});
+await cp.locator('#findings .clearance button.primary').click().catch(() => {});
+await cp.waitForSelector('#findings li.cleared', { timeout: 5000 }).catch(() => {});
+panelClear.after = await cp.locator('#findings').innerText().catch(() => '');
+await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
+// The work item's own key is written on its shape, and a legend tick that is switched off stays off after a reload.
+await cp.waitForTimeout(350); // a replaced label takes 200 ms to fade out
+panelClear.ownLabel = await cp.locator('.leaflet-tooltip.job-label').allInnerTexts();
+if (await cp.locator('#legend').isHidden()) await cp.click('#legend-toggle'); // the legend starts folded
+const reliefTick = cp.locator('#legend .key', { hasText: 'Assets' }).locator('input');
+await reliefTick.uncheck().catch(() => {});
+await cp.locator('#legend .key', { hasText: 'Job labels' }).locator('input').uncheck().catch(() => {});
+await cp.reload({ waitUntil: 'networkidle' });
+await cp.waitForSelector('#findings li', { timeout: 5000 }).catch(() => {});
+panelClear.kept = { layerOff: !(await reliefTick.isChecked().catch(() => true)), labelsOff: (await cp.locator('.leaflet-tooltip.job-label').count()) === 0 };
+await clearContext.close();
+
+// Photo capture on a phone (the field screen): one column, large touch targets, the map straight under the
+// buttons, camera and gallery as separate choices, and the device's position for a photo without a GPS tag.
+const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU' });
+const phone = await phoneContext.newPage();
+const phoneErrors = [];
+phone.on('pageerror', (e) => phoneErrors.push(String(e)));
+if (NO_TILES) await phone.route('**/*.pmtiles', (r) => r.abort());
+await phone.goto(url, { waitUntil: 'networkidle' });
+await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
+const boxOf = (sel) => phone.locator(sel).boundingBox();
+// Directions, on a phone with a saved job: the icon button opens the route and the map says so.
+const dirContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-AU' });
+const dp = await dirContext.newPage();
+if (NO_TILES) await dp.route('**/*.pmtiles', (r) => r.abort());
+await dp.addInitScript(() => {
+  localStorage.setItem('geo-job-local', JSON.stringify({
+    geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
+    findings: [], savedAt: new Date().toISOString(),
+  }));
+  window.open = (u) => { window.__opened = u; return null; };
+});
+await dp.goto(url, { waitUntil: 'networkidle' });
+await dp.waitForSelector('#navigate:not([hidden])', { timeout: 5000 }).catch(() => {});
+const directions = { box: await dp.locator('#navigate').boundingBox().catch(() => null) };
+await dp.tap('#navigate').catch(() => {});
+await dp.waitForTimeout(200);
+directions.opened = await dp.evaluate(() => window.__opened);
+directions.note = await dp.locator('#map-note').textContent();
+await dirContext.close();
+// A phone opens in field view: the job's findings, the map, and one button to add a photo. Nothing for the office.
+const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
+const field = {
+  on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
+  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map']),
+  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#styles-open', '#status', '#jobs', '#photos']),
+  open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.locator('#bar').isVisible(),
+  labelsFar: await phone.evaluate(() => { const m = window.__spike.map; const z = m.getZoom(); m.setZoom(12, { animate: false }); const far = m.getContainer().classList.contains('labels-far'); m.setZoom(z, { animate: false }); return far; }),
+  overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+};
+// Add a photo with no GPS tag: it is placed under the fixed pin, first at the device's position, then wherever
+// the crew moves the map to. The kind is a row of buttons.
+await phone.tap('#photo-open');
+await phone.setInputFiles('#photo-file', { name: 'IMG_0003.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
+await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+field.atStart = await phone.locator('#photo-where').textContent();
+field.startCentre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
+field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
+await phone.waitForTimeout(700); // let the map settle on the starting position
+await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
+await phone.waitForFunction((was) => !document.getElementById('photo-where').textContent.startsWith(was), field.startCentre, { timeout: 4000 }).catch(() => {});
+field.afterMove = await phone.locator('#photo-where').textContent();
+field.centre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
+await phone.locator('#photo-kinds button', { hasText: 'Hazard' }).tap();
+field.kind = await phone.locator('#photo-kind').inputValue();
+field.chip = await phone.locator('#photo-kinds button').first().boundingBox();
+await phone.fill('#photo-caption', 'Leaning tree over the track');
+await phone.screenshot({ path: shot.replace(/\.png$/, '-field-add-photo.png'), fullPage: true });
+await phone.tap('#photo-save');
+await phone.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
+field.pins = await phone.locator('.photo-pin').count();
+await phone.locator('.photo-pin').first().tap(); // no info tool to switch on: a tap opens what is there
+await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+field.dialog = await phone.locator('#info-dialog').innerText().catch(() => '');
+await phone.screenshot({ path: shot.replace(/\.png$/, '-field-photo.png'), fullPage: true });
+await Promise.all([phone.waitForEvent('load'), phone.locator('#info-dialog button', { hasText: 'Remove from map' }).tap()]);
+await phone.waitForSelector('#view-toggle', { timeout: 5000 });
+// The rest of the phone run is the office view on a small screen, which must still work.
+await Promise.all([phone.waitForEvent('load'), phone.tap('#view-toggle')]);
+await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
+field.officeAfterSwitch = await phone.evaluate(() => window.__spike.fieldView === false);
+const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
+  overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
+// The legend opens under its button, below the map; the enlarge button makes the map fill the screen's height.
+await phone.tap('#legend-toggle');
+mobile.legend = await phone.evaluate(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  return { shown: !document.getElementById('legend').hidden, belowMap: r('legend').top >= r('map').bottom - 1, underButton: r('legend').top >= r('legend-toggle').bottom - 1, height: Math.round(r('legend').height) };
+});
+await phone.tap('#legend-toggle');
+// Every map tool must be inside the map and reachable on a phone.
+mobile.toolsFit = await phone.evaluate(() => {
+  const box = document.getElementById('map').getBoundingClientRect();
+  return [...document.querySelectorAll('#map .leaflet-control:not(.leaflet-control-attribution) a, #map .leaflet-buttons-control-button')].filter((e) => e.offsetParent).filter((e) => { const r = e.getBoundingClientRect(); return !(r.bottom <= box.bottom - 16 && r.top >= box.top); }).map((e) => `${e.id || e.className || e.title}:${Math.round(e.getBoundingClientRect().bottom - box.top)}`);
+});
+const mapHeight = () => phone.evaluate(() => Math.round(document.getElementById('map').getBoundingClientRect().height));
+mobile.enlarge = { before: await mapHeight() };
+await phone.evaluate(() => { document.getElementById('map').requestFullscreen = undefined; }); // as on a phone without full screen
+await phone.tap('#map-enlarge');
+await phone.waitForTimeout(500);
+mobile.enlarge.big = await mapHeight();
+mobile.enlarge.flag = await phone.evaluate(() => window.__spike.mapBig);
+await phone.tap('#map-enlarge');
+await phone.waitForTimeout(300);
+mobile.enlarge.after = await mapHeight();
+await phone.tap('#photo-open');
+mobile.takeGone = (await phone.locator('#photo-take').count()) === 0 && !(await phone.locator('#photo-file').getAttribute('capture'));
+mobile.choose = await boxOf('#photo-choose');
+await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
+await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+mobile.noGps = await phone.locator('#photo-where').textContent();
+await phone.locator('#map').click({ position: { x: 200, y: 200 } }); // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
+await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
+mobile.where = await phone.locator('#photo-where').textContent();
+await phone.fill('#photo-caption', 'Sign down at the trailhead');
+mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
+mobile.save = await boxOf('#photo-save');
+mobile.formUnderMap = await phone.evaluate(() => document.getElementById('photo-form').getBoundingClientRect().top >= document.getElementById('map').getBoundingClientRect().bottom - 1);
+await phone.screenshot({ path: shot.replace(/\.png$/, '-phone-add-photo.png'), fullPage: true });
+await phone.tap('#photo-save');
+await phone.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
+mobile.pin = await boxOf('.photo-pin');
+await phone.locator('.photo-pin').first().tap();
+await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+mobile.dialog = { text: await phone.locator('#info-dialog').innerText().catch(() => ''), button: await phone.locator('#info-dialog .actions button').first().boundingBox() };
+await phone.screenshot({ path: shot.replace(/\.png$/, '-phone-photo.png'), fullPage: true });
+mobile.errors = NO_TILES ? phoneErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : phoneErrors;
+await phoneContext.close();
+
+// Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
+// Dates are shown in the viewer's locale; the check pins one so it reads the same on any machine.
+const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
+const ppErrors = [];
+pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
+pp.on('pageerror', (e) => ppErrors.push(String(e)));
+if (NO_TILES) await pp.route('**/*.pmtiles', (r) => r.abort());
+await pp.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+const formHiddenAtStart = await pp.locator('#import').isHidden();
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
+await pp.fill('#reg-date', '2026-12-04');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-form.png'), fullPage: true });
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+const imp = {
+  dialog: { hiddenAtStart: formHiddenAtStart, closedAfterRead: await pp.locator('#import').isHidden() },
+  rows: await pp.locator('#reg-rows tr').count(),
+  readMsg: await pp.locator('#reg-msg').textContent(),
+  tally: await pp.locator('#reg-tally').textContent(),
+  r01: await pp.locator('#reg-rows tr').first().innerText(),
+  r06Choice: await pp.locator('select[data-ref="R06"]').inputValue(),
+  r17Choice: await pp.locator('select[data-ref="R17"]').inputValue(),
+};
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-review.png'), fullPage: true });
+// Backing out of the review creates nothing; the register is then read again.
+await pp.click('#reg-cancel');
+imp.exerciseShown = await pp.locator('#exercise-load').isVisible();
+imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg: await pp.locator('#reg-msg').textContent() };
+// The bundled exercise is created in one click, with no review, in a fresh page so its jobs stay out of the rest of
+// the check (which imports the 27-row fixture: likely matches, rows with no match, four links).
+{
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, locale: 'en-AU' });
+  const ep = await ctx.newPage();
+  if (NO_TILES) await ep.route('**/*.pmtiles', (r) => r.abort());
+  await ep.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+  await ep.evaluate(() => {
+    const button = document.getElementById('exercise-load');
+    window.__seen = [];
+    new MutationObserver(() => window.__seen.push(button.textContent)).observe(button, { childList: true, characterData: true, subtree: true });
+  });
+  // With no jobs the Jobs tab says so and offers the exercise; its button starts the same load as the bar's.
+  await openTab(ep, '#jobs-jump');
+  imp.noJobs = { empty: await ep.locator('#jobs-empty').isVisible(), table: await ep.locator('#jobs-table').isVisible() };
+  await ep.click('#jobs-exercise');
+  await ep.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 10000 }).catch(() => {});
+  imp.exercise = await ep.evaluate(() => ({
+    seen: window.__seen, jobs: window.__spike.projectJobs, msg: document.getElementById('reg-msg').textContent,
+    reviewHidden: document.getElementById('reg-review').hidden, buttonHidden: document.getElementById('exercise-load').hidden,
+    needs: [...document.querySelectorAll('#jobs-rows tr')].filter((r) => r.querySelector('strong.needs')?.textContent.startsWith('Needs location')).length,
+    firstNeeds: Boolean(document.querySelector('#jobs-rows tr:first-child strong.needs')),
+  }));
+  // With no photos yet, the Photos tab is still there; its panel says so and its button opens Add photo.
+  await openTab(ep, '#photos-tab');
+  imp.noPhotos = { empty: await ep.locator('#photos-empty').isVisible(), table: await ep.locator('#photos-table').isVisible() };
+  await ep.click('#photos-add');
+  imp.noPhotos.formOpen = await ep.locator('#photo-form').isVisible();
+  // Jira's dark theme (?theme=dark stands in for it locally): the page, tables and inputs go dark, the map does not.
+  await ep.goto(new URL('?view=project&theme=dark', url).href, { waitUntil: 'networkidle' });
+  await ep.screenshot({ path: shot.replace(/\.png$/, '-dark.png'), fullPage: true });
+  imp.dark = await ep.evaluate(() => ({
+    page: getComputedStyle(document.body).backgroundColor,
+    button: getComputedStyle(document.getElementById('data-open') ?? document.getElementById('photo-open')).backgroundColor,
+    text: getComputedStyle(document.getElementById('app')).color,
+  }));
+  // Clear exercise data: the first press asks, the second deletes them all, and the page is empty again.
+  await openTab(ep, '#jobs-jump');
+  await ep.click('#exercise-clear');
+  imp.clearEx = { asks: await ep.locator('#exercise-clear').textContent(), keep: await ep.locator('#exercise-keep').isVisible(), still: await ep.evaluate(() => window.__spike.projectJobs) };
+  await ep.click('#exercise-clear');
+  await ep.waitForFunction(() => /^Deleted/.test(document.getElementById('recheck-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+  Object.assign(imp.clearEx, await ep.evaluate(() => ({
+    msg: document.getElementById('recheck-msg').textContent, jobs: window.__spike.projectJobs, unplaced: window.__spike.unplacedJobs,
+    load: !document.getElementById('exercise-load').hidden, button: !document.getElementById('exercise-clear').hidden, empty: !document.getElementById('jobs-empty').hidden,
+  })));
+  await ctx.close();
+}
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+imp.legendKeys = await pp.locator('#legend .key').count();
+imp.legendFoldedAtStart = await pp.locator('#legend').isHidden();
+imp.legendSections = await pp.locator('#legend b').allInnerTexts();
+await pp.click('#legend-toggle'); // open it to measure, then fold it and open it again below
+imp.legendColumns = await pp.evaluate(() => getComputedStyle(document.getElementById('legend')).gridTemplateColumns.split(' ').length);
+imp.patterns = await pp.evaluate(() => ({ defined: document.querySelectorAll('#patterns pattern').length, used: document.querySelectorAll('#map path[fill^="url(#pat-"]').length }));
+await pp.click('#legend-toggle');
+imp.legendFolded = await pp.locator('#legend').isHidden();
+await pp.click('#legend-toggle');
+imp.tips = await pp.locator('#reg-review th .tip').count();
+imp.order = await pp.evaluate(() => {
+  const top = (id) => document.getElementById(id).getBoundingClientRect().top;
+  const under = document.getElementById(document.getElementById('legend').hidden ? 'map-bar' : 'legend').getBoundingClientRect().bottom;
+  const gap = document.getElementById('reg-review').getBoundingClientRect().top - under;
+  const bar = document.getElementById('bar');
+  return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap,
+    barBelowMap: top('map-bar') >= document.getElementById('map').getBoundingClientRect().bottom - 1,
+    moved: ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
+    cameras: ['photo-open', 'photo-export'].every((id) => bar.contains(document.getElementById(id)) && document.querySelector(`#${id} svg`)) };
+});
+await pp.fill('#geo-search', 'water tank');
+imp.searchHits = await pp.locator('.geo-search li').count();
+await pp.press('#geo-search', 'Enter');
+imp.searchedFor = await pp.evaluate(() => window.__spike.searchedFor);
+await pp.fill('#geo-search', 'patey');
+await pp.waitForFunction(() => window.__spike.places > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.fill('#geo-search', 'patey str');
+imp.streetHit = await pp.locator('.geo-search li').first().innerText().catch(() => '');
+await pp.press('#geo-search', 'Enter');
+imp.streetView = await pp.evaluate(() => ({ found: window.__spike.searchedFor, places: window.__spike.places }));
+await pp.selectOption('select[data-ref="R17"]', 'summit-lookout'); // the planner places a row the names did not
+imp.tallyAfterChoice = await pp.locator('#reg-tally').textContent();
+await pp.evaluate(() => {
+  // Record the button's state when the spinner comes on, before the import returns.
+  const button = document.getElementById('reg-create');
+  // The count on the button must go up while the import runs.
+  const seen = new Set();
+  new MutationObserver(() => {
+    seen.add(button.textContent);
+    if (window.__spike.createBusy) window.__spike.createBusy.counted = seen.has('Creating… 3 / 27') && seen.has('Creating… 24 / 27');
+  }).observe(button, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => {
+    if (!button.classList.contains('busy') || window.__spike.createBusy) return;
+    window.__spike.createBusy = { spinner: true, disabled: button.disabled, cancelOff: document.getElementById('reg-cancel').disabled, text: button.textContent };
+  }).observe(button, { attributes: true, attributeFilter: ['class'] });
+});
+await pp.click('#reg-create');
+await pp.waitForFunction(() => /^Created/.test(document.getElementById('reg-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+imp.createdMsg = await pp.locator('#reg-msg').textContent();
+imp.exerciseHiddenAfter = await pp.locator('#exercise-load').isHidden();
+imp.jobsOnMap = await pp.evaluate(() => window.__spike.projectJobs);
+imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
+// Jobs table under the map, and the status counts in the legend.
+imp.jobsTable = {
+  rows: await pp.locator('#jobs-rows tr:not(.unplaced)').count(),
+  title: await pp.locator('#jobs-title').textContent(),
+  legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' '))),
+};
+// Jump links, the map's side gutter, and deleting a row (with its second confirmation).
+await openTab(pp, '#jobs-jump');
+await pp.waitForTimeout(500);
+imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
+await pp.click('#map-jump');
+await pp.waitForTimeout(400);
+const firstKey = () => pp.locator('#jobs-rows tr:not(.unplaced) td:first-child').first().textContent();
+imp.sort = { byKey: await firstKey() };
+await pp.click('#jobs th[data-sort="findings"]');
+imp.sort.byFindings = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
+await pp.click('#jobs th[data-sort="findings"]');
+imp.sort.reversed = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
+await pp.click('#jobs th[data-sort="key"]');
+imp.sort.back = await firstKey();
+await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
+await pp.waitForTimeout(600);
+imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searchedFor, zoom: window.__spike.map.getZoom() }));
+// Style editor: change a layer's colour and fill, save, and the reloaded map and legend use them.
+await pp.click('#styles-open');
+imp.styles = { rows: await pp.locator('#styles-rows tr').count() };
+const accessRow = pp.locator('#styles-rows tr', { hasText: 'Restricted tracks' });
+await accessRow.locator('input[type=color]').fill('#0055aa');
+await accessRow.locator('select').nth(1).selectOption('cross');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-styles.png'), fullPage: true });
+await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.styles.applied = await pp.evaluate(() => ({
+  pattern: Boolean(document.getElementById('pat-cross-0055aa')),
+  onMap: document.querySelectorAll('#map path[stroke="#0055aa"]').length,
+}));
+await pp.click('#styles-open');
+await pp.click('#styles-reset');
+await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.styles.afterReset = await pp.evaluate(() => document.querySelectorAll('#map path[stroke="#0055aa"]').length);
+await pp.waitForTimeout(800);
+// Map data: the catalogue is listed; an uploaded GeoJSON layer is stored, drawn after reload, and can be removed.
+await pp.click('#data-open');
+imp.data = { catalogue: await pp.locator('#data-catalogue tr').count(), bundled: await pp.locator('#data-layers tr').count() };
+const upload = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { SiteName: 'Check reserve', ha: 3 },
+  geometry: { type: 'Polygon', coordinates: [[[149.2, -35.23], [149.21, -35.23], [149.21, -35.22], [149.2, -35.22], [149.2, -35.23]]] } }] };
+await pp.setInputFiles('#up-file', { name: 'check-reserves.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(upload)) });
+await pp.waitForFunction(() => document.querySelectorAll('#up-namefield option').length > 1, null, { timeout: 3000 }).catch(() => {});
+await pp.selectOption('#up-namefield', 'SiteName');
+await pp.click('#up-send');
+await pp.waitForFunction(() => /licence|credited/.test(document.getElementById('up-msg').textContent), null, { timeout: 3000 }).catch(() => {});
+imp.data.refused = await pp.locator('#up-msg').textContent();
+imp.data.refusedBelowButton = await pp.evaluate(() => document.getElementById('up-msg').getBoundingClientRect().top >= document.getElementById('up-send').getBoundingClientRect().bottom); // no source, credit or licence tick yet
+await pp.fill('#up-source', 'UI check');
+await pp.fill('#up-credit', '© UI check');
+await pp.check('#up-licence');
+await pp.selectOption('#up-rule', 'block');
+await pp.click('#up-send');
+await pp.waitForFunction(() => /^Upload complete/.test(document.getElementById('up-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.data.added = await pp.locator('#up-msg').textContent();
+await pp.screenshot({ path: shot.replace(/\.png$/, '-data.png'), fullPage: true });
+// A layer whose points carry pictures: the sample damage photos. Each gets a camera pin that opens its picture.
+await pp.setInputFiles('#up-file', new URL('../demo/exercise-damage-photos.geojson', import.meta.url).pathname);
+await pp.waitForFunction(() => /10 features read/.test(document.getElementById('up-msg').textContent), null, { timeout: 3000 }).catch(() => {});
+await pp.fill('#up-name', 'Sample damage photos');
+await pp.selectOption('#up-rule', 'context');
+await pp.click('#up-send');
+await pp.waitForFunction(() => /^Upload complete: "Sample damage photos"/.test(document.getElementById('up-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.data.photosAdded = await pp.locator('#up-msg').textContent();
+await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.data.inLegend = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
+await pp.fill('#geo-search', 'Check reserve');
+imp.data.searchable = await pp.locator('.geo-search li').first().innerText().catch(() => '');
+await pp.fill('#geo-search', '');
+imp.data.photoPins = await pp.locator('.photo-pin').count();
+// The culvert photo. On a slow machine the page can still be fitting the map to the jobs, which moves the view
+// away again (seen once on CI, 3 Dec), so the view is set until it holds.
+for (let i = 0; i < 5; i += 1) {
+  await pp.evaluate(() => window.__spike.map.setView([-35.25507, 149.17587], 17, { animate: false }));
+  await pp.waitForTimeout(400);
+  if (await pp.evaluate(() => window.__spike.map.getCenter().distanceTo([-35.25507, 149.17587]) < 5 && window.__spike.map.getZoom() === 17)) break;
+}
+// Its pin is the one at the middle of the map; the order of pins in the page is not fixed.
+imp.data.culvertPin = await pp.evaluate(() => {
+  const box = document.getElementById('map').getBoundingClientRect();
+  const off = (el) => { const r = el.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - (box.x + box.width / 2), r.y + r.height / 2 - (box.y + box.height / 2)); };
+  const pins = [...document.querySelectorAll('.photo-pin')];
+  const d = pins.map(off);
+  const index = d.indexOf(Math.min(...d));
+  return { index, off: Math.round(d[index]), pins: pins.length, all: d.map(Math.round) };
+});
+console.log('culvert pin', JSON.stringify(imp.data.culvertPin));
+await pp.locator('.photo-pin').nth(imp.data.culvertPin.index).click({ timeout: 8000 }).catch((e) => { imp.data.culvertClick = String(e.message).split('\n')[0]; });
+await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+imp.data.photoDialog = { text: await pp.locator('#info-dialog').innerText().catch(() => ''), img: await pp.locator('#info-dialog img.photo').evaluate((i) => i.complete && i.naturalWidth > 0).catch(() => false) };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-sample-photos.png') });
+await pp.keyboard.press('Escape');
+await pp.click('#data-open');
+await pp.locator('#data-layers tr', { hasText: 'Sample damage photos' }).locator('button').click();
+await pp.waitForFunction(() => /^Removed "Sample/.test(document.getElementById('layers-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+await pp.locator('#data-layers tr', { hasText: 'check reserves' }).locator('button').click();
+await pp.waitForFunction(() => /^Removed/.test(document.getElementById('layers-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+await Promise.all([pp.waitForEvent('load'), pp.click('#data-done')]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.data.afterRemove = await pp.locator('#legend .key', { hasText: 'check reserves' }).count();
+await pp.waitForTimeout(800);
+// Add photo from the project page with the sample geotagged JPEG: the nearest job is offered as its work item,
+// the picture shows from its pin, and "Delete photo" asks again before removing it.
+await pp.click('#photo-open');
+await pp.setInputFiles('#photo-file', new URL('../demo/exercise-photo-culvert.jpg', import.meta.url).pathname);
+await pp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+imp.photo = { where: await pp.locator('#photo-where').textContent(), issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count() };
+await pp.fill('#photo-caption', 'Culvert inlet half blocked');
+await pp.click('#photo-save');
+await pp.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
+imp.photo.pins = await pp.locator('.photo-pin').count();
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+// The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
+imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
+  jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td').nth(7).textContent().catch(() => null) };
+await pp.waitForTimeout(900); // the view settles on the jobs first
+await openTab(pp, '#photos-tab');
+await pp.locator('#photos-rows tr td').first().click();
+await pp.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
+imp.photo.table.went = await pp.evaluate(() => ({ name: window.__spike.photoRowWent, zoom: window.__spike.map.getZoom() }));
+imp.photo.picture = await pp.locator('#info-dialog img.photo').evaluate((i) => i.decode().then(() => i.naturalWidth, () => 0)).catch(() => 0);
+imp.photo.text = await pp.locator('#info-dialog').innerText().catch(() => '');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-project-photo.png') });
+await pp.locator('#info-dialog button', { hasText: 'Delete photo' }).click();
+imp.photo.asksAgain = await pp.locator('#info-dialog button.danger').count();
+await pp.waitForLoadState('networkidle'); // the map has just moved to the photo; let its tiles finish before the reload
+await pp.waitForTimeout(500);
+await Promise.all([pp.waitForEvent('load'), pp.locator('#info-dialog button.danger').click()]);
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.photo.pinsAfterDelete = await pp.locator('.photo-pin').count();
+await pp.waitForTimeout(800);
+// The office has the map open; a crew adds a photo from somewhere else. At the next look it arrives: a pulsing
+// pin, a note on the map, a tinted row in the photos table, and a count on its job.
+await pp.evaluate(() => {
+  localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '777', lon: 149.17587, lat: -35.25507, caption: 'Culvert inlet from the field', kind: 'damage', takenAt: null,
+    positionFrom: 'device', fileName: 'field.jpg', issueId: '1', issueKey: 'LOCAL-12', addedBy: { accountId: 'x', name: 'Crew Two' }, addedAt: new Date().toISOString() }]));
+  window.__sameLoad = true;
+});
+imp.arrival = { found: await pp.evaluate(() => window.__spike.checkPhotos()) };
+imp.arrival.note = await pp.locator('#map-note').textContent();
+imp.arrival.freshPins = await pp.locator('.photo-pin.fresh').count();
+imp.arrival.row = await pp.locator('#photos-rows tr.arrived').innerText().catch(() => '');
+imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-12(?!\d)/ }).first().locator('td').nth(7).textContent().catch(() => null);
+imp.arrival.noReload = await pp.evaluate(() => window.__sameLoad === true);
+imp.arrival.again = await pp.evaluate(() => window.__spike.checkPhotos()); // nothing new the second time
+await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-arrived.png'), fullPage: true });
+await pp.click('#map-note');
+await pp.waitForFunction(() => window.__spike.photoRowWent, null, { timeout: 3000 }).catch(() => {});
+imp.arrival.noteWent = await pp.evaluate(() => window.__spike.photoRowWent);
+await pp.keyboard.press('Escape');
+const savedPhotos = await pp.evaluate(() => localStorage.getItem('geo-photos-local'));
+await pp.evaluate(() => localStorage.removeItem('geo-photos-local'));
+// A photo removed elsewhere goes from this open page at the next look: its pin and its row.
+imp.arrival.gone = await pp.evaluate(async () => {
+  await window.__spike.checkPhotos();
+  return { count: window.__spike.photosGone ?? 0, left: window.__spike.photosOnMap, pins: document.querySelectorAll('.photo-pin').length };
+});
+await pp.waitForLoadState('networkidle'); // tiles still loading would be cut off by the reload and logged as errors
+await pp.waitForTimeout(600);
+// The same for a pin that was already drawn when the page loaded (seen in Jira, 3 Dec: the pin stayed).
+await pp.evaluate((v) => localStorage.setItem('geo-photos-local', v), savedPhotos);
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.waitForTimeout(900);
+imp.arrival.goneLoaded = await pp.evaluate(async () => {
+  const before = document.querySelectorAll('.photo-pin').length;
+  localStorage.removeItem('geo-photos-local');
+  await window.__spike.checkPhotos();
+  return { before, pins: document.querySelectorAll('.photo-pin').length };
+});
+// Office: a click on a blocked job opens its card with the reason, with no tool switched on.
+const onJob = await pp.evaluate(() => {
+  const path = [...document.querySelectorAll('#map path.leaflet-interactive')].find((p) => p.getAttribute('stroke') === '#b3261e' && p.getAttribute('stroke-width') === '4');
+  if (!path) return null;
+  const at = path.getPointAtLength(path.getTotalLength() / 2);
+  const m = path.getScreenCTM();
+  return { x: at.x * m.a + at.y * m.c + m.e, y: at.x * m.b + at.y * m.d + m.f };
+});
+if (onJob) await pp.mouse.click(onJob.x, onJob.y);
+await pp.waitForSelector('#info-dialog .card', { timeout: 3000 }).catch(() => {});
+imp.jobCard = await pp.locator('#info-dialog').innerText().catch(() => '');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-job-card.png'), fullPage: true });
+await pp.keyboard.press('Escape');
+// Clearing a block on evidence. LOCAL-2 is blocked only by a zone of fire-damaged trees; LOCAL-3 by a zone and a hotspot
+// cordon. Photos arrive for both. Accepting the photo clears LOCAL-2; LOCAL-3 stays blocked by its cordon, which
+// cannot be cleared. Withdrawing puts LOCAL-2's block back.
+const jobsBefore = await pp.evaluate(() => localStorage.getItem('geo-jobs-local'));
+await pp.evaluate(() => {
+  const photo = (id, key, caption) => ({ attachmentId: id, lon: 149.168, lat: -35.253, caption, kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: `${id}.jpg`, issueId: '1', issueKey: key, addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() });
+  localStorage.setItem('geo-photos-local', JSON.stringify([photo('881', 'LOCAL-2', 'Western track: trees assessed, two felled'), photo('882', 'LOCAL-3', 'Summit road: trees assessed')]));
+});
+await pp.evaluate(() => window.__spike.checkPhotos());
+const card = () => pp.locator('#info-dialog').innerText().catch(() => '');
+const legendCounts = () => pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' ')).join(', '));
+imp.clear = { countsBefore: await legendCounts() };
+await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
+imp.clear.before = await card();
+await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).click();
+await pp.fill('#info-dialog .clearance input[type=text]', 'Checked against the arborist sheet');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-choose.png'), fullPage: true });
+await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and clear' }).click();
+await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
+imp.clear.after = await card();
+imp.clear.countsAfter = await legendCounts();
+await openTab(pp, '#jobs-jump');
+imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-2(?!\d)/ }).first().innerText().catch(() => '');
+await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-done.png'), fullPage: true });
+await pp.evaluate(() => { window.__spike.cleared = 0; window.__spike.openJob('LOCAL-3'); });
+imp.clear.second = { before: await card() };
+await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).click();
+await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and clear' }).click();
+await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
+imp.clear.second.after = await card();
+imp.clear.second.acceptButtons = await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).count();
+await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
+await pp.locator('#info-dialog button', { hasText: 'Withdraw' }).click();
+await pp.waitForFunction(() => /cannot pass the dispatch check/.test(document.getElementById('info-dialog').innerText), null, { timeout: 5000 }).catch(() => {});
+imp.clear.withdrawn = await card();
+await pp.keyboard.press('Escape');
+await pp.evaluate((jobs) => { localStorage.setItem('geo-jobs-local', jobs); localStorage.removeItem('geo-photos-local'); }, jobsBefore);
+await pp.waitForLoadState('networkidle');
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await pp.waitForTimeout(900);
+// Job labels: each shown job's key is written on the map; a status unticked in the legend takes its labels
+// with it, and the "Job labels" tick box takes them all.
+await openTab(pp, '#legend-toggle');
+const tick = (text) => pp.locator('#legend .key', { hasText: text }).locator('input');
+const labels = { on: await pp.locator('.job-label').count(), text: await pp.locator('.job-label').first().innerText().catch(() => '') };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-job-labels.png') });
+await tick('Blocked').uncheck();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.blockedAfterHide = await pp.locator('.job-label.blocked').count();
+labels.restAfterHide = await pp.locator('.job-label').count();
+await tick('Blocked').check();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+await tick('Job labels').uncheck();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.off = await pp.locator('.job-label').count();
+await tick('Job labels').check();
+await pp.waitForTimeout(350); // labels fade out over 200 ms
+labels.backOn = await pp.locator('.job-label').count();
+// Re-check: a job whose saved finding names a feature that no longer exists is brought up to date.
+const recheck = await pp.evaluate(() => {
+  const jobs = JSON.parse(localStorage.getItem('geo-jobs-local'));
+  const job = jobs.find((j) => j.findings?.some((f) => f.layerId === 'ex-hazard-trees'));
+  for (const f of job?.findings ?? []) if (f.layerId === 'ex-hazard-trees') f.featureName = 'Exercise: a name from before';
+  localStorage.setItem('geo-jobs-local', JSON.stringify(jobs));
+  return { key: job?.key, jobs: jobs.filter((j) => j.geojson).length };
+});
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+await openTab(pp, '#jobs-jump');
+await pp.click('#jobs-recheck');
+await pp.waitForFunction(() => /^Re-checked|stopped/.test(document.getElementById('recheck-msg').textContent), null, { timeout: 8000 }).catch(() => {});
+recheck.msg = await pp.locator('#recheck-msg').textContent();
+recheck.stale = await pp.evaluate(() => /a name from before/.test(localStorage.getItem('geo-jobs-local')));
+await pp.waitForTimeout(600);
+// Info tool: click the middle of the first job's first shape and read the dialog.
+await pp.waitForTimeout(800); // let the view settle on the new jobs
+// Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
+await openTab(pp, '#legend-toggle');
+const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
+const heritageBox = pp.locator('#legend .key', { hasText: 'Historic heritage' }).locator('input');
+const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
+imp.toggle = { jobsBefore: await pp.evaluate(() => window.__spike.jobsDrawn), shapesBefore: await shapes() };
+await warnBox.uncheck();
+await heritageBox.uncheck();
+imp.toggle.jobsWithoutWarn = await pp.evaluate(() => window.__spike.jobsDrawn);
+imp.toggle.shapesWithoutHeritage = await shapes();
+await warnBox.check();
+await heritageBox.check();
+imp.toggle.jobsAfter = await pp.evaluate(() => window.__spike.jobsDrawn);
+await pp.click('#info-tool');
+const at = await pp.evaluate(() => {
+  const map = window.__spike.map;
+  map.setView([-35.262, 149.165], 14, { animate: false });
+  return map.latLngToContainerPoint([-35.262, 149.165]);
+});
+await pp.waitForTimeout(300);
+const mapBox2 = await pp.locator('#map').boundingBox();
+await pp.mouse.click(mapBox2.x + at.x, mapBox2.y + at.y);
+imp.info = { titles: await pp.evaluate(() => window.__spike.info), open: await pp.locator('#info-dialog .card').isVisible().catch(() => false), text: await pp.locator('#info-dialog').innerText().catch(() => '') };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-info.png') });
+// With the info tool still on, the button in a job's entry opens the job card, and the card stays: the click must
+// not fall through to the map and be answered as a new "what is here".
+await pp.keyboard.press('Escape');
+const jobAt = await pp.evaluate(() => {
+  const map = window.__spike.map;
+  const c = [-35.253, 149.168]; // on the seeded western track jobs
+  map.setView(c, 15, { animate: false });
+  return map.latLngToContainerPoint(c);
+});
+await pp.waitForTimeout(300);
+imp.infoJob = { buttons: 0, cardKept: null };
+for (const [dx, dy] of [[0, 0], [0, 6], [6, 0], [-6, 0], [0, -6]]) {
+  await pp.mouse.click(mapBox2.x + jobAt.x + dx, mapBox2.y + jobAt.y + dy);
+  imp.infoJob.buttons = await pp.locator('#info-dialog button', { hasText: 'Dispatch check' }).count();
+  if (imp.infoJob.buttons) break;
+  await pp.keyboard.press('Escape');
+}
+if (imp.infoJob.buttons) {
+  await pp.locator('#info-dialog button', { hasText: 'Dispatch check' }).first().click();
+  await pp.waitForTimeout(200);
+  imp.infoJob.cardKept = await pp.locator('#info-dialog .card.job').isVisible().catch(() => false);
+}
+await pp.keyboard.press('Escape');
+imp.infoClosed = await pp.locator('#info-dialog').isHidden();
+await pp.click('#info-tool');
+await pp.fill('#geo-search', 'LOCAL-3');
+await pp.press('#geo-search', 'Enter');
+imp.jobSearch = await pp.evaluate(() => window.__spike.searchedFor);
+await pp.screenshot({ path: shot.replace(/\.png$/, '-import-done.png'), fullPage: true });
+await pp.reload({ waitUntil: 'networkidle' });
+await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+imp.jobsAfterReload = await pp.evaluate(() => window.__spike.projectJobs);
+await pp.click('#reg-open');
+await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
+await pp.fill('#reg-date', '2026-12-04');
+await pp.click('#reg-read');
+await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
+await pp.click('#reg-create');
+await pp.waitForFunction(() => /already been imported/.test(document.getElementById('reg-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.secondImportMsg = await pp.locator('#reg-msg').textContent();
+// Deleting a row asks a second time, then removes the work item (last, so the counts above are not disturbed).
+await pp.click('#reg-cancel').catch(() => {});
+await openTab(pp, '#legend-toggle');
+imp.tabs = { legend: await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs')].map((n) => n.checkVisibility())) };
+await openTab(pp, '#jobs-jump');
+imp.tabs.jobs = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs')].map((n) => n.checkVisibility()));
+await pp.click('#jobs-jump');
+imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs, #photos, #styles')].map((n) => n.checkVisibility()));
+await pp.click('#jobs-jump');
+const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
+await lastRow.locator('button', { hasText: 'Delete' }).click();
+imp.del = { stillThere: await pp.locator('#jobs-rows tr:not(.unplaced)').count() };
+await lastRow.locator('button', { hasText: 'Keep' }).click();
+await lastRow.locator('button', { hasText: 'Delete' }).click();
+await lastRow.locator('button.danger').click();
+await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
+imp.del.after = await pp.locator('#jobs-rows tr:not(.unplaced)').count();
+imp.del.msg = await pp.locator('#jobs-msg').textContent();
+// Field map: the line tool measures. A 3-4-5 line laid out on the grid (300 m east, 400 m north) reads 500 m.
+// Nothing is checked or saved, and the job-drawing tools are not offered here.
+imp.measure = { tools: await pp.evaluate(() => ({ line: !!document.querySelector('.leaflet-pm-icon-polyline'), marker: !!document.querySelector('.leaflet-pm-icon-marker'), rect: !!document.querySelector('.leaflet-pm-icon-rectangle'), edit: !!document.querySelector('.leaflet-pm-icon-edit'), ownIcons: ['polyline', 'polygon'].every((k) => getComputedStyle(document.querySelector(`.leaflet-pm-toolbar .leaflet-pm-icon-${k}`)).backgroundImage.includes('172b4d')), title: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title })) };
+await pp.evaluate(() => { window.scrollTo(0, 0); window.__spike.map.setView([-35.262, 149.19], 15, { animate: false }); });
+await pp.waitForTimeout(600);
+{
+  const ends = [[-35.264, 149.188], [-35.2603362, 149.1911988]]; // 300 m east and 400 m north on MGA2020 zone 55
+  const at = await pp.evaluate((r) => r.map(([lat, lng]) => window.__spike.map.latLngToContainerPoint([lat, lng])), ends);
+  const mb = await pp.locator('#map').boundingBox();
+  await pp.locator('.leaflet-pm-icon-polyline').click();
+  await pp.mouse.click(mb.x + at[0].x, mb.y + at[0].y);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.waitForTimeout(300);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y); // a click on the last vertex finishes the line
+  await pp.waitForFunction(() => window.__spike.measured, null, { timeout: 3000 }).catch(() => {});
+  imp.measure.got = await pp.evaluate(() => window.__spike.measured);
+  imp.measure.label = await pp.locator('.job-label.measure').textContent().catch(() => null);
+  await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
+  await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
+}
+imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
+// This run reloads the page several times. A tile request cut off by a reload is logged by the map library as
+// "TypeError: Failed to fetch"; that is the reload, not a fault. Tiles that really fail are counted separately
+// (tileErrors, checked above for the panel).
+imp.errors = ppErrors.filter((e) => (NO_TILES ? !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e) : e !== 'TypeError: Failed to fetch'));
+imp.tileErrors = await pp.evaluate(() => window.__spike.tileErrors);
+
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear };
+console.log(JSON.stringify(report, null, 2));
 await browser.close();
+
+// Assertions. With --no-tiles the aborted tile requests log errors of their own, so those are not counted.
+const errors = NO_TILES ? consoleErrors.filter((e) => !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e)) : consoleErrors;
+const checks = {
+  'CSP header is served': !!csp,
+  'no CSP violations': s.cspViolations.length === 0,
+  'no console errors': errors.length === 0,
+  'basemap tiles load without errors': NO_TILES || (s.tilesLoaded > 0 && s.tileErrors === 0),
+  'relief tiles load': NO_TILES || s.reliefTiles > 0,
+  'the first shape is blocked by the exercise hotspot cordon; nothing else but consult advice':
+    s.findings?.[0]?.rule === 'block' && s.findings[0].layerId === 'ex-hotspot-cordon' && (s.findings[0].part ?? 1) === 1 &&
+    s.findings.slice(1).every((f) => f.kind === 'consult' && !f.featureName && f.overlapM2 === undefined),
+  'the draw tool stays selected after a shape': toolKept === true,
+  'right-click puts the tool down': drawn.toolAfterRightClick === false,
+  'double-click finishes a triangle with no duplicate vertex': drawn.parts === 2 && drawn.ringSizes?.[1] === 4,
+  'double-click does not zoom the map': Number.isInteger(drawn.zoomAfterDblclick),
+  'the finish buttons sit at the bottom-left of the map':
+    !!actions && actions.x - box.x < 20 && box.y + box.height - (actions.y + actions.height) < 20,
+  'the job is saved': /^Saved to this work item/.test(savedText ?? ''),
+  'job labels: shown jobs carry their key on the map': labels.on > 0 && /LOCAL-\d+/.test(labels.text),
+  'job labels: unticking Blocked removes the blocked labels and leaves the rest': labels.blockedAfterHide === 0 && labels.restAfterHide > 0 && labels.restAfterHide < labels.on,
+  'job labels: the legend tick box turns them all off and on again': labels.off === 0 && labels.backOn === labels.on,
+  're-check: every job is checked against the current layers and the stale one is corrected': new RegExp(`^Re-checked ${recheck.jobs} jobs against the current layers: 1 changed\\.`).test(recheck.msg ?? '') && recheck.stale === false,
+  'clearance on the work item: the block offers "Accept as cleared" when a field photo is there': /Accept as cleared/.test(panelClear.before ?? ''),
+  'work item map: the job carries its key as a label': panelClear.ownLabel?.length === 1 && panelClear.ownLabel[0] === 'LOCAL-ISSUE',
+  'legend: a layer and the job labels switched off stay off after a reload': panelClear.kept?.layerOff === true && panelClear.kept?.labelsOff === true,
+  'clearance on the work item: accepting signs the finding in place and offers Withdraw': /CLEARED BLOCK/i.test(panelClear.after ?? '') && /Cleared by Local Planner/.test(panelClear.after) && /Withdraw/.test(panelClear.after),
+  'the entity property is blocked, 2 parts, under 30 kB': property?.status === 'blocked' && property?.parts === 2 && property?.bytes < 30_000,
+  'both shapes and the finding come back after reload': restore.restored === 2 && restore.findingsAfterReload === s.findings.length && !restore.jobError,
+  'a job saved outside the map area is reported, the view stays on the working area, and it can be cleared': /outside the area this map covers/.test(offMap.text) && offMap.centre > -35.4 && /removed/.test(offMap.after) && offMap.stored === null,
+  'photo: the position is read from the photo, and a caption is required': /35\.25833, 149\.17000 · from the photo's GPS tag/.test(photo.where) && photo.openShown && /what the photo shows/i.test(photo.needsCaption ?? ''),
+  'photo: it gets a camera pin and a legend entry, and the pin opens its picture': photo.pins === 1 && photo.legend === 1 && photo.shown > 0 && /Burnt guardrail at the second bend/.test(photo.dialog) && /Damage/.test(photo.dialog),
+  'photo: it is added without reloading the page, with a note on the map': photo.noReload === true && /Photo added to LOCAL-ISSUE/.test(photo.note ?? ''),
+  'photo: the work item shows its own photos beside the findings': photo.strip?.thumbs === 1 && /Photos from the field \(1\)/i.test(photo.strip.text) && /Burnt guardrail at the second bend/.test(photo.strip.text),
+  'photo: the layer exports as GeoJSON points that reference the attachment': photo.exported?.length === 1 && photo.exported[0].at[0] === 149.17 && /^attachment:\d+$/.test(photo.exported[0].ref),
+  'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
+  'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
+  'field view: no bar; Add photo is a round camera button of at least 56 px on the map, bottom left, and the map is at least 600 px tall': field.bar === false && field.open?.height >= 56 && field.open.width === field.open.height && field.open.x < 40 && field.open.y > field.map.y + field.map.height / 2 && field.open.y + field.open.height < field.map.y + field.map.height && field.map.height >= 600,
+  'field view: the switch to office view is an icon button of at least 44 px on the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y > field.map.y && field.labelsFar === true,
+  'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
+  'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
+  'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
+  'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
+  'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
+  'field view: Office view switches the page over': field.officeAfterSwitch === true,
+  'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
+  'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
+  'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,
+  'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
+  'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
+  'phone: a photo without a GPS tag is placed by a tap on the map': /no GPS position/.test(mobile.noGps ?? '') && /placed on the map/.test(mobile.where ?? ''),
+  'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
+  'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
+  'phone: no page errors': mobile.errors?.length === 0,
+  'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
+    imp.rows === 27 && /^27 treatments read: 9 extreme, 14 high, 4 medium, 0 low\./.test(imp.readMsg ?? ''),
+  'import: 23 rows get a location by name, 4 are left to place': imp.tally === '27 work items: 23 with a location, 4 to place later.',
+  'import: row R01 shows its risk, due date and asset': /R01/.test(imp.r01) && /EXTREME/i.test(imp.r01) && /18 Dec 2026/.test(imp.r01) && /Saddle Fire Trail/.test(imp.r01),
+  'import: a reworded name is pre-selected, a weak one is not': imp.r06Choice === 'eastern-boundary-fence' && imp.r17Choice === '',
+  'import: the planner can place a row by hand': imp.tallyAfterChoice === '27 work items: 24 with a location, 3 to place later.',
+  'import: 27 work items are created, 24 on the map, with 4 links':
+    /^Created 27 work items \(LOCAL-1 to LOCAL-27\) as Task\. 24 are on the map: \d+ blocked, \d+ with warnings, \d+ clear\. 3 still need a location\. 4 links added/.test(imp.createdMsg ?? ''),
+  'import: the created jobs are drawn on the project map and survive a reload': imp.jobsOnMap === 24 && imp.jobsAfterReload === 24,
+  'import: the same file cannot be imported twice': /already been imported: 27 work items/.test(imp.secondImportMsg ?? ''),
+  'dark: in the Jira dark theme the page, buttons and text follow it': imp.dark.page === 'rgb(31, 31, 33)' && imp.dark.button === 'rgb(36, 37, 40)' && imp.dark.text === 'rgb(206, 207, 210)',
+  'jobs: with none yet, the tab says so and its Load the exercise button works': imp.noJobs.empty && !imp.noJobs.table && imp.exercise.jobs === 11,
+  'jobs: the 2 work items with no location are listed first, marked "Needs location"': imp.exercise.needs === 2 && imp.exercise.firstNeeds,
+  'clear exercise: asks once, then deletes all 13 exercise work items and the page is empty again': imp.clearEx.asks === 'Delete 13 exercise work items' && imp.clearEx.keep && imp.clearEx.still === 11
+    && /^Deleted 13 exercise work items/.test(imp.clearEx.msg) && imp.clearEx.jobs === 0 && imp.clearEx.unplaced === 0 && imp.clearEx.load && !imp.clearEx.button && imp.clearEx.empty,
+  'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
+  'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
+    && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
+  'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
+  'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
+  'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
+  'tabs: one section under the map at a time, and the open tab folds it': imp.tabs?.legend?.join() === 'true,false' && imp.tabs.jobs?.join() === 'false,true' && imp.tabs.folded?.every((v) => !v),
+  'layout: the Legend, Jobs, Photos and Layer styles tabs sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
+  'import: every column heading has an info tip': imp.tips === 6,
+  'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
+  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 15 && imp.legendColumns >= 3,
+  'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
+  'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked 5', 'Warnings 18', 'Clear 1']),
+  'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
+  'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
+  'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
+  'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
+  'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
+  'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Upload complete: "check reserves" added with 1 feature\./.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
+  'layout: Jobs table jumps to the table, and the map has a gutter on each side': imp.jump?.tableTop < 700 && imp.jump.gutter >= 20,
+  'jobs table: Delete asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
+  'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
+  'photo (project page): the sample JPEG is placed from its GPS tag and the nearest job is offered': /35\.25507, 149\.17587 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
+  'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
+  'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
+  'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
+  'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
+  'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
+  'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
+  'removal elsewhere: a photo deleted on another page leaves this one, pin and all': imp.arrival?.gone?.count >= 1 && imp.arrival.gone.left === 0 && imp.arrival.gone.pins === 0,
+  'removal elsewhere: a pin drawn at page load goes too': imp.arrival?.goneLoaded?.before >= 1 && imp.arrival.goneLoaded.pins === 0,
+  'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
+  'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
+  'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the Assessment photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
+  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked 5, Warnings 18, Clear 1' && imp.clear.countsAfter === 'Blocked 4, Warnings 19, Clear 1' && /WARNINGS/.test(imp.clear.row),
+  'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
+  'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
+  'legend: it starts folded, and the Legend button opens and folds it': imp.legendFoldedAtStart === true && imp.legendFolded === true,
+  'legend: sections for jobs, access restrictions and the other layers; relief is not listed': /^Jobs/i.test(imp.legendSections?.[0] ?? '') && imp.legendSections.slice(1).join('|') === 'Access restrictions|Layers',
+  // The access restrictions carry the patterns; Cultural heritage is a light tint, so far fewer shapes are patterned than before.
+  'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 5 && imp.patterns.used >= 6,
+  'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
+  'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
+  'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
+  'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
+  'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
+  'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Ridge Water Tank/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
+  'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
+  'info tool: a layer from a public source links its terms of use': /Terms of use/.test(imp.info?.text ?? ''),
+  'info tool: a click opens a dialog listing what is at that point, and Escape closes it': imp.info?.open && imp.info.titles?.length > 0 && /Rule/.test(imp.info.text) && imp.infoClosed,
+  'search: finds a street by name, with its suburb': /Patey Street/.test(imp.streetHit) && /Street · Campbell/.test(imp.streetHit) && imp.streetView?.found === 'Patey Street' && imp.streetView.places > 5000,
+  'import: no console errors on the project page, and no failed tiles': imp.errors.length === 0 && (NO_TILES || imp.tileErrors === 0),
+  'import: no broken images on the map': NO_TILES || imp.brokenImages === 0,
+};
+const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);
+stopServer();
+if (failed.length) {
+  console.error(`\n${failed.length} UI check(s) failed. Screenshots: ${shot}`);
+  process.exit(1);
+}

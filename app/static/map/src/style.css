@@ -6,28 +6,448 @@
   --warn: #b26a00;
   --ok: #216e4e;
   --line: #dfe1e6;
+  --info: var(--info);
+  --surface: #fff;        /* cards, inputs, the open tab */
+  --surface-2: var(--surface-2);   /* table heads, findings, thumbnails */
+  --surface-3: var(--surface-3);
+  --hover: var(--hover);
+  --input-line: var(--input-line);
+  --empty: var(--empty);       /* where a picture or the map has not drawn yet */
+  --primary: var(--primary);
+  --on-primary: #fff;
+  --note-bg: var(--note-bg);
+  color-scheme: light;
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--fg);
+}
+/* Jira's dark theme: Forge sets data-color-mode on <html> once the app asks for the theme (main.js). The map's
+   tiles and the controls on it keep their own colours; everything around the map follows Jira. */
+html[data-color-mode='dark'] {
+  --bg: #1f1f21;
+  --fg: #cecfd2;
+  --muted: #96999e;
+  --block: #fd9891;
+  --warn: #fbc828;
+  --ok: #7ee2b8;
+  --line: #3d3f43;
+  --info: #a9abaf;
+  --surface: #242528;
+  --surface-2: #2b2c2f;
+  --surface-3: #303134;
+  --hover: #1c2b42;
+  --input-line: #505258;
+  --empty: #2b2c2f;
+  --primary: #669df1;
+  --on-primary: #1f1f21;
+  --note-bg: #332e1b;
+  color-scheme: dark;
 }
 html, body { margin: 0; height: 100%; background: var(--bg); }
 #app { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 /* Full-width map, findings underneath. Fixed px height: Forge auto-sizes the iframe to content, so vh would feed back. */
-#map { height: 440px; background: #e8eef2; }
+#map { height: 440px; background: var(--empty); }
 #panel { padding: 10px 14px 4px; border-top: 1px solid var(--line); }
 #panel header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-content: space-between; }
 #panel h2 { font-size: 15px; margin: 0; }
 #hint { margin: 6px 0; color: var(--muted); }
 #findings { list-style: none; padding: 0; margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
 #findings:empty { display: none; }
-#findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid; background: #f7f8f9; }
+#findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid; background: var(--surface-2); }
 #findings li.block { border-color: var(--block); }
 #findings li.warn { border-color: var(--warn); }
+#findings li.info { border-color: var(--info); }
 #findings li.ok { border-color: var(--ok); }
 #findings .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 #findings li.block .rule { color: var(--block); }
 #findings li.warn .rule { color: var(--warn); }
+#findings li.info .rule { color: var(--info); }
 #findings li.ok .rule { color: var(--ok); }
 .muted { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
   #map { height: 340px; }
 }
+
+/* Geoman's Finish / Remove Last Vertex / Cancel buttons sit in the map's bottom-left corner instead of beside
+   the toolbar, where they covered the area being drawn. The corner container is stretched to full height and the
+   toolbar un-positioned, so the buttons anchor to the map itself. */
+.leaflet-top.leaflet-left { bottom: 0; }
+.leaflet-top.leaflet-left .leaflet-pm-toolbar,
+.leaflet-top.leaflet-left .leaflet-pm-toolbar .button-container { position: static; }
+.leaflet-top.leaflet-left .leaflet-pm-toolbar .button-container .leaflet-pm-actions-container {
+  position: absolute; top: auto; bottom: 10px; left: 10px;
+}
+
+/* The Copernicus credit must be shown in full, and it is long. Keep it to one line so it does not cover the map;
+   hovering, or clicking it, shows the whole text. */
+.leaflet-control-attribution { max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.leaflet-control-attribution:hover, .leaflet-control-attribution.open { white-space: normal; max-width: 100%; }
+
+/* Top bar: import button, legend switch and the import's status line. */
+#bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+#bar #reg-msg { flex: 1 1 300px; }
+/* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
+#map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
+#map-bar:not(:has(button:not([hidden]))) { display: none; }
+#app #map-bar button[role='tab'] { margin-bottom: -1px; border-radius: 4px 4px 0 0; border-color: transparent; background: none; color: var(--muted); }
+#app #map-bar button[role='tab']:hover { color: var(--fg); background: var(--surface-2); }
+#app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) var(--surface); background: var(--surface); color: var(--fg); font-weight: 600; }
+#app .tab-off { display: none !important; }
+#styles { padding: 8px 14px 10px; }
+#styles > div { display: grid; gap: 10px; }
+#styles h2 { display: none; } /* the tab names it */
+#styles p { margin: 0; }
+#styles p:empty { display: none; }
+#styles .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+#app button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+#app button.with-icon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+/* Register import: the form is a dialog over the page; the review table sits directly under the map. */
+#app { position: relative; }
+.modal { position: absolute; inset: 0; z-index: 2000; background: rgba(9, 30, 66, .45); }
+.modal .card { position: relative; box-sizing: border-box; width: min(440px, calc(100% - 32px)); margin: 48px auto 0; padding: 16px 18px; border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(9, 30, 66, .35); display: grid; gap: 10px; }
+.modal .card p { margin: 0; }
+.modal .card p:empty { display: none; }
+.modal .close { position: absolute; top: 8px; right: 8px; border: 0 !important; background: none !important; font-size: 20px !important; line-height: 1; padding: 2px 8px !important; }
+#reg-review { padding: 0 14px 8px; }
+.modal h2 { font-size: 16px; margin: 0 28px 0 0; }
+.modal .card.wide { width: min(760px, calc(100% - 32px)); }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; }
+#reg-review .controls { margin-top: 8px; align-items: center; }
+#import label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+#app input, #app select, #app button { font: inherit; color: var(--fg); padding: 4px 6px; border: 1px solid var(--input-line); border-radius: 4px; background: var(--surface); }
+#import input[type='number'] { width: 5em; }
+#import input[type='file'] { width: 100%; box-sizing: border-box; }
+#app button { cursor: pointer; padding: 5px 12px; }
+#app button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+#app button:disabled { opacity: 0.6; cursor: default; }
+#app button.busy::before {
+  content: ''; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 6px; vertical-align: -1px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.bad { color: var(--block); }
+#reg-review .table-wrap, #jobs .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+#app table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#app th, #app td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+#app th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+#reg-review td:nth-child(1), #reg-review td:nth-child(3), #reg-review td:nth-child(6) { white-space: nowrap; }
+#reg-review td select { max-width: 240px; }
+.risk { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #fff; background: #626f86; }
+.risk.extreme { background: #ae2e24; }
+.risk.high { background: #c25100; }
+.risk.medium { background: #946f00; }
+.risk.low { background: #216e4e; }
+/* On the project page the panel holds only the status line, so it goes last and stays small. */
+#app.project #panel { order: 9; padding-block: 4px; }
+#app.project #panel h2, #app.project #hint { display: none; }
+#app.project #panel header { justify-content: flex-end; }
+
+/* Info tips: hover, focus or tap the "i". */
+.tip {
+  position: relative; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #8590a2; color: #fff;
+  font: 700 10px/14px Georgia, serif; text-align: center; text-transform: none; letter-spacing: 0; cursor: help; vertical-align: 1px;
+}
+.tip::after {
+  content: attr(data-tip); display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 1200; width: 260px;
+  padding: 8px 10px; border-radius: 4px; background: #172b4d; color: #fff; font: 400 12px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  text-align: left; white-space: normal; box-shadow: 0 2px 8px rgba(9, 30, 66, .3);
+}
+.tip.end::after { left: auto; right: -8px; }
+.tip:hover::after, .tip:focus::after { display: block; }
+
+/* Legend: a grid of keys under the map; the Legend button folds it away. */
+#legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 16px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--fg); }
+#legend:empty { display: none; }
+#legend b { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#legend b:not(:first-child) { margin-top: 4px; }
+#legend .key { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
+#legend .key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#legend .key input { margin: 0; padding: 0 !important; flex: none; }
+#legend .key:has(input:not(:checked)) span { color: var(--muted); }
+#legend .key .count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: var(--line); color: var(--fg); font-size: 11px; text-align: center; }
+#legend .key .legend-pin { flex: none; display: grid; place-items: center; width: 18px; height: 16px; margin: 0 4px; border-radius: 4px; background: #0b5cad; }
+#legend .key .legend-pin svg { width: 11px; height: 11px; fill: #fff; }
+#legend b button { margin-left: 8px; padding: 0 6px !important; font-size: 11px !important; text-transform: none; letter-spacing: 0; }
+#legend svg { flex: none; }
+
+/* Search box on the map. */
+.geo-search { position: relative; width: 230px; }
+.geo-search input { width: 100%; box-sizing: border-box; padding: 6px 8px !important; border: 2px solid rgba(0, 0, 0, .2) !important; border-radius: 4px; background-clip: padding-box !important; }
+.geo-search ul { list-style: none; margin: 2px 0 0; padding: 0; max-height: 260px; overflow-y: auto; background: var(--surface); border-radius: 4px; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+.geo-search ul:empty { display: none; }
+.geo-search li { padding: 5px 8px; cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--line); }
+.geo-search li:hover, .geo-search li.active { background: var(--hover); }
+.geo-search li small { display: block; color: var(--muted); }
+
+/* Info tool and its dialog over the map. */
+.info-tool a { font: 700 17px/30px Georgia, serif; text-align: center; color: #172b4d; }
+.info-tool a.on { background: var(--primary); color: var(--on-primary); }
+#map.info-mode, #map.info-mode .leaflet-interactive { cursor: help; }
+#info-dialog { position: absolute; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; background: rgba(9, 30, 66, .35); cursor: default; }
+#info-dialog .card { position: relative; box-sizing: border-box; width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; padding: 14px 16px; border-radius: 6px; background: var(--surface); box-shadow: 0 8px 24px rgba(9, 30, 66, .35); font-size: 13px; }
+#info-dialog h3 { margin: 0 28px 2px 0; font-size: 15px; }
+#info-dialog h4 { margin: 0; font-size: 14px; }
+#info-dialog section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#info-dialog p { margin: 4px 0; }
+#info-dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
+#info-dialog dt { color: var(--muted); }
+#info-dialog dd { margin: 0; }
+#info-dialog .close { position: absolute; top: 8px; right: 8px; border: 0 !important; background: none !important; font-size: 20px !important; line-height: 1; padding: 2px 8px !important; }
+[hidden] { display: none !important; }
+
+/* Jobs table under the map: a row click moves the map to the job. */
+#jobs { padding: 8px 14px; }
+#jobs h2 { font-size: 13px; margin: 0 0 6px; }
+#jobs .table-wrap { max-height: 300px; }
+#jobs tbody tr { cursor: pointer; }
+#jobs tbody tr:hover, #jobs tbody tr:focus { background: var(--hover); outline: none; }
+#jobs td.nowrap, #jobs td:first-child { white-space: nowrap; }
+.check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--on-primary); background: var(--ok); }
+.check.blocked { background: var(--block); }
+.check.warn { background: var(--warn); }
+.check.unplaced { background: var(--muted); }
+/* Layer style editor */
+#styles .table-wrap { max-height: 360px; }
+#styles td { vertical-align: middle; }
+#styles input[type='color'] { width: 44px; height: 28px; padding: 1px !important; }
+#styles input[type='number'] { width: 4.5em; }
+#jobs th[data-sort] { cursor: pointer; user-select: none; }
+#jobs th[data-sort]:hover { color: var(--fg); }
+#jobs th[aria-sort='ascending']::after { content: ' ▲'; }
+#jobs th[aria-sort='descending']::after { content: ' ▼'; }
+/* Map data dialog */
+.modal { overflow-y: auto; }
+.modal h3 { font-size: 13px; margin: 6px 0 0; }
+#data .card { margin-bottom: 24px; }
+#data .table-wrap { max-height: 230px; }
+#data .controls.upload label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+#data .controls.upload label.tick { display: flex; align-items: center; gap: 6px; color: var(--fg); }
+#data .controls.upload input[type='text'] { width: 15em; }
+#data .controls.upload input[type='number'] { width: 5em; }
+#data td button { white-space: nowrap; }
+/* A gutter either side of the map: somewhere to put a finger or the pointer to scroll the page past it. */
+#map { margin: 0 28px; }
+@media (max-width: 640px) { #map { margin: 0 20px; } }
+#jobs h2 button { margin-left: 10px; padding: 1px 8px !important; font-size: 12px !important; font-weight: 400; }
+#jobs p:empty { display: none; }
+#jobs p { margin: 0 0 6px; }
+#jobs td:last-child { white-space: nowrap; text-align: right; }
+#jobs td button { padding: 2px 8px !important; font-size: 12px !important; }
+#jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; margin-right: 4px; }
+#jobs h2 button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
+/* Field photos */
+#photo-form { display: flex; gap: 12px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--empty); flex: none; }
+#photo-form img:not([src]) { visibility: hidden; }
+#photo-form .fields { flex: 1; min-width: 0; }
+#photo-form p { margin: 0 0 6px; }
+#photo-form p:empty { display: none; }
+#photo-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+#photo-form input[type='text'] { width: min(22em, 60vw); }
+.photo-pin { width: 22px; height: 22px; border-radius: 5px; border: 2px solid #fff; background: #0b5cad; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); display: grid; place-items: center; cursor: pointer; }
+.photo-pin svg { width: 14px; height: 14px; fill: #fff; }
+.photo-pin.new { background: #c2410c; }
+#info-dialog img.photo { display: block; width: 100%; max-height: 300px; object-fit: contain; border-radius: 4px; background: var(--empty); margin: 6px 0; }
+#info-dialog section button { margin-top: 4px; font-size: 12px !important; padding: 2px 8px !important; }
+#map.placing, #map.placing .leaflet-interactive { cursor: crosshair; }
+#data p[role='status'] { margin: 0; }
+#data p[role='status']:empty { display: none; }
+#info-dialog .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#info-dialog .actions p { flex-basis: 100%; margin: 0; }
+#info-dialog button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
+/* Photos table under the map */
+#photos { padding: 8px 14px; }
+#photos h2 { font-size: 13px; margin: 0 0 6px; }
+#photos p:empty { display: none; }
+#photos .table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+#photos tbody tr { cursor: pointer; }
+#photos tbody tr:hover, #photos tbody tr:focus { background: var(--hover); outline: none; }
+#photos td:last-child { white-space: nowrap; }
+#photos .actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+#photos .actions p { flex-basis: 100%; margin: 0; white-space: normal; }
+#photos td button { padding: 2px 8px !important; font-size: 12px !important; }
+#photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
+
+/* Choosing a photo: the button to choose again, for a phone. On a wide screen the file chooser is enough. */
+#photo-form .source { margin-bottom: 6px; }
+
+/* ---- Phone layout (field use) -----------------------------------------------------------------------
+   The screens a crew uses in the field are built for a phone first: adding a photo, and looking at the map.
+   One column, the map straight under the buttons, touch targets of at least 44 px, and 16 px text in fields
+   (smaller text makes iOS zoom the page on focus). Office screens (import, tables, Map data) stay as they are
+   and scroll sideways where they must. */
+@media (max-width: 640px) {
+  #bar { order: 0; gap: 8px; padding: 8px 12px; }
+  #map { order: 1; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
+  /* The legend opens right under its button, below the map. */
+  #photo-form, #reg-review { order: 2; }
+  #map-bar { order: 3; padding: 8px 12px 0; }
+  #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
+  #legend, #styles, #jobs, #photos { order: 4; }
+  #panel { order: 5; }
+  #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
+  #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
+  #bar #reg-msg { flex-basis: 100%; }
+  #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
+
+  #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  #photo-form img { width: 100%; height: 200px; }
+  #photo-form img:not([src]) { display: none; }
+  #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  #photo-form .source { grid-template-columns: 1fr; }
+  #photo-form label { font-size: 13px; gap: 4px; }
+  #photo-form input[type='text'], #photo-form select { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
+  #photo-form button { min-height: 48px; font-size: 16px !important; }
+  #photo-form #photo-save { min-height: 52px; font-weight: 600; }
+  #photo-form p { font-size: 14px; }
+
+  .photo-pin { width: 32px; height: 32px; border-radius: 7px; }
+  .photo-pin svg { width: 20px; height: 20px; }
+  #info-dialog .card { width: calc(100% - 16px); max-height: calc(100% - 16px); padding: 12px; font-size: 15px; }
+  #info-dialog .close { font-size: 28px !important; padding: 6px 12px !important; }
+  #info-dialog section button { min-height: 44px; font-size: 15px !important; padding: 6px 12px !important; }
+  #photos td button, #jobs td button { min-height: 40px; font-size: 14px !important; }
+  .leaflet-touch .leaflet-bar a, .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 34px !important; height: 34px !important; line-height: 34px !important; }
+  .leaflet-top .leaflet-control { margin-top: 8px; }
+  .geo-search { width: 170px; }
+  .geo-search input { font-size: 16px !important; min-height: 40px; }
+  #legend { grid-template-columns: 1fr; font-size: 14px; }
+  #legend .key { min-height: 32px; }
+}
+
+/* Enlarged map: full screen where the browser allows it, otherwise a tall map that fills the screen's height. */
+.enlarge-tool a { font-size: 18px; line-height: 30px; text-align: center; color: #172b4d; }
+.enlarge-tool a.on { background: var(--primary); color: var(--on-primary); }
+#map.tall { margin: 0; }
+#map:fullscreen { margin: 0; width: 100%; height: 100% !important; }
+
+/* ---- Field view --------------------------------------------------------------------------------------
+   For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
+   to add a photo. Everything for planning and administration is left to the office view. */
+#view-toggle { margin-left: auto; font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
+#app.field #legend, #app.field #styles, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
+#app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
+#app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
+#app.field.project #panel { display: none !important; }
+#app.field #bar, #app.field #map-bar { display: none; } /* the actions are on the map */
+#app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
+#app.field #panel h2 { display: none; }
+#app.field #panel header { display: none; }
+#app.field #findings { grid-template-columns: 1fr; margin: 0; gap: 4px; }
+#app.field #findings li { padding: 6px 10px; font-size: 14px; }
+#app.field #map { order: 2; height: 460px; margin: 0; }
+#app.field #photo-form { order: 3; }
+/* Icon buttons. In office view the view switch sits in the bar; in field view the three actions sit on the map. */
+#app button.icon { display: inline-grid; place-items: center; padding: 4px 8px; }
+#app button.icon svg { width: 20px; height: 20px; fill: currentColor; display: block; }
+#app .field-actions { display: flex; flex-direction: column; gap: 10px; }
+#app .leaflet-bottom .field-actions { margin: 0 0 26px 10px; }
+#app .field-actions button.icon { width: 48px; height: 48px; padding: 0; border: 2px solid rgba(0, 0, 0, .2); border-radius: 6px; background: var(--surface); background-clip: padding-box; color: var(--fg); }
+#app .field-actions button.icon svg { width: 26px; height: 26px; }
+#app .field-actions #photo-open { width: 60px; height: 60px; border-radius: 50%; border-color: var(--primary); background: var(--primary); color: var(--on-primary); box-shadow: 0 2px 6px rgba(9, 30, 66, .35); }
+#app .field-actions #photo-open svg { width: 30px; height: 30px; }
+#app .field-actions button[hidden] { display: none; }
+#app .field-actions #navigate:not([hidden]) { display: inline-grid; }
+#map.labels-far .leaflet-tooltip.job-label { display: none; }
+#app.field #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+#app.field #photo-form img { width: 100%; height: 180px; }
+#app.field #photo-form img:not([src]) { display: none; }
+#app.field #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#app.field #photo-form .source { grid-template-columns: 1fr; }
+#app.field #photo-form input[type='text'] { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
+#app.field #photo-form button { min-height: 48px; font-size: 15px !important; }
+#app.field #photo-form #photo-save { min-height: 56px; font-size: 17px !important; font-weight: 600; }
+#app.field #photo-kind { display: none; }
+.chips { display: none; }
+/* Kind buttons in even rows of two; an odd one out takes the whole last row. */
+#app.field .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#app.field .chips button { min-height: 44px; }
+#app.field .chips button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* One primary button; Cancel is quiet. */
+#app.field #photo-cancel { border-color: transparent !important; background: none !important; color: var(--muted) !important; text-decoration: underline; }
+#app.field .chips button[aria-pressed='true'] { background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
+/* Placing a photo in field view: a pin fixed over the middle of the map; the map moves under it. */
+#app.field #map.placing::after {
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: 900; width: 30px; height: 30px; margin: -30px 0 0 -15px; pointer-events: none;
+  background: #c2410c; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
+}
+#app.field #map.placing::before {
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: 899; width: 8px; height: 4px; margin: -2px 0 0 -4px; border-radius: 50%; background: rgba(0, 0, 0, .45); pointer-events: none;
+}
+#map-note { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 950; max-width: 86%; padding: 8px 12px; border-radius: 6px; background: rgba(23, 43, 77, .92); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
+#app.field .leaflet-touch .leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 22px; }
+#app.field .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
+#navigate { display: none; }
+
+/* A photo that has just arrived: its pin pulses for a while, and its table row is tinted. */
+.photo-pin.fresh { animation: arrive 1.4s ease-out 6; }
+@keyframes arrive { 0% { box-shadow: 0 0 0 0 rgba(12, 102, 228, .7); } 100% { box-shadow: 0 0 0 22px rgba(12, 102, 228, 0); } }
+#photos tr.arrived { background: var(--hover); }
+/* A work item's own photos, beside its findings. */
+#item-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 8px 0; }
+#item-photos .rule { flex-basis: 100%; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#item-photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; max-width: 340px; background: var(--surface-2) !important; }
+#item-photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: var(--empty); }
+#item-photos .thumb span { font-size: 12px; color: var(--muted); }
+#item-photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
+#app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
+@media (max-width: 640px) { #photo-form .source { display: grid; } }
+#app.field #photo-form .source { display: grid; }
+
+/* Job card: verdict first, then the findings as on a work item, then photos from the field. */
+#info-dialog .card.job h3 { font-size: 15px; line-height: 1.35; }
+#info-dialog .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#info-dialog .badges .plain { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; background: var(--surface-3); color: var(--fg); }
+#info-dialog .verdict { margin: 8px 0; font-weight: 600; }
+#info-dialog .verdict.blocked { color: var(--block); }
+#info-dialog .verdict.warn { color: var(--warn); }
+#info-dialog .verdict.clear { color: var(--ok); }
+#info-dialog ul.findings { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+#info-dialog ul.findings li { padding: 8px 10px; border-radius: 4px; border-left: 4px solid var(--info); background: var(--surface-2); }
+#info-dialog ul.findings li.block { border-color: var(--block); }
+#info-dialog ul.findings li.warn { border-color: var(--warn); }
+#info-dialog ul.findings .rule, #info-dialog .photos .rule { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+#info-dialog ul.findings li.block .rule { color: var(--block); }
+#info-dialog ul.findings li.warn .rule { color: var(--warn); }
+#info-dialog .photos { display: grid; gap: 6px; margin-top: 10px; }
+#info-dialog .photos .thumb { display: flex; align-items: center; gap: 10px; padding: 6px !important; text-align: left; background: var(--surface-2) !important; margin: 0; }
+#info-dialog .photos .thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 3px; flex: none; background: var(--empty); }
+#info-dialog .photos .thumb span { font-size: 12px; color: var(--muted); }
+#info-dialog .photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
+#map-note.link { pointer-events: auto; cursor: pointer; text-decoration: underline; }
+
+/* Cleared blocks, and the controls that clear them. */
+#findings li.cleared, #info-dialog ul.findings li.cleared { border-color: var(--ok); }
+#findings li.cleared .rule, #info-dialog ul.findings li.cleared .rule { color: var(--ok); }
+.signed { margin-top: 4px; font-size: 12px; color: var(--ok); font-weight: 600; }
+.clearance { margin-top: 6px; display: grid; gap: 6px; justify-items: start; }
+.clearance p { margin: 0; }
+.clearance .evidence { display: grid; gap: 4px; width: 100%; }
+.clearance .evidence label { display: flex; align-items: center; gap: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); cursor: pointer; }
+.clearance .evidence img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--empty); flex: none; }
+.clearance input[type='text'] { width: 100%; box-sizing: border-box; }
+.clearance button.primary { background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
+
+/* The product name, small, at the start of the bar. */
+#brand { font-weight: 700; font-size: 14px; letter-spacing: .01em; color: var(--fg); margin-right: 4px; }
+#app.field #brand { display: none; } /* field view keeps the bar for the one button that matters */
+
+/* Work item keys on the map, one per place, edged in the worst status of the jobs there. */
+.leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid var(--ok); border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }
+.leaflet-tooltip.job-label::before { display: none; }
+.leaflet-tooltip.job-label.measure { border-color: #172b4d; border-style: dashed; }
+/* Measure tools on the Field map: our own icons (a ruler, a dashed plot), not geoman's drawing icons. */
+.measuring .leaflet-pm-toolbar .leaflet-pm-icon-polyline { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23172b4d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='rotate(-45 12 12)'%3E%3Crect x='2' y='8' width='20' height='8' rx='1'/%3E%3Cpath d='M6 8v3M10 8v4M14 8v3M18 8v4'/%3E%3C/g%3E%3C/svg%3E"); }
+.measuring .leaflet-pm-toolbar .leaflet-pm-icon-polygon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23172b4d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6h14v12H5z' fill='%23172b4d' fill-opacity='.14' stroke-dasharray='3 2.6'/%3E%3Cpath d='M9 15l6-6M9 12v3h3M15 12V9h-3' fill='none'/%3E%3C/svg%3E"); }
+.leaflet-tooltip.job-label.blocked { border-color: #b3261e; }
+.leaflet-tooltip.job-label.warn { border-color: #b26a00; }
+.label-swatch { flex: none; padding: 0 3px; border: 1.5px solid #626f86; border-radius: 3px; background: #fff; font: 600 9px/1.5 system-ui, sans-serif; color: #172b4d; }
+#recheck-msg { margin-left: 8px; font-weight: 400; font-size: 12px; }
+#recheck-msg.bad { color: var(--block); }
+
+/* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
+#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--note-bg); color: var(--fg); font-size: 13px; }
+#app.field #sequence { font-size: 16px; }
+/* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
+   a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
+html[data-color-mode='dark'] #legend .key > svg, html[data-color-mode='dark'] #styles td svg { background: #e8eef2; border-radius: 3px; }
+#app .empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }

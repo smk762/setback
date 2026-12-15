@@ -2,17 +2,23 @@
   "name": "codegeist-geo",
   "version": "0.0.1",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "build:ui": "npm --prefix static/map run build",
+    "notices": "node tools/third-party-notices.mjs",
+    "build:ui": "npm run notices && npm --prefix static/map run build",
+    "test:ui": "node tools/spike-ui.mjs http://localhost:4173/ test-results/ui.png --serve",
+    "check:size": "node tools/check-bundle.mjs",
     "lint": "forge lint"
   },
   "dependencies": {
+    "@forge/api": "^8.5.1",
     "@forge/kvs": "^2.1.3",
     "@forge/resolver": "^2.0.2",
     "@turf/turf": "^7.2.0",
-    "flatbush": "^4.4.0"
+    "flatbush": "^4.4.0",
+    "proj4": "^2.23.0"
   },
   "devDependencies": {
     "playwright": "^1.65.1"

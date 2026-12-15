@@ -9,9 +9,20 @@ app/.env
 # Build and dependencies
 node_modules/
 app/static/map/dist/
+app/static/map/public/THIRD-PARTY-NOTICES.txt
 test-results/
 *.log
 
 # Large binaries: rebuild with tools/fetch-tiles.sh
 data/
 app/static/map/public/tiles/*.pmtiles
+
+# Research notes (quotes third-party posts; keep private)
+research/
+
+# Private pattern list for tools/opsec-scan.sh
+.opsec-patterns
+
+# Video storyboard and editor settings (kept locally, maintained separately)
+/demo/
+.cursor/

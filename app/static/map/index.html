@@ -3,18 +3,171 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Field map</title>
+    <title>SetBack</title>
   </head>
   <body>
     <div id="app">
+      <div id="bar">
+        <span id="brand" title="SetBack: checks before a crew is sent.">SetBack</span>
+        <button type="button" id="navigate" title="Open directions to this job in the phone's maps app" hidden>Directions</button>
+        <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
+        <button type="button" id="exercise-load" title="Create 13 sample recovery jobs after a fictional bushfire, from the register that comes with the app. Each goes at its suggested place; you can move or delete them afterwards." hidden>Load the exercise</button>
+        <button type="button" id="data-open" title="Add layers for your area from public datasets or your own files, and remove them. Jira administrators only." hidden>Map data</button>
+        <button type="button" id="photo-open" title="Add a geotagged photo to the map. It is saved as an attachment on a work item." aria-label="Add photo" hidden>Add</button>
+        <button type="button" id="photo-export" title="Download the field photos as a GeoJSON file of points. It can be opened in a GIS, or uploaded as a layer in Map data." aria-label="Export photos" hidden>Export</button>
+        <button type="button" id="view-toggle" title="Field view is a simple map for crews on a phone. Office view has the tables, import, legend and drawing tools.">Office view</button>
+        <span id="reg-msg" class="muted" role="status"></span>
+      </div>
+      <section id="photo-form" hidden>
+        <input type="file" id="photo-file" accept="image/*" hidden />
+        <img id="photo-preview" alt="The chosen photo" />
+        <div class="fields">
+          <div class="controls source">
+            <button type="button" id="photo-choose">Choose a photo</button>
+            <button type="button" id="photo-sample" title="Use the drawing that comes with the app. Its GPS tag places it on the exercise culvert.">Use the sample photo</button>
+          </div>
+          <p id="photo-where" class="muted" role="status"></p>
+          <div class="controls">
+            <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
+            <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
+            <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select></label>
+            <button type="button" id="photo-save" class="primary">Add to map</button>
+            <button type="button" id="photo-cancel">Cancel</button>
+          </div>
+          <p id="photo-msg" class="muted" role="status"></p>
+        </div>
+      </section>
+      <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
+        <div class="card wide">
+          <button type="button" class="close" id="data-close" aria-label="Close">×</button>
+          <h2 id="data-title">Map data</h2>
+          <p class="muted">The layers jobs are checked against on this site. Add public datasets for the area on your map, or upload your own. Jobs are checked against a new layer the next time they are saved or imported.</p>
+          <p id="data-msg" class="muted" role="status"></p>
+          <h3>Add from the catalogue <span class="tip" tabindex="0" data-tip="Public datasets whose licence and credit have been checked. The app fetches the features that meet the area now on your map and keeps them on this site. Zoom or pan the map first to choose the area.">i</span></h3>
+          <div class="table-wrap"><table><thead><tr><th>Dataset</th><th>Licence and credit</th><th></th></tr></thead><tbody id="data-catalogue"></tbody></table></div>
+          <h3>Upload a GeoJSON file <span class="tip" tabindex="0" data-tip="A FeatureCollection in longitude and latitude (GDA2020 or WGS 84). From QGIS: Export, Save Features As, GeoJSON, CRS EPSG:7844 or EPSG:4326.">i</span></h3>
+          <div class="controls upload">
+            <label><span>File</span> <input type="file" id="up-file" accept=".geojson,.json,application/geo+json,application/json" /></label>
+            <label><span>Layer name</span> <input type="text" id="up-name" maxlength="80" /></label>
+            <label><span>A job that meets it <span class="tip" tabindex="0" data-tip="Block stops the work item being dispatched. Warn and note add a finding. Show only draws the layer without checking jobs against it.">i</span></span>
+              <select id="up-rule"><option value="block">is blocked</option><option value="warn" selected>gets a warning</option><option value="info">gets a note</option><option value="context">is not checked (show only)</option></select></label>
+            <label><span>Setback (m) <span class="tip" tabindex="0" data-tip="A job this close to a feature counts as meeting it. 0 means only a job that touches it.">i</span></span> <input type="number" id="up-buffer" value="0" min="0" max="1000" /></label>
+            <label><span>Feature names from <span class="tip" tabindex="0" data-tip="The attribute findings will cite, for example 'inside Smiths Creek reserve'.">i</span></span> <select id="up-namefield"><option value="">Choose automatically</option></select></label>
+            <label><span>Source</span> <input type="text" id="up-source" maxlength="200" placeholder="Who publishes it, and the dataset name" /></label>
+            <label><span>Credit to show</span> <input type="text" id="up-credit" maxlength="200" placeholder="© Publisher, licence" /></label>
+          </div>
+          <div class="controls upload">
+            <label class="tick"><input type="checkbox" id="up-restricted" /> <span>Restricted: check jobs against it, but never show it <span class="tip" tabindex="0" data-tip="For precise locations of sensitive sites. The layer stays on the server. A job that meets it gets advice to consult, with no site name and no measurement, and the layer is not drawn or listed for anyone.">i</span></span></label>
+            <label class="tick"><input type="checkbox" id="up-licence" /> <span>The licence of this data allows it to be used and shown here</span></label>
+            <button type="button" id="up-send" class="primary">Upload layer</button>
+          </div>
+          <p id="up-msg" class="muted" role="status"></p>
+          <h3>Layers on this site</h3>
+          <div class="table-wrap"><table><thead><tr><th>Layer</th><th>Features</th><th>Check</th><th>From</th><th></th></tr></thead><tbody id="data-layers"></tbody></table></div>
+          <p id="layers-msg" class="muted" role="status"></p>
+          <div class="controls"><button type="button" id="data-done" class="primary">Done</button></div>
+        </div>
+      </div>
+      <div id="import" class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title" hidden>
+        <div class="card">
+          <button type="button" class="close" id="reg-close" aria-label="Close">×</button>
+          <h2 id="import-title">Import a risk register</h2>
+          <p class="muted">A CSV in the rapid risk assessment layout. The Value/Asset, Risk and Proposed Risk Treatment columns are required. Each row becomes a work item with a due date from its priority, and a location if its asset name matches a mapped asset. Nothing is created until you review the rows and confirm.</p>
+          <label><span>Register (CSV)</span> <input type="file" id="reg-file" accept=".csv,text/csv" /></label>
+          <label><span>Assessment date <span class="tip" tabindex="0" data-tip="The day the assessment was made. Due dates count from it: as soon as possible, within 3 months or within 12 months, as each row's priority says.">i</span></span> <input type="date" id="reg-date" /></label>
+          <label><span>"As soon as possible" means within (days) <span class="tip" tabindex="0" data-tip="Registers mark the most urgent treatments 'as soon as possible' without a date. Those rows are due this many days after the assessment date.">i</span></span> <input type="number" id="reg-asap" value="14" min="1" max="90" /></label>
+          <p id="reg-form-msg" class="muted" role="status"></p>
+          <div class="controls">
+            <button type="button" id="reg-read" class="primary">Read register</button>
+            <button type="button" id="exercise-load-form">Load the exercise instead</button>
+            <button type="button" id="reg-form-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
       <div id="map" aria-label="Map"></div>
+      <section id="reg-review" hidden>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Row <span class="tip" tabindex="0" data-tip="The register's own reference for the row. It is kept on the work item and can be searched in JQL as geoRegisterRef.">i</span></th>
+              <th>Risk <span class="tip" tabindex="0" data-tip="The rating from the register's Risk column. It can be searched in JQL as geoRisk.">i</span></th>
+              <th>Due <span class="tip" tabindex="0" data-tip="The assessment date plus the row's priority: as soon as possible (the days set above), within 3 months or within 12 months.">i</span></th>
+              <th>Value or asset, and treatment <span class="tip" tabindex="0" data-tip="What is at risk and the work proposed for it, as written in the register. The asset becomes the work item's title and the treatment goes in its description.">i</span></th>
+              <th>Location <span class="tip end" tabindex="0" data-tip="The mapped asset the work item takes its shape from. 'exact' means the names match; 'likely' is a reworded match. Weaker matches are listed but not selected. 'Place later' creates the work item without a shape, and the dispatch check holds it until one is drawn.">i</span></th>
+              <th>Waits for <span class="tip end" tabindex="0" data-tip="Rows whose work must be done first, read from the treatment text. Each becomes an 'is blocked by' link between the work items.">i</span></th>
+            </tr></thead>
+            <tbody id="reg-rows"></tbody>
+          </table>
+        </div>
+        <div class="controls">
+          <button type="button" id="reg-create" class="primary">Create work items</button>
+          <button type="button" id="reg-cancel">Cancel</button>
+          <span id="reg-tally" class="muted" role="status"></span>
+        </div>
+      </section>
+      <div id="map-bar" role="tablist" aria-label="Under the map">
+        <button type="button" role="tab" id="legend-toggle" aria-controls="legend" aria-selected="false">Legend</button>
+        <button type="button" role="tab" id="jobs-jump" aria-controls="jobs" aria-selected="false" title="The table of jobs on this map" hidden>Jobs</button>
+        <button type="button" role="tab" id="photos-tab" aria-controls="photos" aria-selected="false" title="The table of photos on this map" hidden>Photos</button>
+        <button type="button" role="tab" id="styles-open" aria-controls="styles" aria-selected="false" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
+      </div>
+      <div id="legend" role="tabpanel" aria-label="Map legend"></div>
+      <section id="styles" role="tabpanel" aria-labelledby="styles-title">
+        <div>
+          <h2 id="styles-title">Layer styles</h2>
+          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
+              <tbody id="styles-rows"></tbody>
+            </table>
+          </div>
+          <p id="styles-msg" class="muted" role="status"></p>
+          <div class="controls">
+            <button type="button" id="styles-save" class="primary">Save for everyone</button>
+            <button type="button" id="styles-reset">Defaults</button>
+            <button type="button" id="styles-cancel">Cancel</button>
+          </div>
+        </div>
+      </section>
+      <section id="jobs" role="tabpanel" hidden>
+        <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button> <button type="button" id="jobs-recheck" title="Check every job again against the layers as they are now. Use it after a layer has been added, removed or changed. A clearance stays with a finding that is still there.">Re-check jobs</button> <button type="button" id="exercise-clear" title="Delete the work items the exercise created in this project, with their photos. Your own work items and Map data layers are kept." hidden>Clear exercise data</button> <button type="button" id="exercise-keep" hidden>Keep</button> <span id="recheck-msg" class="muted" role="status"></span></h2>
+        <p id="jobs-msg" class="muted" role="status"></p>
+        <p id="jobs-empty" class="empty" hidden>No jobs imported yet. <button type="button" id="jobs-exercise">Load the exercise</button> <button type="button" id="jobs-import">Import risk register</button></p>
+        <div class="table-wrap" id="jobs-table">
+          <table>
+            <thead><tr>
+              <th data-sort="key">Work item</th>
+              <th data-sort="check">Check <span class="tip" tabindex="0" data-tip="The result of the constraint check on the job's location: blocked, warnings or clear. It can be searched in JQL as geoStatus.">i</span></th>
+              <th data-sort="findings">Findings <span class="tip" tabindex="0" data-tip="How many constraints the job meets. Open the work item, or use the info tool on the map, to read them.">i</span></th>
+              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th data-sort="photos">Photos</th><th></th>
+            </tr></thead>
+            <tbody id="jobs-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="photos" role="tabpanel" hidden>
+        <h2 id="photos-title">Photos on the map</h2>
+        <p id="photos-msg" class="muted" role="status"></p>
+        <p id="photos-empty" class="empty" hidden>No photos on the map yet. <button type="button" id="photos-add" class="with-icon">Add a photo</button></p>
+        <div class="table-wrap" id="photos-table">
+          <table>
+            <thead><tr><th>Photo</th><th>Kind</th><th>Work item</th><th>Taken</th><th>Added by</th>
+              <th>From <span class="tip end" tabindex="0" data-tip="Field photos are pictures attached to work items; they can be removed from the map or deleted here. Photos that came in with an uploaded layer belong to that layer and go when the layer is removed in Map data.">i</span></th><th></th></tr></thead>
+            <tbody id="photos-rows"></tbody>
+          </table>
+        </div>
+      </section>
       <aside id="panel">
         <header>
           <h2>Constraint check</h2>
           <span id="status" class="muted"></span>
         </header>
-        <p id="hint">Draw the job area with the polygon, line or rectangle tool. Right-click cancels a drawing.</p>
+        <p id="hint">Draw the job with the polygon, line or rectangle tool; a job can have several shapes. Double-click finishes a polygon or line, and the tool stays selected for the next shape. Right-click cancels a drawing or puts the tool down.</p>
+        <p id="sequence" role="status" hidden></p>
         <ul id="findings"></ul>
+        <div id="item-photos" hidden></div>
+        <p id="saved" class="muted" role="status" hidden></p>
       </aside>
     </div>
     <script type="module" src="./src/main.js"></script>

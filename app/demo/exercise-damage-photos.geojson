@@ -1,0 +1,186 @@
+{
+ "type": "FeatureCollection",
+ "name": "Exercise asset damage photos",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Boundary fence burnt through: 4 posts and about 60 m of wire",
+    "asset": "Western Boundary Fence",
+    "severity": "High",
+    "action": "Replace posts and restrain",
+    "takenAt": "2026-12-01T08:10:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0zMCAxNTBWOTVNMTEwIDE1OFYxMDBNMTkwIDE1MFY5OE0yNzAgMTU2VjEwMiIgc3Ryb2tlPSIjM2IyYTIwIiBzdHJva2Utd2lkdGg9IjciLz48cGF0aCBkPSJNMzAgMTEwIDExMCAxMTYgMTUwIDE1ME0xOTAgMTEyIDI3MCAxMThNMzAgMTMwIDExMCAxMzZNMjA1IDEzOCAyNzAgMTM0IiBzdHJva2U9IiM2YjZiNmIiIHN0cm9rZS13aWR0aD0iMiIgZmlsbD0ibm9uZSIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDAxPC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.166417,
+     -35.250731
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Strainer post burnt at ground level; wires slack both ways",
+    "asset": "Eastern Boundary Fence",
+    "severity": "Medium",
+    "action": "Replace strainer assembly",
+    "takenAt": "2026-12-02T09:11:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0zMCAxNTBWOTVNMTEwIDE1OFYxMDBNMTkwIDE1MFY5OE0yNzAgMTU2VjEwMiIgc3Ryb2tlPSIjM2IyYTIwIiBzdHJva2Utd2lkdGg9IjciLz48cGF0aCBkPSJNMzAgMTEwIDExMCAxMTYgMTUwIDE1ME0xOTAgMTEyIDI3MCAxMThNMzAgMTMwIDExMCAxMzZNMjA1IDEzOCAyNzAgMTM0IiBzdHJva2U9IiM2YjZiNmIiIHN0cm9rZS13aWR0aD0iMiIgZmlsbD0ibm9uZSIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDAyPC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.189654,
+     -35.256623
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Trailhead map sign scorched and unreadable",
+    "asset": "Trailhead Signs",
+    "severity": "Low",
+    "action": "Replace sign panel",
+    "takenAt": "2026-12-01T10:12:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0xNjAgMTcwVjcwIiBzdHJva2U9IiMzYjJhMjAiIHN0cm9rZS13aWR0aD0iOCIvPjxyZWN0IHg9IjEwMCIgeT0iNDgiIHdpZHRoPSIxMjAiIGhlaWdodD0iNTYiIHJ4PSI0IiBmaWxsPSIjNWE0YTNhIiBzdHJva2U9IiMyYTFmMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xMTIgNjZoNzBNMTEyIDgyaDUwIiBzdHJva2U9IiMyYTFmMTgiIHN0cm9rZS13aWR0aD0iNSIvPjxwYXRoIGQ9Ik0xOTYgNDhjMTAgMTQgNCAzMCAyNCA0MHYxNmgtMzB6IiBmaWxsPSIjMWMxNDEwIi8+PHJlY3QgeT0iMTc2IiB3aWR0aD0iMzIwIiBoZWlnaHQ9IjI0IiBmaWxsPSIjMTExIiBmaWxsLW9wYWNpdHk9Ii43OCIvPjx0ZXh0IHg9IjgiIHk9IjE5MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTAiIGZpbGw9IiNmZmYiPkVYRVJDSVNFIFBIT1RPIMK3IGRyYXdpbmcsIG5vdCBhIHJlYWwgZXZlbnQgwrcgMDM8L3RleHQ+PC9zdmc+"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.159993,
+     -35.257156
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Culvert inlet half blocked with ash and debris",
+    "asset": "Gully Creek Crossing",
+    "severity": "High",
+    "action": "Clear before the next rain",
+    "takenAt": "2026-12-02T11:13:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0wIDEyMGgzMjB2MzBIMHoiIGZpbGw9IiM1YzRiM2MiLz48ZWxsaXBzZSBjeD0iMTYwIiBjeT0iMTUwIiByeD0iNDYiIHJ5PSIyNiIgZmlsbD0iIzFjMTQxMCIgc3Ryb2tlPSIjOGE4YThhIiBzdHJva2Utd2lkdGg9IjYiLz48cGF0aCBkPSJNMTI4IDE1OGMyMC0xNCA0NC0xNCA2NCAwIiBzdHJva2U9IiMzYjJhMjAiIHN0cm9rZS13aWR0aD0iOCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0xMDAgMTc2YzQwIDEwIDgwIDEwIDEyMCAwIiBzdHJva2U9IiM0YTZiN2EiIHN0cm9rZS13aWR0aD0iNSIgZmlsbD0ibm9uZSIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDA0PC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.175874,
+     -35.255069
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Poly outlet fitting melted; tank holding but cannot be drawn from",
+    "asset": "Ridge Water Tank",
+    "severity": "Medium",
+    "action": "Replace outlet and valve",
+    "takenAt": "2026-12-01T12:14:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxyZWN0IHg9IjExMCIgeT0iNzAiIHdpZHRoPSIxMDAiIGhlaWdodD0iOTAiIHJ4PSI2IiBmaWxsPSIjNzA3ODdjIiBzdHJva2U9IiMyYTFmMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xMTAgOTJoMTAwTTExMCAxMTZoMTAwTTExMCAxNDBoMTAwIiBzdHJva2U9IiM0ZDUzNTYiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xNTAgNzBjLTYgMjIgMTQgMzQgNCA2MCAyNi0xMiAzNC00MCAyMC02MHoiIGZpbGw9IiMxYzE0MTAiLz48cGF0aCBkPSJNMjEwIDEzMmgzMHYzMCIgc3Ryb2tlPSIjM2IyYTIwIiBzdHJva2Utd2lkdGg9IjYiIGZpbGw9Im5vbmUiLz48cmVjdCB5PSIxNzYiIHdpZHRoPSIzMjAiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTEiIGZpbGwtb3BhY2l0eT0iLjc4Ii8+PHRleHQgeD0iOCIgeT0iMTkyIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMCIgZmlsbD0iI2ZmZiI+RVhFUkNJU0UgUEhPVE8gwrcgZHJhd2luZywgbm90IGEgcmVhbCBldmVudCDCtyAwNTwvdGV4dD48L3N2Zz4="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.178283,
+     -35.242404
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Guardrail posts burnt out over 3 panels; rock fall on the shoulder",
+    "asset": "Summit Road",
+    "severity": "High",
+    "action": "Replace posts; clear rock",
+    "takenAt": "2026-12-02T13:15:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0wIDE1MCAzMjAgMTIwdjM2TDAgMTg2eiIgZmlsbD0iIzRhNGE0YSIvPjxwYXRoIGQ9Ik0yMCAxMjggMTUwIDExNCAxOTYgMTI4IDMwMCAxMDAiIHN0cm9rZT0iI2I5YmVjMiIgc3Ryb2tlLXdpZHRoPSI5IiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTQwIDEyNnYzNE0xMTAgMTE4djM2TTI2MCAxMDZ2MzYiIHN0cm9rZT0iIzZiNmI2YiIgc3Ryb2tlLXdpZHRoPSI2Ii8+PGNpcmNsZSBjeD0iMjE0IiBjeT0iMTUwIiByPSIxNCIgZmlsbD0iIzVhNGEzYSIvPjxjaXJjbGUgY3g9IjI0NCIgY3k9IjE1OCIgcj0iOSIgZmlsbD0iIzVhNGEzYSIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDA2PC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.18538,
+     -35.261208
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Fire-killed tree down across the trail",
+    "asset": "Saddle Fire Trail",
+    "severity": "High",
+    "action": "Clear after hazard tree assessment",
+    "takenAt": "2026-12-01T14:16:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0wIDE2MGgzMjB2NDBIMHoiIGZpbGw9IiM0YjNjMzAiLz48cGF0aCBkPSJNNDAgMTUwIDI4NiAxMTIiIHN0cm9rZT0iIzJhMWYxOCIgc3Ryb2tlLXdpZHRoPSIxOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEyMCAxMzggOTYgOTZNMTgwIDEyOCAyMDQgODZNMjM2IDEyMCAyNjIgOTIiIHN0cm9rZT0iIzJhMWYxOCIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNNjAgNjB2OTYiIHN0cm9rZT0iIzFjMTQxMCIgc3Ryb2tlLXdpZHRoPSIxMiIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDA3PC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.173031,
+     -35.251514
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Dozer line: bare soil on a 15 percent grade, no cross banks yet",
+    "asset": "Northern Containment Line",
+    "severity": "Medium",
+    "action": "Respread topsoil; install cross banks",
+    "takenAt": "2026-12-02T15:17:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0wIDEzMmM2MC0xNiAxMTAgMTAgMTYwLTRzMTAwLTIwIDE2MC02djc4SDB6IiBmaWxsPSIjN2E1YTNjIi8+PHBhdGggZD0iTTAgMTUwYzcwLTEwIDEyMCAxMiAxNzAgMHM5MC0xNiAxNTAtOCIgc3Ryb2tlPSIjM2IyYTIwIiBzdHJva2Utd2lkdGg9IjQiIGZpbGw9Im5vbmUiIHN0cm9rZS1kYXNoYXJyYXk9IjE0IDgiLz48cGF0aCBkPSJNMCAxNzJjNzAtMTAgMTIwIDEyIDE3MCAwczkwLTE2IDE1MC04IiBzdHJva2U9IiMzYjJhMjAiIHN0cm9rZS13aWR0aD0iNCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWRhc2hhcnJheT0iMTQgOCIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDA4PC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.179236,
+     -35.236978
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Timber steps and handrail burnt; track closed sign down",
+    "asset": "Western Walking Track",
+    "severity": "Medium",
+    "action": "Rebuild steps; reinstate sign",
+    "takenAt": "2026-12-01T16:18:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik02MCAxNzZoNjB2LTIwaDUwdi0yMGg1MHYtMjBoNTAiIHN0cm9rZT0iIzNiMmEyMCIgc3Ryb2tlLXdpZHRoPSI5IiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTEyMCAxNTYgOTYgMTIwTTIyMCAxMTZsMzAtMzQiIHN0cm9rZT0iIzFjMTQxMCIgc3Ryb2tlLXdpZHRoPSI3Ii8+PHJlY3QgeD0iMTg0IiB5PSI2MiIgd2lkdGg9IjcwIiBoZWlnaHQ9IjI2IiBmaWxsPSIjNWE0YTNhIiB0cmFuc2Zvcm09InJvdGF0ZSgtMTggMjE5IDc1KSIvPjxyZWN0IHk9IjE3NiIgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyNCIgZmlsbD0iIzExMSIgZmlsbC1vcGFjaXR5PSIuNzgiLz48dGV4dCB4PSI4IiB5PSIxOTIiIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEwIiBmaWxsPSIjZmZmIj5FWEVSQ0lTRSBQSE9UTyDCtyBkcmF3aW5nLCBub3QgYSByZWFsIGV2ZW50IMK3IDA5PC90ZXh0Pjwvc3ZnPg=="
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.1644,
+     -35.257528
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Lookout barrier rail charred along the car park edge",
+    "asset": "Summit Lookout and Car Park",
+    "severity": "Low",
+    "action": "Replace rail before reopening",
+    "takenAt": "2026-12-02T17:19:00",
+    "photo": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMjAgMjAwIiB3aWR0aD0iNjQwIiBoZWlnaHQ9IjQwMCI+PHJlY3Qgd2lkdGg9IjMyMCIgaGVpZ2h0PSIyMDAiIGZpbGw9IiNjZmM0YjQiLz48cGF0aCBkPSJNMCA5NmM1MC0zMCA5MC0xMCAxNDAtMjZzMTEwLTEwIDE4MCA2djEyNEgweiIgZmlsbD0iIzhmODA2YyIvPjxwYXRoIGQ9Ik0wIDEyOGM3MC0xOCAxMjAgNCAxOTAtMTBzOTAtNiAxMzAgMHY4MkgweiIgZmlsbD0iIzZmNjE1MiIvPjxwYXRoIGQ9Ik0xNjAgMTcwVjcwIiBzdHJva2U9IiMzYjJhMjAiIHN0cm9rZS13aWR0aD0iOCIvPjxyZWN0IHg9IjEwMCIgeT0iNDgiIHdpZHRoPSIxMjAiIGhlaWdodD0iNTYiIHJ4PSI0IiBmaWxsPSIjNWE0YTNhIiBzdHJva2U9IiMyYTFmMTgiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xMTIgNjZoNzBNMTEyIDgyaDUwIiBzdHJva2U9IiMyYTFmMTgiIHN0cm9rZS13aWR0aD0iNSIvPjxwYXRoIGQ9Ik0xOTYgNDhjMTAgMTQgNCAzMCAyNCA0MHYxNmgtMzB6IiBmaWxsPSIjMWMxNDEwIi8+PHJlY3QgeT0iMTc2IiB3aWR0aD0iMzIwIiBoZWlnaHQ9IjI0IiBmaWxsPSIjMTExIiBmaWxsLW9wYWNpdHk9Ii43OCIvPjx0ZXh0IHg9IjgiIHk9IjE5MiIgZm9udC1mYW1pbHk9InNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTAiIGZpbGw9IiNmZmYiPkVYRVJDSVNFIFBIT1RPIMK3IGRyYXdpbmcsIG5vdCBhIHJlYWwgZXZlbnQgwrcgMTA8L3RleHQ+PC9zdmc+"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     149.186591,
+     -35.253072
+    ]
+   }
+  }
+ ]
+}

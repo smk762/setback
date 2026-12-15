@@ -1,0 +1,153 @@
+// Fetch the ACT Government open-data layers used in the demo, limited to the working area, and write them as
+// modules under src/geo/layers/. Run from app/:  node tools/fetch-act-layers.mjs
+//
+// Source: ACTmapi (ACT Government) ArcGIS feature services, listed on data.gov.au. Licence: CC BY 4.0.
+// Acknowledgement, in the form ACTmapi asks for: "<dataset name> from ACTmapi ©Australian Capital Territory",
+// with a link to its terms (see DATA.md).
+//
+// Datum: the services are requested in their native GDA2020 / MGA zone 55 (EPSG:7855) and converted to
+// GDA2020 longitude/latitude here with the app's own projection, so no server-side datum transform is involved.
+//
+// Sensitivity: the heritage register also lists Aboriginal places and objects. The register itself publishes
+// those generalised to whole land blocks, without site locations, so that crews and planners can know a block
+// needs a heritage check without learning where anything is. They are used the same way here:
+//   - every block is dissolved into one "consult" area with no names, ids or attributes;
+//   - the area is shown on the map, because people cannot plan around what is not on their map;
+//   - a job that meets it gets a "consult before ground disturbance" finding that names no site and gives
+//     no measurement.
+// Do not add attributes to it. Precise site data, if an agency ever supplies it, belongs in a layer flagged
+// `restricted`, which the engine checks on the server and never sends to a browser.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import * as turf from '@turf/turf';
+import { measureCrs } from '../src/geo/crs.js';
+import { esriToGeometry } from '../src/geo/sources/arcgis.js';
+
+const BASE = 'https://services1.arcgis.com/E5n4f1VY84i0xSjy/arcgis/rest/services';
+const AREA = [149.12, -35.31, 149.23, -35.2]; // W, S, E, N: Mount Ainslie and Mount Majura
+const MGA55 = measureCrs(55);
+const OUT = new URL('../src/geo/layers/', import.meta.url);
+
+const LAYERS = [
+  {
+    file: 'act-heritage.js',
+    service: 'ACTGOV_Heritage_Register/FeatureServer/1',
+    where: "HRcategory = 'Historic place or object' AND HRstatus LIKE '3 -%' AND DataRestrictions = 'No'",
+    fields: ['NAME', 'HeritageID', 'HRcode', 'BLOCK_NUMBER', 'SECTION_NUMBER', 'DIVISION_NAME'],
+    props: (a) => ({
+      name: a.NAME,
+      ref: a.HeritageID ?? a.HRcode ?? null,
+      block: [a.DIVISION_NAME, a.SECTION_NUMBER && `section ${a.SECTION_NUMBER}`, a.BLOCK_NUMBER && `block ${a.BLOCK_NUMBER}`].filter(Boolean).join(', '),
+    }),
+    layer: {
+      id: 'act-heritage',
+      name: 'Historic heritage', // its own legend entry beside Cultural heritage (user, 13 Dec 2026)
+      group: 'Layers',
+      rule: 'block',
+      bufferM: 10,
+      accuracyM: 5,
+      source: 'ACTGOV Heritage Register, ACTmapi',
+      attribution: 'ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
+      style: { color: '#b3261e' },
+    },
+  },
+  {
+    file: 'act-heritage-consult.js',
+    service: 'ACTGOV_Heritage_Register/FeatureServer/1',
+    where: "HRcategory = 'Aboriginal place or object'",
+    fields: ['OBJECTID'],
+    props: () => ({}),
+    dissolve: true,
+    layer: {
+      id: 'act-heritage-consult',
+      name: 'Cultural heritage', // the generalised consult area; the finding is advice only (user, 13 Dec 2026)
+      group: 'Layers',
+      rule: 'warn',
+      consult: true, // yes/no finding with advice: no feature names, no measurements
+      bufferM: 0,
+      accuracyM: null, // published generalised to land blocks
+      advice:
+        'This job is on a land block with recorded Aboriginal heritage (ACT Heritage Register). Site details are ' +
+        'restricted. Consult the heritage unit and the Representative Aboriginal Organisations before any ground disturbance.',
+      source: 'ACTGOV Heritage Register, ACTmapi (published generalised to land blocks)',
+      attribution: 'ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
+      style: { color: '#6e5dc6' },
+    },
+  },
+  {
+    file: 'act-access-restrictions.js',
+    service: 'ACTGOV_ACCESS_RESTRICTIONS/FeatureServer/0',
+    where: '1=1',
+    fields: ['ROAD_NAME', 'ACCESS', 'VEHICLE_RESTRICTION_FLAG', 'DIVISION_NAME'],
+    props: (a) => ({
+      name: a.ROAD_NAME ?? (a.ACCESS === 'RESTRICTED' ? 'Restricted track (unnamed)' : 'Track (unnamed)'),
+      access: a.ACCESS ?? null,
+      vehicleRestriction: a.VEHICLE_RESTRICTION_FLAG === '1',
+    }),
+    layer: {
+      id: 'act-access',
+      name: 'Restricted tracks',
+      group: 'Access restrictions',
+      rule: 'warn',
+      bufferM: 0,
+      accuracyM: 5,
+      source: 'ACTGOV Access Restrictions, ACTmapi',
+      attribution: 'ACTGOV Access Restrictions from ACTmapi ©Australian Capital Territory',
+      terms: 'https://www.actmapi.act.gov.au/terms-and-conditions',
+      style: { color: '#b26a00' },
+    },
+  },
+];
+
+const toGeometry = (g) => esriToGeometry(g, MGA55.inverse);
+
+async function query(service, where, fields) {
+  const [w, s] = MGA55.forward([AREA[0], AREA[1]]);
+  const [e, n] = MGA55.forward([AREA[2], AREA[3]]);
+  const out = [];
+  for (let offset = 0; ; ) {
+    const params = new URLSearchParams({
+      where,
+      outFields: fields.join(','),
+      geometry: `${w},${s},${e},${n}`,
+      geometryType: 'esriGeometryEnvelope',
+      inSR: '7855',
+      outSR: '7855',
+      spatialRel: 'esriSpatialRelIntersects',
+      orderByFields: 'OBJECTID',
+      resultOffset: String(offset),
+      f: 'json',
+    });
+    const res = await fetch(`${BASE}/${service}/query?${params}`, { headers: { 'User-Agent': 'layer-fetch-script' } });
+    const body = await res.json();
+    if (body.error) throw new Error(`${service}: ${JSON.stringify(body.error)}`);
+    out.push(...body.features);
+    if (!body.exceededTransferLimit) return out;
+    offset = out.length;
+  }
+}
+
+mkdirSync(OUT, { recursive: true });
+const fetchedOn = new Date().toISOString().slice(0, 10);
+for (const spec of LAYERS) {
+  const raw = await query(spec.service, spec.where, spec.fields);
+  let features = raw.filter((f) => f.geometry).map((f) => turf.feature(toGeometry(f.geometry), spec.props(f.attributes)));
+  if (spec.dissolve) {
+    // One shape, no per-record structure: union every block, cut to the working area, thin to 2 m.
+    const merged = features.length > 1 ? turf.union(turf.featureCollection(features)) : features[0];
+    const cut = turf.bboxClip(merged, AREA);
+    features = [turf.truncate(turf.simplify(turf.feature(cut.geometry, {}), { tolerance: 2 / 111_195, highQuality: true }), { precision: 6 })];
+  }
+  if (spec.clip) {
+    features = features
+      .map((f) => turf.simplify(turf.bboxClip(f, AREA), { tolerance: 5 / 111_195, highQuality: true }))
+      .filter((f) => turf.coordAll(f).length > 3)
+      .map((f) => turf.truncate(f, { precision: 6 }));
+  }
+  const layer = { ...spec.layer, crs: 'EPSG:7844', fetchedOn, area: AREA, filter: spec.where, features };
+  const header = `// Generated by tools/fetch-act-layers.mjs on ${fetchedOn}. Do not edit by hand.\n// ${spec.layer.source}. ${spec.layer.attribution}.\n`;
+  writeFileSync(new URL(spec.file, OUT), `${header}export default ${JSON.stringify(layer)};\n`);
+  const kb = (JSON.stringify(layer).length / 1024).toFixed(0);
+  console.log(`${spec.file}: ${features.length} features, ${turf.coordAll(turf.featureCollection(features)).length} vertices, ${kb} kB`);
+}
