@@ -123,3 +123,12 @@ test('a re-check drops a stored name from an older clearance and keeps only the 
   const { findings } = carryClearances(old, [trees]);
   assert.deepEqual(findings[0].cleared.by, { accountId: 'abc' });
 });
+
+test('a clearance carries to one finding only, even when two findings look alike', () => {
+  const twin = { ...trees };
+  const before = [{ ...trees, cleared: { by: { accountId: 'a1' }, at: '2026-12-10T00:00:00Z', evidence: { attachmentId: '1', caption: 'Assessed' } } }];
+  const { findings, dropped } = carryClearances(before, [trees, twin]);
+  assert.equal(findings.filter((f) => f.cleared).length, 1);
+  assert.equal(jobStatus(findings), 'blocked');
+  assert.equal(dropped, 0);
+});

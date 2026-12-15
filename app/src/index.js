@@ -203,12 +203,12 @@ resolver.define('addPhoto', async ({ payload, context }) => {
   const attached = ((await res.json()).fields?.attachment ?? []).find((a) => String(a.id) === photo.attachmentId);
   if (!attached) throw new Error('That photo is not attached to this work item.');
   if (!/^image\//.test(attached.mimeType ?? '')) throw new Error('That attachment is not an image.');
-  const items = await projectPhotos(context);
+  const items = (await projectPhotos(context)).filter((p) => p.attachmentId !== photo.attachmentId); // the same picture placed again replaces its record
   if (items.length >= MAX_PHOTOS) throw new Error(`This project already has ${MAX_PHOTOS} photos on the map. Remove some first.`);
   // Who added it: the person Jira records as the attachment's author, kept as the account id only.
   const addedBy = attached.author?.accountId ? { accountId: String(attached.author.accountId) } : null;
   const record = { ...photo, fileName: attached.filename ?? photo.fileName, issueId: String(issue.id), issueKey: issue.key, addedBy, addedAt: new Date().toISOString() };
-  await kvs.set(photosKey(projectId), { items: [...items.filter((p) => p.attachmentId !== photo.attachmentId), record] });
+  await kvs.set(photosKey(projectId), { items: [...items, record] });
   const [named] = await namedPhotos([record]);
   return { photo: named, count: items.length + 1 };
 });
@@ -287,7 +287,7 @@ resolver.define('uploadLayer', async ({ payload }) => {
   const upload = /^site-[a-z0-9-]{1,48}$/.test(uploadId) ? await kvs.get(`site-upload:${uploadId}`) : null;
   if (!upload) throw new Error('The upload was not found. Start it again.');
   if (payload.step === 'piece') {
-    const features = cleanFeatures(payload.features, { nameField: payload.nameField });
+    const features = cleanFeatures(payload.features, { nameField: payload.nameField, numberFrom: upload.features });
     if (upload.features + features.length > MAX_FEATURES) throw new Error(`The layer has more than ${MAX_FEATURES} features. Split it, or cut it to the area you work in.`);
     await kvs.set(`site-upload:${uploadId}:${upload.pieces}`, { features });
     await kvs.set(`site-upload:${uploadId}`, { ...upload, pieces: upload.pieces + 1, features: upload.features + features.length });
@@ -445,7 +445,7 @@ resolver.define('recheckJobs', async ({ payload, context }) => {
         await writeProperty(issue.id, jobProperty(next));
         await kvs.set(storageKey(issue.id), next);
       }
-      results.push({ key: issue.key, changed, clearancesDropped: dropped, ...jobSummary(next) });
+      results.push({ key: issue.key, changed, clearancesDropped: dropped, ...(await jobSummary(next)) });
     } catch (e) {
       results.push({ key: String(key), error: e?.message ?? String(e) });
     }
@@ -637,18 +637,22 @@ resolver.define('clearExercise', async ({ context }) => {
   if (!res.ok) throw new Error(`Jira could not find the exercise work items (HTTP ${res.status}).`);
   const issues = ((await res.json()).issues ?? []).filter((i) => String(i.fields?.project?.id) === String(project.id));
   const deleted = [];
-  for (const issue of issues.slice(0, CLEAR_BATCH)) {
-    const del = await jira(route`/rest/api/3/issue/${issue.id}`, { method: 'DELETE' });
-    if (del.status === 403 || del.status === 401) throw new Error('You need the Delete issues permission in this project.');
-    if (del.status === 404) continue; // already gone; the search can list a deleted work item for a moment
-    if (!del.ok) throw new Error(`Jira did not delete ${issue.key} (HTTP ${del.status}).`);
-    await kvs.delete(storageKey(issue.id));
-    deleted.push(String(issue.id));
-  }
-  if (deleted.length) {
-    const photos = await projectPhotos(context);
-    const kept = photos.filter((p) => !deleted.includes(String(p.issueId)));
-    if (kept.length !== photos.length) await kvs.set(photosKey(project.id), { items: kept });
+  try {
+    for (const issue of issues.slice(0, CLEAR_BATCH)) {
+      const del = await jira(route`/rest/api/3/issue/${issue.id}`, { method: 'DELETE' });
+      if (del.status === 403 || del.status === 401) throw new Error('You need the Delete issues permission in this project.');
+      if (del.status === 404) continue; // already gone; the search can list a deleted work item for a moment
+      if (!del.ok) throw new Error(`Jira did not delete ${issue.key} (HTTP ${del.status}).`);
+      await kvs.delete(storageKey(issue.id));
+      deleted.push(String(issue.id));
+    }
+  } finally {
+    // The photos of every work item deleted so far go too, even if a later delete failed.
+    if (deleted.length) {
+      const photos = await projectPhotos(context);
+      const kept = photos.filter((p) => !deleted.includes(String(p.issueId)));
+      if (kept.length !== photos.length) await kvs.set(photosKey(project.id), { items: kept });
+    }
   }
   return { deleted: deleted.length, more: issues.length > CLEAR_BATCH };
 });

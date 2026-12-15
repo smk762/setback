@@ -87,7 +87,7 @@ async function api(name, payload) {
       return { uploadId: localSite.pending.id };
     }
     const pending = localSite.pending;
-    if (payload.step === 'piece') return pending.features.push(...local.site.cleanFeatures(payload.features, { nameField: payload.nameField })), { received: pending.features.length };
+    if (payload.step === 'piece') return pending.features.push(...local.site.cleanFeatures(payload.features, { nameField: payload.nameField, numberFrom: pending.features.length })), { received: pending.features.length };
     local.site.chunkFeatures(pending.features); // same size limits as the server
     const layer = { id: pending.id, ...pending.meta, style: pending.meta.style ?? local.site.paletteStyle(siteLocal.length), origin: 'upload', crs: 'EPSG:7844', featureCount: pending.features.length, features: pending.features };
     localSite.write([...siteLocal, layer]);

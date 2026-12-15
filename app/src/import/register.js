@@ -207,6 +207,13 @@ export function readRegister(csvText, { assessmentDate, asapDays = 14, assets = 
       sequence: impliedSequence(treatment),
     };
   });
+  // A row is known by its ref: its location choice, its work item and its links. Two rows with one ref would be
+  // mixed up, so the file is refused until each ref is unique.
+  const seen = new Set();
+  const repeated = [...new Set(items.filter((it) => seen.has(it.ref) || !seen.add(it.ref)).map((it) => it.ref))];
+  if (repeated.length) {
+    return { items: [], problems: [`More than one row has the ref ${repeated.join(', ')}. Give each row its own ref and try again.`], columns: index };
+  }
   // Resolve sequencing both ways into one list per item, keeping only references to rows that exist.
   const byRef = new Map(items.map((it) => [it.ref, it]));
   for (const it of items) it.waitsFor = [];

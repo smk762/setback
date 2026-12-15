@@ -105,3 +105,10 @@ test('the demo register bundled with the app reads as 13 treatments, 11 placed b
   assert.deepEqual(items.filter((i) => i.waitsFor.length).map((i) => [i.ref, i.waitsFor]), [['R07', ['R06']]]); // the dozer line waits for its heritage inspection
   assert.deepEqual(items.filter((i) => !i.candidates.some((c) => c.confidence !== 'possible')).map((i) => i.ref), ['R11', 'R13']); // left to place by hand
 });
+
+test('a register with two rows of one ref is refused, so their locations and links cannot be mixed up', () => {
+  const csv = 'Ref,Value/Asset,Risk,Proposed Risk Treatment\nR01,Gate,High,Fix as soon as possible\nR01,Sign,Low,Replace within 3 months\n';
+  const { items, problems } = readRegister(csv, { assessmentDate: '2026-12-01' });
+  assert.equal(items.length, 0);
+  assert.match(problems[0], /R01/);
+});

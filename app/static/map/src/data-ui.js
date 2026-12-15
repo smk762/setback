@@ -72,7 +72,7 @@ export function setupMapData({ api, data, getView }) {
         const remove = el('button', { type: 'button', textContent: 'Remove' });
         remove.addEventListener('click', () => run(remove, async () => {
           await api('removeSiteLayer', { id: l.id });
-          say(`Removed "${l.name}". Jobs already checked keep their findings until they are next saved.`, false, 'layers');
+          say(`Removed "${l.name}". Saved jobs are checked again against the new layers when this dialog closes.`, false, 'layers');
         }, 'layers'));
         const origin = l.origin === 'catalogue' ? `Catalogue, fetched ${l.fetchedOn}` : 'Uploaded';
         return el('tr', {}, [el('td', { textContent: l.name }), el('td', { textContent: String(l.featureCount) }), el('td', { textContent: what(l) }),
