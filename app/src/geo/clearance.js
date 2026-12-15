@@ -64,17 +64,17 @@ export function unclearFinding(findings, ref) {
  * @returns {{ findings: object[], dropped: number }}
  */
 export function carryClearances(before, after) {
-  const cleared = (before ?? []).filter((f) => f.cleared);
-  let kept = 0;
+  const cleared = (before ?? []).filter((f) => f.cleared); // what is left at the end was dropped
   const findings = (after ?? []).map((f) => {
-    const old = f.rule === 'block' ? cleared.find((c) => same(c, f)) : null;
-    if (!old) return f;
-    kept += 1;
+    // Each clearance answers one finding: two findings that look alike do not share it.
+    const at = f.rule === 'block' ? cleared.findIndex((c) => same(c, f)) : -1;
+    if (at < 0) return f;
+    const [old] = cleared.splice(at, 1);
     // A clearance stored before names were looked up also carried the name: keep the account id only.
     const by = old.cleared.by?.former ? { former: true } : { accountId: accountIdOf(old.cleared) };
     return { ...f, cleared: { ...old.cleared, by } };
   });
-  return { findings, dropped: cleared.length - kept };
+  return { findings, dropped: cleared.length };
 }
 
 // A value written with its keys in a fixed order, so two records compare equal whatever order storage returned

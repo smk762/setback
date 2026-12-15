@@ -100,3 +100,10 @@ test('every catalogue entry has a licence, a credit and a rule, and its host is 
   }
   assert.equal(paletteStyle(0).color.length, 7);
 });
+
+test('features without a name are numbered across the pieces of one upload', () => {
+  const pt = (x) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [149.15 + x / 1000, -35.25] } });
+  const first = cleanFeatures([pt(1), pt(2)]);
+  const second = cleanFeatures([pt(3)], { numberFrom: first.length });
+  assert.deepEqual([...first, ...second].map((f) => f.properties.name), ['Feature 1', 'Feature 2', 'Feature 3']);
+});

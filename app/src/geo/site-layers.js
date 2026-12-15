@@ -67,15 +67,15 @@ export function layerId(name, taken) {
  * Check GeoJSON features from an untrusted caller. Returns clean features with coordinates rounded to 6 decimals
  * (about 0.1 m), a `name`, and up to 8 simple attributes. Features without a geometry are dropped.
  */
-export function cleanFeatures(features, { nameField } = {}) {
+export function cleanFeatures(features, { nameField, numberFrom = 0 } = {}) {
   if (!Array.isArray(features)) throw new Error('The file must be a GeoJSON FeatureCollection.');
   const out = [];
   for (const input of features) {
     const geometry = input?.type === 'Feature' ? input.geometry : input;
     if (!geometry) continue;
-    if (!GEOMETRY_TYPES.has(geometry.type) || !Array.isArray(geometry.coordinates)) throw new Error(`Feature ${out.length + 1} is not a point, line or polygon.`);
+    if (!GEOMETRY_TYPES.has(geometry.type) || !Array.isArray(geometry.coordinates)) throw new Error(`Feature ${numberFrom + out.length + 1} is not a point, line or polygon.`);
     let coords;
-    try { coords = turf.coordAll(geometry); } catch { throw new Error(`Feature ${out.length + 1} has malformed coordinates.`); }
+    try { coords = turf.coordAll(geometry); } catch { throw new Error(`Feature ${numberFrom + out.length + 1} has malformed coordinates.`); }
     if (!coords.length) continue;
     for (const [lon, lat] of coords) {
       if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) {
@@ -84,7 +84,7 @@ export function cleanFeatures(features, { nameField } = {}) {
     }
     const given = input?.properties && typeof input.properties === 'object' ? input.properties : {};
     const nameKey = nameField && given[nameField] != null ? nameField : NAME_KEYS.find((k) => given[k] != null && given[k] !== '');
-    const properties = { name: nameKey ? line(given[nameKey], 120) : `Feature ${out.length + 1}` };
+    const properties = { name: nameKey ? line(given[nameKey], 120) : `Feature ${numberFrom + out.length + 1}` }; // numbered across the pieces of an upload
     for (const [key, value] of Object.entries(given)) {
       if (Object.keys(properties).length > MAX_PROPS) break;
       if (key === nameKey || key === 'name' || !/^[\w .-]{1,40}$/.test(key)) continue;
