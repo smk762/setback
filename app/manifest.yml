@@ -80,8 +80,8 @@ modules:
         then say how many are held, and give the note it returned. If the action returned a sequence sentence, give it as
         returned: a job also stays held while a work item it waits for is not done. Keep the answer short.
       conversationStarters:
+        - How can I unblock this job?
         - Why is this job held?
-        - What is needed to unblock this job?
         - What can be dispatched next?
         - What is blocked in this project and why?
         - Explain the constraint findings on this work item
