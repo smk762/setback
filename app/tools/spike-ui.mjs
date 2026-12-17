@@ -165,7 +165,7 @@ await cp.addInitScript(() => {
   sessionStorage.setItem('seeded', '1');
   localStorage.setItem('geo-job-local', JSON.stringify({
     geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
-    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155 }],
+    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155, lengthOf: 'job' }],
     savedAt: new Date().toISOString(),
   }));
   localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));

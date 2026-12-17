@@ -112,3 +112,10 @@ test('jobProperty records the grid the findings were measured on', () => {
   const nz = jobProperty({ geometry: SQUARE, findings: [], savedAt: 'x', measureCrs: { code: null, name: 'UTM zone 60S (GRS80)' } });
   assert.equal(nz.measureCrs, 'UTM zone 60S (GRS80)');
 });
+
+test('jobProperty keeps whose length a length-inside finding measures, so the text reads the right way round', () => {
+  const findings = [{ rule: 'block', kind: 'intersects', layerName: 'Hotspot cordon', featureName: 'Hotspot cordon 2', lengthInsideM: 168, lengthOf: 'job' }];
+  const p = jobProperty({ geometry: SQUARE, findings, savedAt: 'x' });
+  assert.equal(p.findings[0].lengthOf, 'job');
+  assert.equal(p.findings[0].lengthInsideM, 168);
+});
