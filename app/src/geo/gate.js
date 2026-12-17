@@ -1,4 +1,4 @@
-// Dispatch gate: decides whether a job may move to a scheduled status. Pure; used by the workflow validator.
+// Dispatch gate: decides whether a job may be dispatched ("Crew dispatched"). Pure; used by the workflow validator.
 import { describe } from './checks.js';
 import { partCount } from './job-record.js';
 

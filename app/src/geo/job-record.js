@@ -88,6 +88,7 @@ const compactFinding = (f) => ({
   bufferM: f.bufferM,
   overlapM2: f.overlapM2,
   lengthInsideM: f.lengthInsideM,
+  lengthOf: f.lengthOf,
   advice: f.advice ? String(f.advice).slice(0, 400) : undefined,
   // Who cleared it (the account id; the name is looked up when shown), when, and on which photo.
   cleared: f.cleared ? { accountId: f.cleared.by?.accountId ?? f.cleared.accountId, ...(f.cleared.by?.former || f.cleared.former ? { former: true } : {}), at: f.cleared.at, attachmentId: f.cleared.evidence?.attachmentId, caption: f.cleared.evidence?.caption, kind: f.cleared.evidence?.kind ?? f.cleared.kind, note: f.cleared.note } : undefined,

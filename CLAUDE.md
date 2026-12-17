@@ -11,7 +11,8 @@ The demo is a scenario exercise: recovery works after a fictional bushfire.
 
 - **Plan and decisions:** `PLAN.md` (local, untracked). Read it before starting work; it is the source of truth for scope,
   schedule, findings F1–F6, CRS rules, the interoperability roadmap and cut lines.
-- **Personal constraints:** `CLAUDE.local.md` (local, untracked). Follow it for anything public-facing.
+- **Local notes:** `CLAUDE.local.md` (local, untracked): the dev and demo site names and the rules for public-facing
+  work. Follow it for anything public-facing.
 - **Data sources and licences:** `DATA.md`. Add a row before shipping or importing any new layer.
 
 ## Contest rules (Codegeist 2026)
@@ -87,7 +88,7 @@ npm run build:ui                           # licence notices, then build the Cus
 set -a && . ./.env && set +a               # load FORGE_EMAIL / FORGE_API_TOKEN; never print them
 forge lint
 forge deploy -e development --non-interactive
-forge install --site dragonhound.atlassian.net --product jira -e development --non-interactive  # only after scope changes (add --upgrade)
+forge install --site <dev site> --product jira -e development --non-interactive  # only after scope changes (add --upgrade)
 forge logs -e development --since 30m      # first stop when the UI shows nothing
 ```
 
@@ -103,14 +104,14 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   `dev`. It does not deploy and has no Atlassian credentials, so `forge lint` and `forge deploy` stay local.
 - Opsec hooks: run `git config core.hooksPath tools/hooks` once per clone. `tools/opsec-scan.sh` then blocks commits
   whose added lines or message match the untracked `.opsec-patterns` list. Never print or commit that list.
-- Dev site: dragonhound.atlassian.net, project `WORKS`, test work item `WORKS-1`. The panel is "Location & constraints";
+- Dev site (named in `CLAUDE.local.md`): project `WORKS`, test work item `WORKS-1`. The panel is "Location & constraints";
   the project page is "Field map".
 - Deploy freely to `development`. Never deploy to `production` or run `forge install` on another site without asking.
 - The agent cannot drive the Jira UI. Ask the user for a screenshot of the panel to verify UI changes in real Jira;
   the status line under the findings reports the engine, tile loads and CSP violations.
 - Forge CLI is 16.0.0 and needs Node ^24.22.1 (nvm default is 24.23.0). Credentials come from `.env` (keytar is blocked).
-- Rovo site: the free dev site has no Rovo. The demo site from `forge site provision` is
-  one-atlas-hdox.atlassian.net (expires 2027-03-01), with its own `WORKS` project and `WORKS-1`. Test the agent, MCP
+- Rovo site: the free dev site has no Rovo. The demo site from `forge site provision` (name and
+  expiry in `CLAUDE.local.md`) has its own `WORKS` project and `WORKS-1`. Test the agent, MCP
   tools and anything Rovo there; after a deploy it runs the same development build. Re-run
   `forge install --demo-site --product jira -e development --non-interactive --upgrade` only after scope changes.
 

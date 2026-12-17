@@ -81,7 +81,7 @@ modules:
         returned: a job also stays held while a work item it waits for is not done. Keep the answer short.
       conversationStarters:
         - Why is this job held?
-        - What is needed to unblock this job?
+        - How can I unblock this job?
         - What can be dispatched next?
         - What is blocked in this project and why?
         - Explain the constraint findings on this work item

@@ -59,7 +59,9 @@ function overlapMeasure(job, f) {
     return { overlapM2: inter ? Math.round(planar.area(inter.geometry)) : 0 };
   }
   if (isPolygonal(job) && isLinear(f)) return { lengthInsideM: Math.round(planar.lengthInside(f.geometry, job)) };
-  if (isLinear(job) && isPolygonal(f)) return { lengthInsideM: Math.round(planar.lengthInside(job.geometry, f)) };
+  // The job is the line: the length is of the job, inside the feature. `lengthOf` says so; without it the length is
+  // of the feature, inside the job area (and findings saved before the field existed read that way).
+  if (isLinear(job) && isPolygonal(f)) return { lengthInsideM: Math.round(planar.lengthInside(job.geometry, f)), lengthOf: 'job' };
   return {};
 }
 
@@ -157,7 +159,11 @@ export function describe(f) {
   if (f.kind === 'intersects') {
     if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
     if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;
-    if (f.lengthInsideM != null) return `${f.lengthInsideM.toLocaleString('en')} m of ${f.featureName} inside the job area`;
+    if (f.lengthInsideM === 0) return `Touches the edge of ${f.featureName} (under 1 m inside)`;
+    if (f.lengthInsideM != null) {
+      const m = f.lengthInsideM.toLocaleString('en');
+      return f.lengthOf === 'job' ? `${m} m of the job inside ${f.featureName}` : `${m} m of ${f.featureName} inside the job area`;
+    }
     return `Touches ${f.featureName}`;
   }
   return `${f.distanceM} m from ${f.featureName} (setback ${f.bufferM} m)`;

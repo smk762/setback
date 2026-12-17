@@ -35,7 +35,7 @@ From an external client there is no "current work item" or "current project", so
 
 - `dispatch`: `held` or `can be dispatched`. `dispatchReason`: the sentence the app shows on the job card. Lead with it.
 - `status`: the job's last check, `blocked`, `warn` or `clear`. `checkedAt`: when that check ran.
-- `findings[]`: each has `rule` (`block`, `warn` or `info`), `layer`, `feature` and `detail`. The detail is the measurement, such as "12 m from Hotspot cordon 1 (setback 30 m)", "1,240 m² inside …" or "85 m of … inside the job area".
+- `findings[]`: each has `rule` (`block`, `warn` or `info`), `layer`, `feature` and `detail`. The detail is the measurement, such as "12 m from Hotspot cordon 1 (setback 30 m)", "1,240 m² inside …", "85 m of … inside the job area" (a line feature in a job area) or "85 m of the job inside …" (a line job through an area).
   - A block may also have `toClear`, which says what would release it.
   - A block that a person has cleared on field evidence has `cleared`, which says who cleared it, when and on which photo, and the photo's kind.
 - `waitsFor[]`: work items this job waits for, with their workflow status. `sequence` is a note on links that form a loop; loops are reported but never enforced.
@@ -64,4 +64,4 @@ From an external client there is no "current work item" or "current project", so
 
 ## More
 
-- About SetBack, support and privacy: [setback pages](../../docs/index.md).
+- About SetBack, support and privacy: [dragonhound.dev/setback](https://dragonhound.dev/setback/).

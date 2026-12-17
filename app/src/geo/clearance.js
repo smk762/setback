@@ -47,6 +47,20 @@ export function clearFinding(findings, ref, clearance, clearableLayers) {
   return findings.map((f, n) => (n === i ? { ...f, cleared } : f));
 }
 
+
+/** The permissions Jira is asked for before a decision is recorded: saving the job, and signing it with a comment. */
+export const DECISION_PERMISSIONS = ['EDIT_ISSUES', 'ADD_COMMENTS'];
+
+/**
+ * Why the user may not record a clearance or its withdrawal on `key`, from Jira's mypermissions answer, or null if
+ * they may. Asked before the signing comment is posted, so a refusal leaves nothing in the work item's history.
+ */
+export function decisionRefusal(permissions, key) {
+  if (permissions?.EDIT_ISSUES?.havePermission !== true) return `You need the Edit issues permission on ${key} to record the decision.`;
+  if (permissions?.ADD_COMMENTS?.havePermission !== true) return `You need permission to comment on ${key} to record the decision.`;
+  return null;
+}
+
 /** Withdraw a clearance: the finding blocks again. Returns a new findings array. */
 export function unclearFinding(findings, ref) {
   const i = (findings ?? []).findIndex((f) => same(f, ref) && f.cleared);

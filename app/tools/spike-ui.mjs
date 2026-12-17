@@ -165,7 +165,7 @@ await cp.addInitScript(() => {
   sessionStorage.setItem('seeded', '1');
   localStorage.setItem('geo-job-local', JSON.stringify({
     geometry: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[149.166, -35.256], [149.170, -35.250]] } }] },
-    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155 }],
+    findings: [{ rule: 'block', kind: 'intersects', layerId: 'ex-hazard-trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees: western track', lengthInsideM: 1155, lengthOf: 'job' }],
     savedAt: new Date().toISOString(),
   }));
   localStorage.setItem('geo-photos-local', JSON.stringify([{ attachmentId: '991', lon: 149.168, lat: -35.253, caption: 'Western track: trees assessed', kind: 'assessment', takenAt: null, positionFrom: 'map', fileName: '991.jpg', issueId: '1', issueKey: 'LOCAL-ISSUE', addedBy: { accountId: 'x', name: 'Crew Three' }, addedAt: new Date().toISOString() }]));
@@ -430,7 +430,7 @@ await pp.evaluate(() => {
   const seen = new Set();
   new MutationObserver(() => {
     seen.add(button.textContent);
-    if (window.__spike.createBusy) window.__spike.createBusy.counted = seen.has('Creating… 3 / 27') && seen.has('Creating… 24 / 27');
+    if (window.__spike.createBusy) window.__spike.createBusy.counted = seen.has('Creating… 5 / 27') && seen.has('Creating… 25 / 27');
   }).observe(button, { childList: true, characterData: true, subtree: true });
   new MutationObserver(() => {
     if (!button.classList.contains('busy') || window.__spike.createBusy) return;
@@ -893,7 +893,7 @@ const checks = {
     && /^Deleted 13 exercise work items/.test(imp.clearEx.msg) && imp.clearEx.jobs === 0 && imp.clearEx.unplaced === 0 && imp.clearEx.load && !imp.clearEx.button && imp.clearEx.empty,
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
-    && imp.exercise.seen.includes('Creating… 3 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
+    && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
