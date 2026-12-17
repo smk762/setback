@@ -60,8 +60,8 @@ only outbound fetch is to the ACTmapi feature services, when an administrator ad
 - **Measured on a grid.** Geometry is stored as GeoJSON longitude/latitude, labelled GDA2020 (EPSG:7844). Every
   reported distance, area and length is measured on the MGA2020 grid of the zone under the job's centre
   ([`crs.js`](app/src/geo/crs.js), [`planar.js`](app/src/geo/planar.js)). Web Mercator is for display only.
-- **Cited.** Every finding names the layer, the feature and the measurement, for example "12 m from Hotspot
-  cordon 1 (setback 30 m)".
+- **Cited.** Every finding names the layer, the feature and the measurement: a distance, an overlap area or a
+  length inside.
 - **Stale results are re-checked.** A saved job keeps its last findings; the dispatch gate checks the saved shape
   against the layers as they are at the transition.
 
