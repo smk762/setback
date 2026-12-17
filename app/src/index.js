@@ -478,6 +478,25 @@ const projectOf = (context) => context?.extension?.project;
 const jira = async (path, options = {}) =>
   forgeApi.asUser().requestJira(path, { ...options, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...options.headers } });
 
+// A JQL search as the user, up to `limit` work items. Jira may return fewer than maxResults a page when properties
+// are asked for, so the pages are followed; a page with none ends it, so a token that never runs out cannot loop.
+// Returns { ok: true, issues, more } (`more`: some were left unread) or { ok: false, status }.
+async function searchIssues(params, limit) {
+  const found = [];
+  let token;
+  do {
+    const query = new URLSearchParams({ ...params, maxResults: String(Math.min(200, limit)) });
+    if (token) query.set('nextPageToken', token);
+    const res = await jira(route`/rest/api/3/search/jql?${query}`);
+    if (!res.ok) return { ok: false, status: res.status };
+    const body = await res.json();
+    const page = body.issues ?? [];
+    found.push(...page);
+    token = page.length ? body.nextPageToken : undefined;
+  } while (token && found.length < limit);
+  return { ok: true, issues: found.slice(0, limit), more: Boolean(token) || found.length > limit };
+}
+
 function parseRegister(payload) {
   const csv = String(payload?.csv ?? '');
   if (!csv.trim()) throw new Error('Choose a register file first.');
@@ -679,20 +698,10 @@ resolver.define('listJobs', async ({ context }) => {
   // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
   // those come back with no geojson and status "unplaced", so the table can say a location is needed.
   const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
-  // Jira may return fewer than maxResults a page when properties are asked for, so the pages are followed.
-  const found = [];
-  let token;
-  do {
-    const query = new URLSearchParams({ jql, fields: 'summary,status,duedate,labels', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`, maxResults: '200' });
-    if (token) query.set('nextPageToken', token);
-    const res = await jira(route`/rest/api/3/search/jql?${query}`);
-    if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
-    const body = await res.json();
-    found.push(...(body.issues ?? []));
-    token = body.nextPageToken;
-  } while (token && found.length < MAX_LISTED_JOBS);
+  const found = await searchIssues({ jql, fields: 'summary,status,duedate,labels', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, MAX_LISTED_JOBS);
+  if (!found.ok) throw new Error(`Jira could not list the jobs (HTTP ${found.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
-  const issues = found.slice(0, MAX_LISTED_JOBS).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
+  const issues = found.issues.filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
   const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY]?.findings)))]);
   return issues
     .map((i) => {
@@ -881,10 +890,9 @@ export async function dispatchNext(payload) {
   const project = String(payload?.projectKey ?? payload?.context?.jira?.projectKey ?? '').trim().toUpperCase();
   if (!PROJECT_KEY.test(project)) return { error: 'Give a project key such as WORKS.' };
   const jql = `project = "${project}" AND geoStatus is not EMPTY AND statusCategory = "To Do" ORDER BY duedate ASC, key ASC`;
-  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,issuelinks&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=${PLAN_JOBS}`);
-  if (!res.ok) return { error: `Jira returned HTTP ${res.status}.` };
-  const body = await res.json();
-  const issues = (body.issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]);
+  const found = await searchIssues({ jql, fields: 'summary,status,duedate,issuelinks', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, PLAN_JOBS);
+  if (!found.ok) return { error: `Jira returned HTTP ${found.status}.` };
+  const issues = found.issues.filter((i) => i.properties?.[JOB_PROPERTY_KEY]);
   const waits = await waitsForEach(issues);
   const origin = await siteOrigin(payload);
   const plan = dispatchPlan(issues.map((i) => ({
@@ -898,7 +906,7 @@ export async function dispatchNext(payload) {
     heldCount: plan.held.length,
     ready: plan.ready.map(line),
     held: plan.held.map(line),
-    note: `From each job's last check; the dispatch check runs again when a job is dispatched. Work items with no job location, or already started, are not listed.${body.nextPageToken ? ` Only the first ${PLAN_JOBS} jobs by due date were read.` : ''}`,
+    note: `From each job's last check; the dispatch check runs again when a job is dispatched. Work items with no job location, or already started, are not listed.${found.more ? ` Only the first ${PLAN_JOBS} jobs by due date were read.` : ''}`,
   };
 }
 
@@ -908,12 +916,9 @@ export async function flaggedJobs(payload) {
   const project = String(payload?.projectKey ?? payload?.context?.jira?.projectKey ?? '').trim().toUpperCase();
   if (project && !PROJECT_KEY.test(project)) return { error: 'projectKey is not a valid project key.' };
   const jql = `geoStatus = "${status}"${project ? ` AND project = "${project}"` : ''} ORDER BY updated DESC`;
-  const res = await forgeApi.asUser().requestJira(
-    route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,issuelinks&properties=${JOB_PROPERTY_KEY}&maxResults=50`,
-    { headers: { Accept: 'application/json' } },
-  );
-  if (!res.ok) return { error: `Jira returned HTTP ${res.status}.` };
-  const { issues = [] } = await res.json();
+  const found = await searchIssues({ jql, fields: 'summary,status,duedate,issuelinks', properties: JOB_PROPERTY_KEY }, 50);
+  if (!found.ok) return { error: `Jira returned HTTP ${found.status}.` };
+  const { issues } = found;
   const origin = await siteOrigin(payload);
   const layers = await layersById();
   const waits = await waitsForEach(issues);

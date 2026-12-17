@@ -87,7 +87,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* The name stays left and the buttons sit right; a status message takes its own line under them. */
 #bar #brand { margin-right: auto; }
 #bar #reg-msg { order: 1; flex: 1 1 100%; text-align: right; }
-#bar #reg-msg:empty { display: none; }
+/* Empty, it takes no line, but stays rendered: a role="status" region hidden with display: none may not be read out. */
+#bar #reg-msg:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
 #map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
@@ -433,6 +434,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* The product name, small, at the start of the bar. */
 #brand { font-weight: 700; font-size: 14px; letter-spacing: .01em; color: var(--fg); margin-right: 4px; }
 #app.field #brand { display: none; } /* field view keeps the bar for the one button that matters */
+#app.field #view-toggle { margin-left: auto; } /* with the name hidden, the switch still sits right */
 
 /* Work item keys on the map, one per place, edged in the worst status of the jobs there. */
 .leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid #216e4e; border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }
