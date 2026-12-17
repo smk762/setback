@@ -6,6 +6,7 @@ import * as turf from '@turf/turf';
 import { PMTiles, leafletRasterLayer } from 'pmtiles';
 import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { KIND_LABEL, photoFeature, photoLayer } from '../../../src/geo/photos.js';
+import { describe } from '../../../src/geo/checks.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
 import { clearanceLine, findingRef, withNames } from '../../../src/geo/clearance.js';
 
@@ -661,17 +662,6 @@ let preferTab = () => {};
   settle();
 }
 
-function describe(f) {
-  if (f.kind === 'consult') return f.advice ?? 'Consult before works. Details of this layer are restricted.';
-  if (f.kind === 'intersects') {
-    if (f.overlapM2 > 0) return `${f.overlapM2.toLocaleString('en')} m² inside ${f.featureName}`;
-    if (f.overlapM2 === 0) return `Touches the edge of ${f.featureName} (overlap under 1 m²)`;
-    if (f.lengthInsideM != null) return `${f.lengthInsideM.toLocaleString('en')} m of ${f.featureName} inside the job area`;
-    return `Touches ${f.featureName}`;
-  }
-  return `${f.distanceM} m from ${f.featureName} (setback ${f.bufferM} m)`;
-}
-
 // A clearance as stored in full (by: { name }, evidence: { caption }) or as mirrored into the Jira property
 // (by: name, caption), in one shape for display.
 const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evidence: { caption: c.evidence?.caption ?? c.caption, attachmentId: c.evidence?.attachmentId ?? c.attachmentId, kind: c.evidence?.kind ?? c.kind }, note: c.note });
@@ -753,7 +743,7 @@ function whatIsAt(latlng, { photosOnly = false, skipBackground = false } = {}) {
       title: `${job.key} · ${job.summary ?? ''}`, kind: 'Work item', url: job.url, job,
       rows: [['Constraint check', `${state}${job.findingsTotal ? ` (${job.findingsTotal} finding${job.findingsTotal === 1 ? '' : 's'})` : ''}`],
         ['Risk', job.risk], ['Register row', job.ref], ['Due', job.dueDate ? new Date(`${job.dueDate}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : null], ['Workflow status', job.workflowStatus]],
-      notes: (job.findings ?? []).map((f) => `${f.rule.toUpperCase()} · ${f.layerName}: ${describe(f)}`),
+      notes: (job.findings ?? []).map((f) => `${f.cleared ? 'CLEARED BLOCK' : f.rule.toUpperCase()} · ${f.layerName}: ${describe(f)}`),
     });
   }
   for (const layer of layers) {

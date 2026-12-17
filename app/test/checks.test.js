@@ -74,6 +74,35 @@ test('an overlap that rounds to 0 m² is described as touching, not as 0 m² ins
   assert.equal(describe({ ...f, overlapM2: 212 }), '212 m² inside Reserve');
 });
 
+test('a line feature through a job area: the length is of the feature, inside the job area', () => {
+  // A 100 m square job; the track runs x=50 from y=-50 to y=150, so 100 m of it lies inside.
+  const layer = indexLayer({ id: 't', name: 'Tracks', rule: 'warn', features: [line([[50, -50], [50, 150]], { name: 'Ridge track' })] });
+  const [f] = checkJob(square(0, 0, 100), [layer]);
+  assert.equal(f.lengthInsideM, 100);
+  assert.equal(f.lengthOf, undefined);
+  assert.equal(describe(f), '100 m of Ridge track inside the job area');
+});
+
+test('a line job through an area: the length is of the job, inside the feature', () => {
+  // The job runs y=50 from x=-68 to x=232 (300 m); the cordon is 168 m wide (x=0..168), so 168 m of the job is inside.
+  const layer = indexLayer({ id: 'c', name: 'Hotspot cordon', rule: 'block', features: [turf.polygon([[at(0, 0), at(168, 0), at(168, 100), at(0, 100), at(0, 0)]], { name: 'Hotspot cordon 2' })] });
+  const [f] = checkJob(line([[-68, 50], [232, 50]]), [layer]);
+  assert.equal(f.kind, 'intersects');
+  assert.equal(f.lengthInsideM, 168);
+  assert.equal(f.lengthOf, 'job');
+  assert.equal(describe(f), '168 m of the job inside Hotspot cordon 2');
+  assert.equal(describe({ ...f, lengthInsideM: 1155 }), '1,155 m of the job inside Hotspot cordon 2');
+});
+
+test('a length inside that rounds to 0 m is described as touching, not as 0 m', () => {
+  // The job ends 0.3 m inside the cordon's west edge: rounds to 0 m.
+  const layer = indexLayer({ id: 'c', name: 'Hotspot cordon', rule: 'block', features: [square(0, 0, 100, { name: 'Hotspot cordon 2' })] });
+  const [f] = checkJob(line([[-50, 50], [0.3, 50]]), [layer]);
+  assert.equal(f.lengthInsideM, 0);
+  assert.equal(describe(f), 'Touches the edge of Hotspot cordon 2 (under 1 m inside)');
+  assert.equal(describe({ kind: 'intersects', featureName: 'Ridge track', lengthInsideM: 0 }), 'Touches the edge of Ridge track (under 1 m inside)');
+});
+
 test('a multi-shape job is checked part by part, and findings say which part', () => {
   const layers = [indexLayer({ id: 'h', name: 'Heritage', rule: 'block', bufferM: 0, features: [square(0, 0, 100, { name: 'Site' })] })];
   const inside = square(50, 0, 100); // half over the site: 5,000 m²
