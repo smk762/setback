@@ -185,7 +185,7 @@ export function setupImport({ api, onImported }) {
 
   // Create the work items for the rows read, each at the place picked for it. The count shows on the button that
   // started it. Errors are reported here; the caller only turns its button back on. Returns true once the jobs
-  // list has been reloaded, that is when anything was created.
+  // list has been reloaded after anything was created.
   async function createAll(button, picked) {
     const total = preview.items.length;
     const reviewing = !review.hidden;
@@ -232,7 +232,13 @@ export function setupImport({ api, onImported }) {
       if (result.linksFailed < 0) parts.push('The links between work items could not be added.');
       say(parts.join(' '), result.failed.length > 0);
       review.hidden = true;
-      await onImported();
+      // Everything was created by now: a failed reload is reported as that, not as a stopped import.
+      try {
+        await onImported();
+      } catch (e) {
+        say(`${parts.join(' ')} The jobs list could not be reloaded (${e?.message ?? e}). Reload the page to see them.`, true);
+        return false;
+      }
       return true;
     } catch (e) {
       // The review stays open, so the reason is shown beside the button as well as at the top.
@@ -246,8 +252,7 @@ export function setupImport({ api, onImported }) {
         tally.className = 'bad';
         tally.textContent = text;
       }
-      if (made) await onImported().catch(() => {});
-      return made > 0;
+      return made > 0 && onImported().then(() => true, () => false);
     }
   }
 }

@@ -8,7 +8,7 @@ Specialized Industries). The demo is a scenario exercise: recovery works in Canb
 bushfire.
 
 Public page, with support and privacy: [dragonhound.dev/setback](https://dragonhound.dev/setback/)
-([support](https://dragonhound.dev/setback/support.html), [privacy](https://dragonhound.dev/setback/privacy.html)).
+([support](https://dragonhound.dev/setback/contact/), [privacy](https://dragonhound.dev/setback/privacy/)).
 
 ## What it does
 
@@ -19,7 +19,7 @@ Public page, with support and privacy: [dragonhound.dev/setback](https://dragonh
   blocking finding, or waits for a work item (an "is blocked by" link) that isn't done. Links that form a loop are
   reported, never enforced.
 - **Evidence gate.** The workflow validator "Field evidence attached" holds a job until it has an "After works"
-  field photo.
+  field photo whose picture is still attached.
 - **Field photos.** A crew adds a geotagged photo from a phone, and SetBack places it on the map from the photo's
   own GPS tag. A block from a layer marked clearable (in the demo, the tree fall hazard zones) can be cleared by a
   person on a field photo of the kind the layer names; the clearance records who, when and which photo, and can be
@@ -91,7 +91,7 @@ agent how to use the tools and how to report their findings.
 
 ## Build and test
 
-Needs Node 24 and the Forge CLI. Run from `app/`:
+Needs Node 24.22.1 or a later 24.x and the Forge CLI. Run from `app/`:
 
 ```bash
 npm ci && npm ci --prefix static/map
