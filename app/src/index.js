@@ -12,7 +12,7 @@ import { esriToGeometry, queryService } from './geo/sources/arcgis.js';
 import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { KIND_LABEL, MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
-import { carryClearances, clearFinding, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
+import { DECISION_PERMISSIONS, carryClearances, clearFinding, decisionRefusal, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
 import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
 import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } from './geo/personal-data.js';
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
@@ -150,6 +150,14 @@ async function issueFor(context, payload) {
 // and the comment's author is the name recorded against the finding. Posting needs the user's own permission
 // to comment, and saving the job needs their permission to edit it.
 const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+// Asked of Jira before the comment is posted: a comment that went in before the job save was refused would
+// leave a decision in the work item's history that never took effect.
+async function mayRecordDecision(issue) {
+  const res = await jira(route`/rest/api/3/mypermissions?issueId=${issue.id}&permissions=${DECISION_PERMISSIONS.join(',')}`);
+  if (!res.ok) throw new Error(`Jira could not confirm your permissions on ${issue.key} (HTTP ${res.status}).`);
+  const refusal = decisionRefusal((await res.json()).permissions, issue.key);
+  if (refusal) throw new Error(refusal);
+}
 async function signWithComment(issueId, lines) {
   const res = await jira(route`/rest/api/3/issue/${issueId}/comment`, { method: 'POST', body: JSON.stringify({ body: { type: 'doc', version: 1, content: lines.map(paragraph) } }) });
   if (res.status === 403 || res.status === 401) throw new Error('You need permission to comment on this work item to record the decision.');
@@ -170,6 +178,7 @@ resolver.define('clearFinding', async ({ payload, context }) => {
   const draft = { at: new Date().toISOString(), evidence: { attachmentId: photo.attachmentId, caption: photo.caption, kind: photo.kind }, note: payload?.note };
   // Checked in full before anything is written, so a refusal leaves no comment behind.
   const [finding] = clearFinding(record.findings, payload?.ref, { ...draft, by: { accountId: 'check' } }, layers).filter((f) => f.cleared && f.cleared.at === draft.at);
+  await mayRecordDecision(issue);
   const by = await signWithComment(issue.id, [
     `Cleared a block on evidence: ${finding.layerName}: ${describe(finding)}.`,
     `Evidence: field photo "${photo.caption}" (${photo.fileName}), kind ${KIND_LABEL[photo.kind] ?? 'Other'}.${finding.cleared.note ? ` Note: ${finding.cleared.note}` : ''}`,
@@ -186,6 +195,7 @@ resolver.define('withdrawClearance', async ({ payload, context }) => {
   if (!record?.findings) throw new Error('This work item has no checked job location.');
   const findings = unclearFinding(record.findings, payload?.ref);
   const was = record.findings.find((f) => f.cleared && !findings.includes(f));
+  await mayRecordDecision(issue);
   await signWithComment(issue.id, [`Withdrew the clearance of: ${was.layerName}: ${describe(was)}. The block holds again.`]);
   const next = { ...record, findings };
   await writeProperty(issue.id, jobProperty(next));
@@ -499,12 +509,15 @@ resolver.define('importRegister', async ({ payload, context }) => {
   const items = batched ? allItems.slice(from, from + Math.min(50, Math.max(1, Number(payload.count) || 1))) : allItems;
   if (!items.length) throw new Error('There are no register rows at that position.');
 
-  // One file, one import: the label is a hash of the file. Checked when the import starts.
+  // One file, one import: the label is a hash of the file. Checked when the import starts, so only on the first
+  // batch: the later ones find the work items the first batches made.
   const label = await registerLabel(csv);
-  const existing = await jira(route`/rest/api/3/search/jql?jql=${`project = ${Number(project.id)} AND labels = "${label}"`}&fields=key&maxResults=100`);
-  if (!existing.ok) throw new Error(`Jira could not be searched (HTTP ${existing.status}).`);
-  const already = (await existing.json()).issues ?? [];
-  if (already.length && from === 0) return { alreadyImported: true, count: already.length, label, keys: already.map((i) => i.key) };
+  if (from === 0) {
+    const existing = await jira(route`/rest/api/3/search/jql?jql=${`project = ${Number(project.id)} AND labels = "${label}"`}&fields=key&maxResults=100`);
+    if (!existing.ok) throw new Error(`Jira could not be searched (HTTP ${existing.status}).`);
+    const already = (await existing.json()).issues ?? [];
+    if (already.length) return { alreadyImported: true, count: already.length, label, keys: already.map((i) => i.key) };
+  }
 
   const typesRes = await jira(route`/rest/api/3/issue/createmeta/${project.id}/issuetypes`);
   if (!typesRes.ok) throw new Error('You need permission to create work items in this project.');
@@ -657,6 +670,8 @@ resolver.define('clearExercise', async ({ context }) => {
   return { deleted: deleted.length, more: issues.length > CLEAR_BATCH };
 });
 
+const MAX_LISTED_JOBS = 1000; // a sane bound on the pages read for one map
+
 /** Every job in the project that has a location, for the project map. */
 resolver.define('listJobs', async ({ context }) => {
   const project = projectOf(context);
@@ -664,10 +679,20 @@ resolver.define('listJobs', async ({ context }) => {
   // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
   // those come back with no geojson and status "unplaced", so the table can say a location is needed.
   const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
-  const res = await jira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,status,duedate,labels&properties=${`${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`}&maxResults=200`);
-  if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
+  // Jira may return fewer than maxResults a page when properties are asked for, so the pages are followed.
+  const found = [];
+  let token;
+  do {
+    const query = new URLSearchParams({ jql, fields: 'summary,status,duedate,labels', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}`, maxResults: '200' });
+    if (token) query.set('nextPageToken', token);
+    const res = await jira(route`/rest/api/3/search/jql?${query}`);
+    if (!res.ok) throw new Error(`Jira could not list the jobs (HTTP ${res.status}).`);
+    const body = await res.json();
+    found.push(...(body.issues ?? []));
+    token = body.nextPageToken;
+  } while (token && found.length < MAX_LISTED_JOBS);
   const origin = await siteOrigin({ context: { jira: {} } });
-  const issues = ((await res.json()).issues ?? []).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
+  const issues = found.slice(0, MAX_LISTED_JOBS).filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
   const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY]?.findings)))]);
   return issues
     .map((i) => {

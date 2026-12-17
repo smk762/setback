@@ -141,6 +141,10 @@ export function setupImport({ api, onImported }) {
   for (const button of [exercise, exerciseInForm]) button.addEventListener('click', async () => {
     show(false);
     review.hidden = true;
+    // Shown while it works, for the count. Afterwards the jobs list decides (it is hidden once the project has
+    // jobs); if nothing was created, it goes back to how it was.
+    const wasHidden = exercise.hidden;
+    let refreshed = false;
     exercise.hidden = false;
     busy(exercise, true);
     exercise.textContent = 'Reading…';
@@ -151,12 +155,13 @@ export function setupImport({ api, onImported }) {
       preview = await api('previewRegister', request());
       if (preview.problems.length) return say(preview.problems.join(' '), true);
       const picked = Object.fromEntries(preview.items.map((item) => [item.ref, suggested(item)?.assetId ?? null]));
-      await createAll(exercise, picked);
+      refreshed = await createAll(exercise, picked);
     } catch (e) {
       say(e?.message ?? String(e), true);
     } finally {
       busy(exercise, false);
       exercise.textContent = 'Load the exercise';
+      if (!refreshed) exercise.hidden = wasHidden;
     }
   });
 
@@ -179,7 +184,8 @@ export function setupImport({ api, onImported }) {
   });
 
   // Create the work items for the rows read, each at the place picked for it. The count shows on the button that
-  // started it. Errors are reported here; the caller only turns its button back on.
+  // started it. Errors are reported here; the caller only turns its button back on. Returns true once the jobs
+  // list has been reloaded, that is when anything was created.
   async function createAll(button, picked) {
     const total = preview.items.length;
     const reviewing = !review.hidden;
@@ -191,8 +197,9 @@ export function setupImport({ api, onImported }) {
     tally.textContent = 'Creating the work items and checking each location. Keep this page open until it finishes.';
     progress(0);
     if (!reviewing) say(`Creating the ${plural(total, 'work item')} of the exercise… 0 / ${total}. Keep this page open until it finishes.`);
-    // Sent a few rows at a time so the button can count up. The links go on last, once every key is known.
-    const BATCH = 3;
+    // Sent a few rows at a time so the button can count up, each call well inside Forge's time limit for a
+    // resolver: one bulk create of at most this many work items. The links go on last, once every key is known.
+    const BATCH = 5;
     const result = { created: [], failed: [], links: 0, linksFailed: 0, workType: '' };
     try {
       for (let start = 0; start < total; start += BATCH) {
@@ -200,7 +207,7 @@ export function setupImport({ api, onImported }) {
         if (part.alreadyImported) {
           say(`This file has already been imported: ${plural(part.count, 'work item')} carry its label (${part.label}). Nothing was created.`, true);
           review.hidden = true;
-          return;
+          return false;
         }
         result.created.push(...part.created);
         result.failed.push(...part.failed);
@@ -226,6 +233,7 @@ export function setupImport({ api, onImported }) {
       say(parts.join(' '), result.failed.length > 0);
       review.hidden = true;
       await onImported();
+      return true;
     } catch (e) {
       // The review stays open, so the reason is shown beside the button as well as at the top.
       const made = result.created.length;
@@ -239,6 +247,7 @@ export function setupImport({ api, onImported }) {
         tally.textContent = text;
       }
       if (made) await onImported().catch(() => {});
+      return made > 0;
     }
   }
 }

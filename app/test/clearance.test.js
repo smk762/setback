@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { carryClearances, clearFinding, clearanceLine, clearedCount, findingRef, howToClear, openBlocks, sameFindings, signerIds, unclearFinding, withNames } from '../src/geo/clearance.js';
+import { DECISION_PERMISSIONS, carryClearances, clearFinding, clearanceLine, decisionRefusal, clearedCount, findingRef, howToClear, openBlocks, sameFindings, signerIds, unclearFinding, withNames } from '../src/geo/clearance.js';
 import { jobProperty, jobStatus } from '../src/geo/job-record.js';
 import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
@@ -131,4 +131,14 @@ test('a clearance carries to one finding only, even when two findings look alike
   assert.equal(findings.filter((f) => f.cleared).length, 1);
   assert.equal(jobStatus(findings), 'blocked');
   assert.equal(dropped, 0);
+});
+
+test('a decision is refused before anything is posted unless Jira says the user may both edit and comment', () => {
+  const may = (on) => ({ havePermission: on });
+  assert.deepEqual(DECISION_PERMISSIONS, ['EDIT_ISSUES', 'ADD_COMMENTS']);
+  assert.equal(decisionRefusal({ EDIT_ISSUES: may(true), ADD_COMMENTS: may(true) }, 'WORKS-1'), null);
+  assert.match(decisionRefusal({ EDIT_ISSUES: may(false), ADD_COMMENTS: may(true) }, 'WORKS-1'), /Edit issues permission on WORKS-1/);
+  assert.match(decisionRefusal({ EDIT_ISSUES: may(true), ADD_COMMENTS: may(false) }, 'WORKS-1'), /permission to comment on WORKS-1/);
+  assert.match(decisionRefusal({ EDIT_ISSUES: may(true) }, 'WORKS-1'), /comment/); // a permission Jira did not answer counts as no
+  assert.match(decisionRefusal(undefined, 'WORKS-1'), /Edit issues/);
 });
