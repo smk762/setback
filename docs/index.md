@@ -43,6 +43,6 @@ SetBack runs entirely on Atlassian's Forge platform and keeps its data in your o
 ## Data credits
 
 - Basemap and place names © OpenStreetMap contributors · Protomaps (ODbL).
-- ACT layers: "&lt;dataset name&gt; from ACTmapi ©Australian Capital Territory" (CC BY 4.0), used without any endorsement by the ACT Government.
+- ACT layers (CC BY 4.0), used without any endorsement by the ACT Government: "ACTGOV Heritage Register from ACTmapi ©Australian Capital Territory" (historic places and the Aboriginal heritage consult area) and "ACTGOV Access Restrictions from ACTmapi ©Australian Capital Territory" (restricted tracks). Datasets an administrator adds from the catalogue in Map data are credited the same way, for example "ACTGOV Tree Register from ACTmapi ©Australian Capital Territory".
 - Relief: argus-atlas, produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
 - The exercise layers, register and photos are synthetic. The bushfire in the demo is fictional.
