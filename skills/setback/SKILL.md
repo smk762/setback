@@ -64,4 +64,4 @@ From an external client there is no "current work item" or "current project", so
 
 ## More
 
-- About SetBack, support and privacy: [setback pages](../../docs/index.md).
+- About SetBack, support and privacy: [dragonhound.dev/setback](https://dragonhound.dev/setback/).
