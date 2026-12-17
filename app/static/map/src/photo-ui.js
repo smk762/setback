@@ -113,6 +113,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   kind.addEventListener('change', markChip);
   markChip();
 
+  // A picture this browser cannot draw (HEIC outside Safari, for one) is still uploaded; hide the broken preview.
+  preview.addEventListener('error', () => preview.removeAttribute('src'));
   let chosen = null; // { file, exif }
   let position = null; // { lon, lat, from }
   const say = (text, bad = false) => {

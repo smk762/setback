@@ -6,16 +6,16 @@
   --warn: #b26a00;
   --ok: #216e4e;
   --line: #dfe1e6;
-  --info: var(--info);
+  --info: #44546f;
   --surface: #fff;        /* cards, inputs, the open tab */
-  --surface-2: var(--surface-2);   /* table heads, findings, thumbnails */
-  --surface-3: var(--surface-3);
-  --hover: var(--hover);
-  --input-line: var(--input-line);
-  --empty: var(--empty);       /* where a picture or the map has not drawn yet */
-  --primary: var(--primary);
+  --surface-2: #f7f8f9;   /* table heads, findings, thumbnails */
+  --surface-3: #f1f2f4;
+  --hover: #e9f2ff;
+  --input-line: #b3b9c4;
+  --empty: #e8eef2;       /* where a picture or the map has not drawn yet */
+  --primary: #0c66e4;
   --on-primary: #fff;
-  --note-bg: var(--note-bg);
+  --note-bg: #fff7e6;
   color-scheme: light;
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--fg);
