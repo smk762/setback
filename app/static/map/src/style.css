@@ -365,7 +365,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #bar { order: 0; flex-wrap: nowrap; gap: 12px; background: var(--surface); }
 #app.field #bar > :not(#view-here):not(#view-toggle) { display: none; }
 #view-here { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 14px; }
-#app.field #view-toggle { min-height: 44px; padding: 0 14px !important; border-color: var(--primary) !important; color: var(--primary) !important; font-weight: 600; }
 #app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
 #app.field #panel h2 { display: none; }
 #app.field #panel header { display: none; }
