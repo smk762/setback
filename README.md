@@ -25,7 +25,8 @@ Public page, with support and privacy: [dragonhound.dev/setback](https://dragonh
   person on a field photo of the kind the layer names; the clearance records who, when and which photo, and can be
   withdrawn. Heritage consult areas and cordons are never clearable.
 - **Field map**, a project page. Import a risk register (CSV) as work items, see every job on one map with its
-  verdict, and re-check every job when the layers change.
+  verdict, re-check every job when the layers change, and export the jobs (or the field photos) as GeoJSON for
+  a GIS such as QGIS.
 - **Map data and layer styles.** A Jira administrator adds layers from a catalogue of public ACT datasets or from a
   GeoJSON file, and sets each layer's colours for the site in the Field map's legend, where everyone else ticks
   layers and job statuses on and off.

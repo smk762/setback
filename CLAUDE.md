@@ -58,6 +58,7 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/dispatch.js     the agent's dispatch answer, what can be dispatched next, and the "To dispatch" checklist of
                           the panel and job card (one line per hold with its way out); pure, unit-tested
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
+  src/geo/export.js       the Jobs tab's "Export GeoJSON": one feature per part of each job, flat attributes; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
   src/geo/personal-data.js  account ids the app keeps: the weekly report to Atlassian, erasing closed accounts; pure, unit-tested
   src/geo/site-layers.js  layers an administrator adds: validation and storage pieces; pure, unit-tested
