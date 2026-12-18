@@ -1433,10 +1433,10 @@ function showJobCard(job) {
   const title = make('h3');
   if (job.url) {
     const link = Object.assign(make('a', job.key), { href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
-    link.addEventListener('click', async (e) => {
+    link.addEventListener('click', (e) => {
       if (!IN_FORGE) return;
       e.preventDefault();
-      (await import('@forge/bridge')).router.open(job.url);
+      openWorkItem(job);
     });
     title.append(link, ` · ${job.summary ?? ''}`);
   } else title.textContent = `${job.key} · ${job.summary ?? ''}`;
@@ -1471,10 +1471,30 @@ function showJobCard(job) {
   close.focus();
 }
 
-// Click a column heading to sort by it; click again to reverse. Work item order is the default.
+/**
+ * Open a work item over the page in Jira's own issue view, and bring the jobs up to date when it closes: the
+ * person may have changed it there. Should Jira not offer the modal, it opens the work item instead. Outside
+ * Jira the link opens in a new tab.
+ */
+async function openWorkItem(job) {
+  if (!IN_FORGE) {
+    if (job.url) window.open(job.url, '_blank', 'noopener');
+    return;
+  }
+  try {
+    const { ViewIssueModal } = await import('@forge/jira-bridge');
+    await new ViewIssueModal({ context: { issueKey: job.key }, onClose: () => { showProjectJobs({ keepView: true }).catch(() => {}); } }).open();
+  } catch {
+    if (job.url) (await import('@forge/bridge')).router.open(job.url);
+  }
+}
+
+// Sort by the Sort list or by a column heading; a second click on the same heading, or Reverse, turns the
+// order round. Work item order is the default.
 const SORT_VALUE = {
   key: (j) => Number(String(j.key).split('-').pop()) || 0,
-  check: (j) => ({ blocked: 0, warn: 1, clear: 2 })[j.status] ?? 3, // worst first
+  // Worst first. A job with no location cannot be dispatched, so it comes before the blocked ones.
+  check: (j) => ({ unplaced: 0, blocked: 1, warn: 2, clear: 3 })[j.status] ?? 4,
   findings: (j) => -(j.findingsTotal ?? 0), // most first
   risk: (j) => ({ extreme: 0, high: 1, medium: 2, low: 3 })[String(j.risk).toLowerCase()] ?? 4, // highest first
   due: (j) => j.dueDate ?? '9999', // soonest first, undated last
@@ -1483,18 +1503,57 @@ const SORT_VALUE = {
   photos: (j) => -(photosByIssue.get(j.key) ?? 0), // most first
 };
 const jobSort = { by: 'key', reverse: false };
+const jobsSortList = document.getElementById('jobs-sort');
+const jobsReverse = document.getElementById('jobs-reverse');
+// A new order starts at the top of the table, where the change can be seen.
+const sortJobs = (by, reverse) => {
+  Object.assign(jobSort, { by, reverse });
+  listJobsUnderMap();
+  document.getElementById('jobs-table').scrollTop = 0;
+};
+jobsSortList.addEventListener('change', () => sortJobs(jobsSortList.value, false));
+jobsReverse.addEventListener('click', () => sortJobs(jobSort.by, !jobSort.reverse));
 for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
   th.tabIndex = 0;
   th.title = 'Sort by this column';
   const sortBy = (e) => {
     if (e.target.closest('.tip')) return; // the info tip is not a sort click
-    jobSort.reverse = jobSort.by === th.dataset.sort ? !jobSort.reverse : false;
-    jobSort.by = th.dataset.sort;
-    listJobsUnderMap();
+    sortJobs(th.dataset.sort, jobSort.by === th.dataset.sort ? !jobSort.reverse : false);
   };
   th.addEventListener('click', sortBy);
   th.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === th) sortBy(e); });
 }
+// The first photo of a job as a small picture, fetched only when its row scrolls into view.
+const thumbWatch = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) if (isIntersecting) { thumbWatch.unobserve(target); target.load(); }
+}, { rootMargin: '200px' }) : null;
+function jobPhotoCell(key) {
+  const td = document.createElement('td');
+  td.className = 'photo-cell';
+  const photos = photosLayer.features.filter((f) => f.properties.workItem === key);
+  td.dataset.count = String(photos.length);
+  if (!photos.length) { td.textContent = '–'; return td; }
+  const first = photos[0];
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'job-thumb', title: `Show ${first.properties.name} on the map` });
+  button.setAttribute('aria-label', `${photos.length} photo${photos.length === 1 ? '' : 's'}: show ${first.properties.name} on the map`);
+  const count = Object.assign(document.createElement('span'), { className: 'count', textContent: String(photos.length) });
+  button.append(count);
+  button.addEventListener('click', (e) => { e.stopPropagation(); showPhoto(first); });
+  // Until the picture arrives, or when it cannot be shown, the button carries the count.
+  let loading;
+  button.load = () => (loading ??= import('./photo-ui.js').then(({ loadPhoto }) => loadPhoto(first.properties.photo)).then((url) => {
+    const img = Object.assign(document.createElement('img'), { alt: '', src: url });
+    img.addEventListener('load', () => { button.classList.add('pictured'); count.hidden = photos.length < 2; }, { once: true });
+    button.prepend(img);
+    return img.decode().catch(() => {});
+  }).catch(() => {}));
+  td.append(button);
+  if (thumbWatch) thumbWatch.observe(button);
+  else button.load();
+  return td;
+}
+// The trash can on a row: an open bin with a lid, drawn for this app.
+const TRASH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1zM6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6"/></svg>';
 // The empty Jobs panel's buttons do what the bar's do; the exercise counts up on the bar's button.
 document.getElementById('jobs-exercise').addEventListener('click', () => document.getElementById('exercise-load').click());
 document.getElementById('jobs-import').addEventListener('click', () => document.getElementById('reg-open').click());
@@ -1506,25 +1565,27 @@ const matchesFilter = (j) => {
   return !q || [j.key, j.summary, STATUS_WORD[j.status] ?? j.status, j.risk, j.workflowStatus].join(' ').toLowerCase().includes(q);
 };
 jobsFilter.addEventListener('input', () => listJobsUnderMap());
+spike.photoThumbs = () => [...document.querySelectorAll('#jobs-rows .job-thumb')].map((b) => b.load?.()); // for the UI check
 function listJobsUnderMap() {
   const section = document.getElementById('jobs');
   const value = SORT_VALUE[jobSort.by];
   const visible = projectJobs.filter((j) => !hiddenStatuses.has(j.status));
-  const shown = visible
-    .filter(matchesFilter)
-    .sort((a, b) => {
-      const [x, y] = [value(a), value(b)];
-      return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
-    });
+  const order = (a, b) => {
+    const [x, y] = [value(a), value(b)];
+    return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
+  };
+  const shown = visible.filter(matchesFilter).sort(order);
   for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
     th.setAttribute('aria-sort', th.dataset.sort !== jobSort.by ? 'none' : jobSort.reverse ? 'descending' : 'ascending');
   }
+  jobsSortList.value = jobSort.by;
+  jobsReverse.setAttribute('aria-pressed', String(jobSort.reverse));
   // With no jobs the tab stays: its panel says so and offers the same two ways in as the bar.
   section.hidden = false;
   const any = projectJobs.length + unplacedJobs.length > 0;
   document.getElementById('jobs-empty').hidden = any;
   document.getElementById('jobs-table').hidden = !any;
-  jobsFilter.hidden = !any;
+  document.getElementById('jobs-tools').hidden = !any;
   for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
   const unplacedShown = unplacedJobs.filter(matchesFilter);
   const hiddenNote = visible.length < projectJobs.length ? '; the rest are unticked in the legend' : '';
@@ -1532,28 +1593,31 @@ function listJobsUnderMap() {
     `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}${filterText() ? ' match the filter' : ''}${hiddenNote}` : ''})`
     + (unplacedJobs.length ? `, ${filterText() ? `${unplacedShown.length} of ` : ''}${unplacedJobs.length} without a location` : '');
   const cell = (text, cls) => Object.assign(document.createElement('td'), { textContent: text ?? '–', className: cls ?? '' });
-  // Work items with no location come first: they cannot be dispatched until one is drawn.
-  document.getElementById('jobs-rows').replaceChildren(...[...unplacedShown, ...shown].map((job) => {
+  // In work item order, the ones with no location come first: they cannot be dispatched until one is drawn.
+  // Any other order places them with the rest.
+  const rows = jobSort.by === 'key' && !jobSort.reverse ? [...unplacedShown, ...shown] : [...unplacedShown, ...shown].sort(order);
+  document.getElementById('jobs-rows').replaceChildren(...rows.map((job) => {
     const row = document.createElement('tr');
     row.tabIndex = 0;
     row.title = 'Show this job on the map';
+    // The key, with the check result and the risk under it.
     const key = document.createElement('td');
+    key.className = 'item';
     if (job.url) {
-      const link = Object.assign(document.createElement('a'), { textContent: job.key, href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
-      link.addEventListener('click', async (e) => {
+      const link = Object.assign(document.createElement('a'), { className: 'key', textContent: job.key, href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
+      link.addEventListener('click', (e) => {
         e.stopPropagation(); // the link opens the work item; the rest of the row moves the map
         if (!IN_FORGE) return;
         e.preventDefault();
-        (await import('@forge/bridge')).router.open(job.url);
+        openWorkItem(job);
       });
       key.append(link);
-    } else key.textContent = job.key;
-    const check = document.createElement('td');
-    check.append(Object.assign(document.createElement('span'), { className: `check ${job.status}`, textContent: STATUS_WORD[job.status] ?? job.status }));
-    const risk = document.createElement('td');
-    if (job.risk) risk.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk }));
-    else risk.textContent = '–';
-    const summary = cell(job.summary);
+    } else key.append(Object.assign(document.createElement('span'), { className: 'key', textContent: job.key }));
+    const pills = Object.assign(document.createElement('div'), { className: 'pills' });
+    pills.append(Object.assign(document.createElement('span'), { className: `check ${job.status}`, textContent: STATUS_WORD[job.status] ?? job.status }));
+    if (job.risk) pills.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk, title: `${job.risk} risk` }));
+    key.append(pills);
+    const summary = cell(job.summary, 'summary');
     if (!job.geojson) {
       row.classList.add('unplaced');
       // The summary leads with what is missing, and says where to add it.
@@ -1572,36 +1636,38 @@ function listJobsUnderMap() {
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
       return b;
     };
-    const offer = () => actions.replaceChildren(button('Delete', '', () => {
-      actions.replaceChildren(
-        button(`Delete ${job.key}`, 'danger', async (b) => {
-          b.disabled = true;
-          b.classList.add('busy');
-          const note = document.getElementById('jobs-msg');
-          try {
-            await api('deleteWorkItem', { key: job.key });
-            note.className = 'muted';
-            note.textContent = `${job.key} was deleted from Jira.`;
-            await showProjectJobs({ keepView: true });
-          } catch (e) {
-            note.className = 'bad';
-            note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
-            offer();
-          }
-        }),
-        button('Keep', '', offer),
-      );
-    }));
+    const offer = () => {
+      const bin = button('', 'trash', () => {
+        actions.replaceChildren(
+          button(`Delete ${job.key}`, 'danger', async (b) => {
+            b.disabled = true;
+            b.classList.add('busy');
+            const note = document.getElementById('jobs-msg');
+            try {
+              await api('deleteWorkItem', { key: job.key });
+              note.className = 'muted';
+              note.textContent = `${job.key} was deleted from Jira.`;
+              await showProjectJobs({ keepView: true });
+            } catch (e) {
+              note.className = 'bad';
+              note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
+              offer();
+            }
+          }),
+          button('Keep', '', offer),
+        );
+        actions.querySelector('button.danger').focus();
+      });
+      bin.innerHTML = TRASH_SVG;
+      bin.title = `Delete ${job.key} from Jira`;
+      bin.setAttribute('aria-label', `Delete ${job.key} from Jira`);
+      actions.replaceChildren(bin);
+    };
     offer();
-    actions.title = 'Delete this work item from Jira';
-    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), cell(photosByIssue.get(job.key) ? String(photosByIssue.get(job.key)) : '–'), actions);
-    const go = async () => {
-      if (!job.geojson) {
-        // Nothing to show on the map: open the work item, where its location is drawn.
-        if (job.url && IN_FORGE) (await import('@forge/bridge')).router.open(job.url);
-        else if (job.url) window.open(job.url, '_blank', 'noopener');
-        return;
-      }
+    row.append(key, cell(String(job.findingsTotal ?? 0)), cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), jobPhotoCell(job.key), actions);
+    const go = () => {
+      // Nothing to show on the map: open the work item, where its location is drawn.
+      if (!job.geojson) { openWorkItem(job); return; }
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
       document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });

@@ -556,14 +556,43 @@ await pp.waitForTimeout(500);
 imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
 await pp.click('#map-jump');
 await pp.waitForTimeout(400);
-const firstKey = () => pp.locator('#jobs-rows tr:not(.unplaced) td:first-child').first().textContent();
-imp.sort = { byKey: await firstKey() };
-await pp.click('#jobs th[data-sort="findings"]');
-imp.sort.byFindings = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
-await pp.click('#jobs th[data-sort="findings"]');
-imp.sort.reversed = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
-await pp.click('#jobs th[data-sort="key"]');
+const firstKey = () => pp.locator('#jobs-rows tr:not(.unplaced) td:first-child .key').first().textContent();
+const firstRowKey = () => pp.locator('#jobs-rows tr td:first-child .key').first().textContent();
+// The work item cell: the key, then the check and risk pills under it; the row ends in a trash can.
+imp.jobsCells = await pp.evaluate(() => {
+  const row = document.querySelector('#jobs-rows tr:not(.unplaced)');
+  const item = row.querySelector('td.item');
+  const key = item.querySelector('.key').getBoundingClientRect();
+  const pill = item.querySelector('.pills .check').getBoundingClientRect();
+  const trash = row.querySelector('button.trash');
+  return {
+    heads: [...document.querySelectorAll('#jobs thead th')].map((th) => th.textContent.replace(/\s*i$/, '').trim()),
+    pillsUnder: pill.top >= key.bottom - 1, risk: Boolean(item.querySelector('.pills .risk')),
+    trash: trash?.getAttribute('aria-label'), trashSvg: Boolean(trash?.querySelector('svg')), trashText: trash?.textContent,
+    findingsTip: Boolean(document.querySelector('#jobs th[data-sort="findings"] .tip')),
+  };
+});
+imp.sort = { byKey: await firstKey(), firstRow: await firstRowKey() };
+await pp.click('#jobs th[data-sort="findings"]', { position: { x: 12, y: 10 } });
+imp.sort.byFindings = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(2)').first().textContent();
+await pp.click('#jobs th[data-sort="findings"]', { position: { x: 12, y: 10 } });
+imp.sort.reversed = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(2)').first().textContent();
+await pp.click('#jobs th[data-sort="key"]', { position: { x: 12, y: 10 } }); // on its text, not its info tip
 imp.sort.back = await firstKey();
+// The Sort list orders by check (no location and blocked first) and by risk; Reverse turns the order round and
+// changes the first row; the table scrolls back to its top.
+await pp.selectOption('#jobs-sort', 'check');
+imp.sort.byCheck = await pp.locator('#jobs-rows tr td:first-child .check').first().textContent();
+await pp.evaluate(() => { document.getElementById('jobs-table').scrollTop = 200; });
+await pp.click('#jobs-reverse');
+imp.sort.checkReversed = { first: await pp.locator('#jobs-rows tr td:first-child .check').first().textContent(), top: await pp.evaluate(() => document.getElementById('jobs-table').scrollTop), lastUnplaced: await pp.evaluate(() => document.querySelector('#jobs-rows tr:last-child')?.classList.contains('unplaced')) };
+await pp.selectOption('#jobs-sort', 'risk');
+imp.sort.byRisk = await firstRowKey();
+imp.sort.riskPill = await pp.locator('#jobs-rows tr td:first-child .risk').first().textContent();
+await pp.click('#jobs-reverse');
+imp.sort.riskReversed = await firstRowKey();
+await pp.selectOption('#jobs-sort', 'key');
+imp.sort.keyAgain = await firstRowKey();
 // The filter box keeps the rows that contain its text, says so in the heading, and clearing it brings them back.
 await pp.fill('#jobs-filter', 'summit road');
 imp.filter = { rows: await pp.locator('#jobs-rows tr').count(), first: await firstKey(), title: await pp.locator('#jobs-title').textContent() };
@@ -701,7 +730,15 @@ imp.photo.pins = await pp.locator('.photo-pin').count();
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 // The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
 imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
-  jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td').nth(7).textContent().catch(() => null) };
+  jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td.photo-cell').getAttribute('data-count').catch(() => null) };
+// The jobs table shows the job's first photo as a small picture.
+await openTab(pp, '#jobs-jump');
+await pp.evaluate(() => Promise.all(window.__spike.photoThumbs()));
+imp.photo.thumb = await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td.photo-cell .job-thumb').evaluate((b) => {
+  const img = b.querySelector('img');
+  return { imgs: b.querySelectorAll('img').length, pictured: b.classList.contains('pictured'), w: Math.round(b.getBoundingClientRect().width), loaded: img?.naturalWidth > 0, badgeShown: b.querySelector('.count')?.checkVisibility() };
+}).catch(() => null);
+await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().screenshot({ path: shot.replace(/\.png$/, '-jobs-thumb.png') }).catch(() => {});
 await pp.waitForTimeout(900); // the view settles on the jobs first
 await openTab(pp, '#photos-tab');
 await pp.locator('#photos-rows tr td').first().click();
@@ -729,7 +766,7 @@ imp.arrival = { found: await pp.evaluate(() => window.__spike.checkPhotos()) };
 imp.arrival.note = await pp.locator('#map-note').textContent();
 imp.arrival.freshPins = await pp.locator('.photo-pin.fresh').count();
 imp.arrival.row = await pp.locator('#photos-rows tr.arrived').innerText().catch(() => '');
-imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-12(?!\d)/ }).first().locator('td').nth(7).textContent().catch(() => null);
+imp.arrival.jobCount = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-12(?!\d)/ }).first().locator('td.photo-cell').getAttribute('data-count').catch(() => null);
 imp.arrival.noReload = await pp.evaluate(() => window.__sameLoad === true);
 imp.arrival.again = await pp.evaluate(() => window.__spike.checkPhotos()); // nothing new the second time
 await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-arrived.png'), fullPage: true });
@@ -921,10 +958,10 @@ await pp.click('#jobs-jump');
 imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs, #photos')].map((n) => n.checkVisibility()));
 await pp.click('#jobs-jump');
 const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
-await lastRow.locator('button', { hasText: 'Delete' }).click();
-imp.del = { stillThere: await pp.locator('#jobs-rows tr:not(.unplaced)').count() };
+await lastRow.locator('button.trash').click();
+imp.del = { stillThere: await pp.locator('#jobs-rows tr:not(.unplaced)').count(), asks: await lastRow.locator('button.danger').textContent() };
 await lastRow.locator('button', { hasText: 'Keep' }).click();
-await lastRow.locator('button', { hasText: 'Delete' }).click();
+await lastRow.locator('button.trash').click();
 await lastRow.locator('button.danger').click();
 await pp.waitForFunction(() => /was deleted/.test(document.getElementById('jobs-msg').textContent), null, { timeout: 5000 }).catch(() => {});
 imp.del.after = await pp.locator('#jobs-rows tr:not(.unplaced)').count();
@@ -1051,11 +1088,17 @@ const checks = {
   'styles: an edit in the legend is saved and drawn after reload, on the map and in its swatch, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.applied.legendOpen && imp.styles.applied.swatch === '#0055aa' && imp.styles.afterReset === 0,
   'jobs table: the filter box keeps the matching rows, says so, and clearing it shows them all again': imp.filter?.rows >= 1 && imp.filter.rows < 24 && imp.filter.first === 'LOCAL-3' && /match the filter/.test(imp.filter.title ?? '') && imp.filter.cleared === 24,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
+  'jobs table: the check and risk pills sit under the key, with no Check or Risk column, and the Findings tip stays': imp.jobsCells?.pillsUnder && imp.jobsCells.risk && imp.jobsCells.findingsTip
+    && JSON.stringify(imp.jobsCells.heads) === JSON.stringify(['Work item', 'Findings', 'Due', 'Summary', 'Status', 'Photos', 'Delete']),
+  'jobs table: each row ends in a trash can labelled with its work item': /^Delete LOCAL-\d+ from Jira$/.test(imp.jobsCells?.trash ?? '') && imp.jobsCells.trashSvg && imp.jobsCells.trashText === '',
+  'jobs table: the Sort list orders by check and by risk, Reverse changes the first row and scrolls to the top, and work item order puts no-location rows first': imp.sort?.byCheck === 'No location'
+    && imp.sort.checkReversed.first === 'Clear' && imp.sort.checkReversed.top === 0 && imp.sort.checkReversed.lastUnplaced && /^(Extreme|High)$/i.test(imp.sort.riskPill ?? '')
+    && imp.sort.byRisk !== imp.sort.riskReversed && imp.sort.keyAgain === imp.sort.firstRow,
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
   'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
   'map data: an uploaded layer is stored, shown in the legend, searchable by feature name, and removable': /^Upload complete: "check reserves" added with 1 feature\./.test(imp.data?.added ?? '') && imp.data.inLegend === 1 && /Check reserve/.test(imp.data.searchable) && imp.data.afterRemove === 0,
   'layout: Jobs table jumps to the table, and the map has a gutter on each side': imp.jump?.tableTop < 700 && imp.jump.gutter >= 20,
-  'jobs table: Delete asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
+  'jobs table: the trash can asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.asks === 'Delete LOCAL-27' && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
   'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
   'photo (project page): the sample JPEG is placed from its GPS tag and the nearest job is offered': /35\.25507, 149\.17587 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
   'photo (project page): Escape closes the dialog and returns focus to Add photo': imp.photo?.dialog?.shown && imp.photo.dialog.closed && imp.photo.dialog.focusBack === 'photo-open',
@@ -1063,6 +1106,7 @@ const checks = {
   'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
   'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
   'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
+  'jobs table: the photos column shows the job\'s first photo as a 40 px picture, with no badge for one photo': imp.photo?.thumb?.pictured && imp.photo.thumb.imgs === 1 && imp.photo.thumb.loaded && imp.photo.thumb.w === 40 && !imp.photo.thumb.badgeShown,
   'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
   'office: a click on a blocked job opens its card: the verdict, then each finding with its measurement': /^×\nLOCAL-\d+ ·/.test(imp.jobCard ?? '') && /BLOCKED/i.test(imp.jobCard) && /cannot pass the dispatch check: \d blocking finding/.test(imp.jobCard) && /\d m (of|from)|m² inside/.test(imp.jobCard) && !/things here/.test(imp.jobCard),
