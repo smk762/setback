@@ -1892,7 +1892,8 @@ function startAddPhoto(project = false) {
       const names = (list) => list.map((l) => l.layerName).join(' and ');
       const blocks = (list) => `${names(list)} block${list.length === 1 ? '' : 's'}`;
       const where = !project ? `use "Accept as cleared…" on the block${fieldView ? ' in office view' : ' below'}`
-        : `open ${record.issueKey} and use "Accept as cleared…" in "Location & constraints"${fieldView ? '' : ', or on its card on this map'}`;
+        : fieldView ? `in office view, select ${record.issueKey} on the map and use "Accept as cleared…" on its card`
+          : `press this note, or select ${record.issueKey} on the map, and use "Accept as cleared…" on its card`;
       const next = ready.length ? ` A planner can now clear the ${blocks(ready)}: ${where}.`
         : otherKind.length ? ` To clear the ${blocks(otherKind)}, the photo's kind must be ${[...new Set(otherKind.map((l) => KIND_LABEL[l.clearKind]))].join(' or ')}.` : '';
       noteOnMap(`Photo added to ${record.issueKey}.${next}`, next ? 15000 : 6000, project && !fieldView && ready.length && job ? () => showJobCard(job) : null);

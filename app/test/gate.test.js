@@ -33,7 +33,7 @@ test('a block from a clearable layer says it can be cleared on evidence; a mix s
   const clearable = (f) => f.layerId === 'trees';
   assert.equal(
     gateDecision({ geometry, findings: [trees] }, clearable).errorMessage,
-    'Blocked by Tree fall hazard: 212 m² inside Fire-damaged trees. A planner can clear it on evidence with "Accept as cleared" in "Location & constraints".',
+    'Blocked by Tree fall hazard: 212 m² inside Fire-damaged trees. A planner can clear it on evidence with "Accept as cleared…" on the job\'s card on the Field map, or in "Location & constraints".',
   );
   assert.match(gateDecision({ geometry, findings: [trees, { ...trees, featureName: 'Other trees' }] }, clearable).errorMessage, /can clear these on evidence/);
   assert.match(
