@@ -173,7 +173,10 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   photos, then burnt area and regrowth monitoring, which start off), and Loaded data for what an administrator adds.
   Heritage is two entries (user, 13 Dec 2026): Historic heritage (the register's historic places) and Cultural heritage (the consult area), in one colour. Relief stays on and is not in the legend. No
   bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
-  fences a register row is placed on are import shapes only. The legend starts folded. "Load the exercise" creates
+  fences a register row is placed on are import shapes only. Legend and Layer styles are one tab, and the Field map
+  opens on it (user, 18 Dec 2026): a table with a row per entry (tick box, swatch, name; job statuses show their
+  count in brackets, as "Blocked (5)"), and for a Jira administrator the layer rows carry the style controls, set at
+  desktop width. On the work item panel the legend starts folded. "Load the exercise" creates
   its work items in one click with no review (user, 13 Dec 2026); a register file still goes through the review.
   "Clear exercise data" in the Jobs tab deletes, as the user, only the work items carrying the exercise register's
   label (`EXERCISE_LABEL` in `src/import/create.js`, tested against the CSV) and their photo records. The bundled register has 13
@@ -192,7 +195,7 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   dark theme. The map tiles keep their own colours. (User, 13 Dec 2026.)
 - **Two devices:** field screens (adding a photo, looking at a job on the map) are designed for a phone first: one
   column, touch targets of at least 44 px, 16 px text in fields. Office screens (register import, tables, Map data,
-  Layer styles) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
+  layer styles in the legend) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
   (Set by the user on 2026-12-02.)
 - **Shipped means wired:** a feature is described as shipped (in the description, write-up, video, agent prompt or
   these docs) only once a resolver or a UI path calls it in the deployed build. Code that exists but is not called,

@@ -109,24 +109,21 @@
         <button type="button" role="tab" id="legend-toggle" aria-controls="legend" aria-selected="false">Legend</button>
         <button type="button" role="tab" id="jobs-jump" aria-controls="jobs" aria-selected="false" title="The table of jobs on this map" hidden>Jobs</button>
         <button type="button" role="tab" id="photos-tab" aria-controls="photos" aria-selected="false" title="The table of photos on this map" hidden>Photos</button>
-        <button type="button" role="tab" id="styles-open" aria-controls="styles" aria-selected="false" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
       </div>
-      <div id="legend" role="tabpanel" aria-label="Map legend"></div>
-      <section id="styles" role="tabpanel" aria-labelledby="styles-title">
-        <div>
-          <h2 id="styles-title">Layer styles</h2>
-          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
-              <tbody id="styles-rows"></tbody>
-            </table>
-          </div>
-          <p id="styles-msg" class="muted" role="status"></p>
+      <section id="legend" role="tabpanel" aria-label="Map legend">
+        <p id="styles-about" class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best for layers. Styles change the drawing only, never a check.</p>
+        <p id="styles-narrow" class="muted">Layer styles can be changed on a wider screen.</p>
+        <div class="table-wrap">
+          <table id="legend-table">
+            <thead><tr><th scope="col">Show</th><th scope="col">Key</th><th scope="col">Entry</th></tr></thead>
+          </table>
+        </div>
+        <div id="styles-bar">
           <div class="controls">
-            <button type="button" id="styles-save" class="primary">Save for everyone</button>
+            <button type="button" id="styles-save" class="primary" disabled>Save for everyone</button>
             <button type="button" id="styles-reset">Defaults</button>
-            <button type="button" id="styles-cancel">Cancel</button>
+            <button type="button" id="styles-cancel" disabled>Cancel</button>
+            <span id="styles-msg" class="muted" role="status"></span>
           </div>
         </div>
       </section>

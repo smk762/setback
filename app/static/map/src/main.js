@@ -110,7 +110,8 @@ async function api(name, payload) {
   }
   if (name === 'removePhoto') return localPhotos.write(localPhotos.read().filter((p) => p.attachmentId !== payload.attachmentId)), { removed: payload.attachmentId };
   // Local stand-ins for the site style settings: kept in localStorage, and anyone may edit.
-  if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
+  // ?admin=no stands in for a person who is not a Jira administrator.
+  if (name === 'getStyleSettings') return { canEdit: new URLSearchParams(location.search).get('admin') !== 'no', custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
   if (name === 'saveStyles') {
     const styles = payload.styles == null ? null : local.styles.cleanStyles(payload.styles, publicNow.map((l) => l.id));
     localStyles.write(styles);
@@ -529,75 +530,88 @@ const rememberKey = (id, on) => {
 };
 const hiddenStatuses = new Set(['blocked', 'warn', 'clear'].filter((s) => legendMemory[`job:${s}`] === false)); // job statuses unticked in the legend
 let jobLabels = (() => { try { return localStorage.getItem('geo-job-labels') !== 'off'; } catch { return true; } })();
-const countLabels = []; // legend labels that show how many jobs have each status
+const countLabels = []; // legend rows that show how many jobs have each status
+let photoCount = () => {}; // the Field photos row shows how many field photos there are
 let drawJobs = () => {};
-let swatchFor = () => document.createElement('span');
+let swatchOf = () => document.createElement('span');
+const styleRows = []; // layer rows whose style a Jira administrator can set (style-ui.js): { row, layers, mark }
 
-// Legend under the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
-// shows or hides it. It is one of the tabs under the map.
+// Legend under the map: one table, in sections. Each row is an entry with a tick box that shows or hides it on the
+// map, its swatch and its name: the job colours, the job labels, then each layer drawn as it is on the map. For a
+// Jira administrator, a layer's row also carries its style controls (style-ui.js). It is one of the tabs under the map.
 {
-  const legend = document.getElementById('legend');
+  const table = document.getElementById('legend-table');
   const swatch = (stroke, fill) => {
     const svg = svgEl('svg', { width: 26, height: 16, viewBox: '0 0 26 16' });
     svg.append(svgEl('rect', { x: 2, y: 2, width: 22, height: 12, rx: 2, 'stroke-width': Math.min(stroke.weight, 3), stroke: stroke.color,
       'stroke-dasharray': stroke.dashArray ?? '', fill: fill.fill === false ? 'none' : fill.fillColor, 'fill-opacity': fill.fillOpacity ?? 1 }));
     return svg;
   };
-  // Each key is a tick box: untick it to take that layer, or jobs of that status, off the map.
-  const boxes = [];
-  const key = (svg, text, isOn, set) => {
-    const node = document.createElement('label');
-    node.className = 'key';
-    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: isOn() });
-    box.addEventListener('change', () => set(box.checked));
-    boxes.push({ box, isOn, set });
-    node.append(box, svg, Object.assign(document.createElement('span'), { textContent: text }));
+  const make = (tag, props = {}, children = []) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
     return node;
   };
-  // Legend swatches are also used by the style editor's preview.
-  swatchFor = (style) => swatch(strokeOf({ style }), fillOf({ style }));
-  const head = (text) => Object.assign(document.createElement('b'), { textContent: text });
+  // A section is a body of its own, headed by a row that spans the table.
+  let section;
+  const group = (text, buttons = []) => {
+    section = table.appendChild(document.createElement('tbody'));
+    const th = make('th', { scope: 'rowgroup', colSpan: 3 }, [text]);
+    if (buttons.length) th.append(' ', make('span', { className: 'all' }, buttons.flatMap((b, i) => (i ? [' ', b] : [b]))));
+    section.append(make('tr', { className: 'group' }, [th]));
+  };
+  // Each entry's tick box is labelled by its name: untick it to take that layer, or jobs of that status, off the map.
+  const boxes = [];
+  let count = 0;
+  const key = (svg, text, isOn, set) => {
+    const id = `legend-key-${count++}`;
+    const box = make('input', { type: 'checkbox', id, checked: isOn() });
+    box.addEventListener('change', () => set(box.checked));
+    boxes.push({ box, isOn, set });
+    const label = make('label', { htmlFor: id, textContent: text });
+    const mark = make('td', { className: 'swatch' }, [svg]);
+    const row = make('tr', { className: 'key' }, [make('td', { className: 'tick' }, [box]), mark, make('th', { scope: 'row' }, [label])]);
+    section.append(row);
+    return { row, box, label, mark };
+  };
   const job = (status, rule, text) => {
-    const node = key(
+    const { label } = key(
       swatch({ color: RULE_COLOR[rule], weight: 3 }, { fillColor: RULE_COLOR[rule], fillOpacity: 0.2 }), text,
       () => !hiddenStatuses.has(status),
       (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); rememberKey(`job:${status}`, on); drawJobs(); },
     );
-    const count = Object.assign(document.createElement('span'), { className: 'count' });
-    node.append(count);
-    countLabels.push((jobs) => { count.textContent = String(jobs.filter((j) => j.status === status).length); });
-    return node;
+    countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
   };
   const overlay = (svg, name, title) => {
     const group = overlays[name];
     const kept = legendMemory[`layer:${name}`];
     if (kept === false && map.hasLayer(group)) map.removeLayer(group);
     else if (kept === true && !map.hasLayer(group)) map.addLayer(group);
-    const node = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
+    const entry = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
     // The layer control on the map is the other place a person switches a layer.
     map.on('overlayadd overlayremove', (e) => { if (e.layer === group) rememberKey(`layer:${name}`, e.type === 'overlayadd'); });
-    node.title = title;
+    entry.row.title = title;
     // The layer control on the map switches the same layers; keep the tick in step with it.
-    map.on('layeradd layerremove', (e) => { if (e.layer === group) node.querySelector('input').checked = map.hasLayer(group); });
-    return node;
+    map.on('layeradd layerremove', (e) => { if (e.layer === group) entry.box.checked = map.hasLayer(group); });
+    return entry;
   };
   const all = (text, on) => {
-    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+    const button = make('button', { type: 'button', textContent: text });
     button.addEventListener('click', () => { for (const b of boxes) if (b.isOn() !== on) { b.set(on); b.box.checked = on; } });
     return button;
   };
-  const jobsHead = head('Jobs (thick outline) ');
-  jobsHead.append(all('Show everything', true), all('Hide everything', false));
+  group('Jobs (thick outline)', [all('Show everything', true), all('Hide everything', false)]);
+  job('blocked', 'block', 'Blocked');
+  job('warn', 'warn', 'Warnings');
+  job('clear', 'ok', 'Clear');
   // Work item keys written on the map beside the jobs that are shown.
-  const tag = Object.assign(document.createElement('span'), { className: 'label-swatch', textContent: 'A-1' });
-  const labelsKey = key(tag, 'Job labels', () => jobLabels, (on) => {
+  const tag = make('span', { className: 'label-swatch', textContent: 'A-1' });
+  key(tag, 'Job labels', () => jobLabels, (on) => {
     jobLabels = on;
     try { localStorage.setItem('geo-job-labels', on ? 'on' : 'off'); } catch { /* not remembered */ }
     drawJobs();
     labelOwnJob();
-  });
-  labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
-  legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
+  }).row.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
   // Sections: the access restrictions, the app's other layers, then data an administrator loaded (Map data).
   // Layers that share a name share one entry. Relief is not listed: it stays on, and the layer button switches it.
   const sectionOf = (layer) => (layer.origin ? 'Loaded data' : layer.group ?? 'Layers');
@@ -607,41 +621,47 @@ let swatchFor = () => document.createElement('span');
     return svg;
   };
   const cameraSwatch = (color) => {
-    const span = Object.assign(document.createElement('span'), { className: 'legend-pin', innerHTML: CAMERA });
+    const span = make('span', { className: 'legend-pin', innerHTML: CAMERA });
     if (/^#[0-9a-f]{6}$/i.test(color ?? '')) span.style.background = color;
     return span;
   };
   const isPoints = (layer) => layer.features.length > 0 && layer.features.every((f) => f.geometry?.type === 'Point');
-  for (const section of ['Access restrictions', 'Layers', 'Loaded data']) {
+  // A layer's swatch, drawn as it is on the map. The style editor redraws it from the style being edited.
+  swatchOf = (layer) => (layer.photos ? cameraSwatch(layer.style.color) : isPoints(layer) ? pointSwatch(layer.style.color) : swatch(strokeOf(layer), fillOf(layer)));
+  for (const name of ['Access restrictions', 'Layers', 'Loaded data']) {
     const seen = new Set();
-    const members = layers.filter((l) => sectionOf(l) === section && !seen.has(l.name) && seen.add(l.name));
+    const members = layers.filter((l) => sectionOf(l) === name && !seen.has(l.name) && seen.add(l.name));
     if (!members.length) continue;
-    legend.append(head(section));
+    group(name);
     for (const layer of members) {
       const same = layers.filter((l) => l.name === layer.name);
       const rules = [...new Set(same.map((l) => (l.consult ? 'consult first' : l.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[l.rule])))];
       const setback = Math.max(0, ...same.map((l) => l.bufferM ?? 0));
-      const svg = layer.photos ? cameraSwatch(layer.style.color) : isPoints(layer) ? pointSwatch(layer.style.color) : swatch(strokeOf(layer), fillOf(layer));
-      legend.append(overlay(svg, layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`));
+      const entry = overlay(swatchOf(layer), layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`);
+      // Field photos keep their own look; every other layer can be styled.
+      const styled = same.filter((l) => !l.photos);
+      if (styled.length) styleRows.push({ row: entry.row, layers: styled, mark: entry.mark });
+      if (layer.photos) photoCount = (n) => { entry.label.textContent = `${layer.name} (${n})`; };
     }
   }
 }
 
-// Under the map, a row of tabs: Legend, Jobs, Photos and Layer styles. One is open at a time; clicking the open tab
-// folds it, so the page can be just the map. A tab's own section still hides itself when it has nothing to show.
-// The open tab is remembered in this browser. Without a remembered one the legend stays folded; the project page
-// opens on its jobs table.
+// Under the map, a row of tabs: Legend, Jobs and Photos. One is open at a time; clicking the open tab folds it, so the
+// page can be just the map. A tab's own section still hides itself when it has nothing to show.
+// The open tab is remembered in this browser. Without a remembered one the work item panel's legend stays folded;
+// the project page opens on the legend.
 let selectTab = () => {};
 let preferTab = () => {};
 {
-  const tabs = ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].map((id) => {
+  const tabs = ['legend-toggle', 'jobs-jump', 'photos-tab'].map((id) => {
     const button = document.getElementById(id);
     return { button, panel: document.getElementById(button.getAttribute('aria-controls')) };
   });
   let current = null;
-  // The tab to open once its button shows: some appear only after the page has asked the server (photos, styles).
+  // The tab to open once its button shows: some appear only after the page has asked the server (photos).
   let wanted = null;
   try { wanted = localStorage.getItem('geo-tab'); } catch { /* storage unavailable */ }
+  if (wanted === 'styles-open') wanted = 'legend-toggle'; // Layer styles was a tab of its own; it is part of the legend now
   const show = (tab) => {
     current = tab;
     for (const t of tabs) {
@@ -1208,6 +1228,7 @@ function listPhotosUnderMap() {
   document.getElementById('photos-empty').hidden = photoRows.length > 0;
   document.getElementById('photos-table').hidden = !photoRows.length;
   const field = photoRows.filter((r) => r.layer.photos).length;
+  photoCount(field);
   document.getElementById('photos-title').textContent = `Photos on the map (${photoRows.length}${field < photoRows.length ? `: ${field} field photo${field === 1 ? '' : 's'}, ${photoRows.length - field} from layers` : ''})`;
   const cell = (text) => Object.assign(document.createElement('td'), { textContent: text || '–' });
   const time = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -1679,7 +1700,7 @@ async function startProjectPage() {
   document.getElementById('app').classList.add('project');
   startMeasureTools();
   document.getElementById('jobs-jump').hidden = false;
-  preferTab('jobs-jump'); // the project page opens on its jobs table, unless another tab was left open
+  preferTab('legend-toggle'); // the project page opens on its legend, unless another tab was left open
   document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
@@ -1696,12 +1717,12 @@ async function startProjectPage() {
       setupMapData({ api, data, getView: view });
     })
     .catch(() => {});
-  // Layer styles: the button appears for Jira administrators only; the server checks again on save.
+  // Layer styles: the legend's layer rows get style controls for Jira administrators only; the server checks again on save.
   api('getStyleSettings')
     .then(async (settings) => {
       if (!settings?.canEdit) return;
       const { setupStyles } = await import('./style-ui.js');
-      setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor, selectTab }); // field photos keep their own look
+      setupStyles({ api, settings, rows: styleRows, swatchOf, selectTab });
     })
     .catch(() => {});
   // The first call after an install can take several seconds: say so, and say plainly if the list cannot be read.

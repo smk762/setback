@@ -15,7 +15,7 @@ const NAME_KEYS = ['name', 'Name', 'NAME', 'title', 'Title', 'label', 'Label', '
 const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-// Starting styles for added layers, in turn. An administrator can change them in Layer styles.
+// Starting styles for added layers, in turn. An administrator can change them in the legend.
 const PALETTE = [
   { color: '#0f766e', line: 'solid', pattern: 'diagonal' },
   { color: '#7e22ce', line: 'solid', pattern: 'horizontal' },

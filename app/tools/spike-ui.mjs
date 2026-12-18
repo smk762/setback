@@ -184,9 +184,9 @@ await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
 await cp.waitForTimeout(350); // a replaced label takes 200 ms to fade out
 panelClear.ownLabel = await cp.locator('.leaflet-tooltip.job-label').allInnerTexts();
 if (await cp.locator('#legend').isHidden()) await cp.click('#legend-toggle'); // the legend starts folded
-const reliefTick = cp.locator('#legend .key', { hasText: 'Assets' }).locator('input');
+const reliefTick = cp.locator('#legend .key', { hasText: 'Assets' }).locator('input[type=checkbox]');
 await reliefTick.uncheck().catch(() => {});
-await cp.locator('#legend .key', { hasText: 'Job labels' }).locator('input').uncheck().catch(() => {});
+await cp.locator('#legend .key', { hasText: 'Job labels' }).locator('input[type=checkbox]').uncheck().catch(() => {});
 await cp.reload({ waitUntil: 'networkidle' });
 await cp.waitForSelector('#findings li', { timeout: 5000 }).catch(() => {});
 panelClear.kept = { layerOff: !(await reliefTick.isChecked().catch(() => true)), labelsOff: (await cp.locator('.leaflet-tooltip.job-label').count()) === 0 };
@@ -233,7 +233,7 @@ const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((
 const field = {
   on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
   shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map']),
-  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#styles-open', '#status', '#jobs', '#photos']),
+  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#status', '#jobs', '#photos']),
   open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.locator('#bar').isVisible(),
   link: await phone.locator('#office-link').textContent().catch(() => null), toggleBlue: await phone.evaluate(() => getComputedStyle(document.getElementById('view-toggle')).backgroundColor === getComputedStyle(document.getElementById('photo-open')).backgroundColor),
   labelsFar: await phone.evaluate(() => { const m = window.__spike.map; const z = m.getZoom(); m.setZoom(12, { animate: false }); const far = m.getContainer().classList.contains('labels-far'); m.setZoom(z, { animate: false }); return far; }),
@@ -326,6 +326,12 @@ pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
 pp.on('pageerror', (e) => ppErrors.push(String(e)));
 if (NO_TILES) await pp.route('**/*.pmtiles', (r) => r.abort());
 await pp.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+// The project page opens on the legend, with nothing remembered: one table, in which an administrator sets styles.
+const openedOn = await pp.evaluate(() => ({
+  selected: document.querySelector('#map-bar [aria-selected="true"]')?.id, legend: document.getElementById('legend').checkVisibility(),
+  jobs: document.getElementById('jobs').checkVisibility(), tabs: [...document.querySelectorAll('#map-bar button[role="tab"]:not([hidden])')].map((b) => b.textContent),
+  stylesTab: Boolean(document.getElementById('styles-open') || document.getElementById('styles')),
+}));
 const formHiddenAtStart = await pp.locator('#import').isHidden();
 await pp.click('#reg-open');
 await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
@@ -334,6 +340,7 @@ await pp.screenshot({ path: shot.replace(/\.png$/, '-import-form.png'), fullPage
 await pp.click('#reg-read');
 await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
 const imp = {
+  openedOn,
   dialog: { hiddenAtStart: formHiddenAtStart, closedAfterRead: await pp.locator('#import').isHidden() },
   rows: await pp.locator('#reg-rows tr').count(),
   readMsg: await pp.locator('#reg-msg').textContent(),
@@ -354,6 +361,11 @@ imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg:
   const ep = await ctx.newPage();
   if (NO_TILES) await ep.route('**/*.pmtiles', (r) => r.abort());
   await ep.goto(new URL('?view=project', url).href, { waitUntil: 'networkidle' });
+  // An empty project opens on the legend, so the bar's "Load the exercise" is the only one in view.
+  imp.emptyStart = await ep.evaluate(() => ({
+    legend: document.getElementById('legend').checkVisibility(),
+    loadButtons: [...document.querySelectorAll('#exercise-load, #jobs-exercise')].filter((b) => b.checkVisibility()).length,
+  }));
   await ep.evaluate(() => {
     const button = document.getElementById('exercise-load');
     window.__seen = [];
@@ -395,17 +407,63 @@ imp.cancelled = { reviewHidden: await pp.locator('#reg-review').isHidden(), msg:
   })));
   await ctx.close();
 }
+// Someone who is not a Jira administrator (?admin=no stands in locally) sees the same legend read-only: tick box,
+// swatch and name, with no style controls, no Save and no sentence about styles.
+{
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
+  const legendOf = (p) => p.evaluate(() => ({
+    rows: document.querySelectorAll('#legend tr.key').length,
+    boxes: document.querySelectorAll('#legend tr.key input[type="checkbox"]').length,
+    controls: document.querySelectorAll('#legend input[type="color"], #legend select, #legend input[type="number"]').length,
+    styleCols: [...document.querySelectorAll('#legend .style-col')].filter((n) => n.checkVisibility()).length,
+    bar: document.getElementById('styles-bar').checkVisibility(), about: document.getElementById('styles-about').checkVisibility(),
+    narrow: document.getElementById('styles-narrow').checkVisibility(),
+    rowHeight: Math.min(...[...document.querySelectorAll('#legend tr.key')].map((r) => r.getBoundingClientRect().height)),
+    buttons: Math.min(...[...document.querySelectorAll('#legend tr.group button')].map((b) => b.getBoundingClientRect().height)),
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+  const open = async (query, size) => {
+    const p = await ctx.newPage();
+    if (size) await p.setViewportSize(size);
+    if (NO_TILES) await p.route('**/*.pmtiles', (r) => r.abort());
+    await p.addInitScript(() => localStorage.setItem('geo-view', 'office'));
+    await p.goto(new URL(query, url).href, { waitUntil: 'networkidle' });
+    await p.waitForTimeout(400);
+    return p;
+  };
+  const rp = await open('?view=project&admin=no');
+  imp.readOnly = await legendOf(rp);
+  await rp.locator('#legend').screenshot({ path: shot.replace(/\.png$/, '-legend-readonly.png') });
+  // The administrator's legend in Jira's dark theme: swatches keep their light chip.
+  const dp = await open('?view=project&theme=dark');
+  imp.darkLegend = await legendOf(dp);
+  await dp.locator('#legend').screenshot({ path: shot.replace(/\.png$/, '-legend-dark.png') });
+  // On a phone an administrator gets the same three columns, at a size for a finger, and a note that styles are set
+  // on a wider screen.
+  const mp = await open('?view=project', { width: 390, height: 844 });
+  imp.phoneLegend = await legendOf(mp);
+  await mp.screenshot({ path: shot.replace(/\.png$/, '-phone-legend.png'), fullPage: true });
+  await ctx.close();
+}
 await pp.click('#reg-open');
 await pp.setInputFiles('#reg-file', new URL('../test/fixtures/register-27.csv', import.meta.url).pathname);
 await pp.click('#reg-read');
 await pp.waitForSelector('#reg-rows tr', { timeout: 5000 }).catch(() => {});
-imp.legendKeys = await pp.locator('#legend .key').count();
-imp.legendFoldedAtStart = await pp.locator('#legend').isHidden();
-imp.legendSections = await pp.locator('#legend b').allInnerTexts();
-await pp.click('#legend-toggle'); // open it to measure, then fold it and open it again below
-imp.legendColumns = await pp.evaluate(() => getComputedStyle(document.getElementById('legend')).gridTemplateColumns.split(' ').length);
+imp.legendKeys = await pp.locator('#legend tr.key').count();
+imp.legendOpenAtStart = await pp.locator('#legend').isVisible();
+imp.legendSections = await pp.locator('#legend tr.group th').allTextContents();
+// A real table: column headings, a row heading for each entry, and each tick box labelled by its entry's name.
+imp.legendTable = await pp.evaluate(() => {
+  const rows = [...document.querySelectorAll('#legend-table tr.key')];
+  return {
+    headings: [...document.querySelectorAll('#legend-table thead th')].map((th) => th.textContent),
+    rowHeads: rows.filter((r) => r.querySelector('th[scope="row"]')).length,
+    labelled: rows.every((r) => { const box = r.querySelector('input[type="checkbox"]'); return box?.labels?.[0]?.textContent === r.querySelector('th').textContent; }),
+    pills: document.querySelectorAll('#legend .count').length,
+  };
+});
 imp.patterns = await pp.evaluate(() => ({ defined: document.querySelectorAll('#patterns pattern').length, used: document.querySelectorAll('#map path[fill^="url(#pat-"]').length }));
-await pp.click('#legend-toggle');
+await pp.click('#legend-toggle'); // fold it, then open it again
 imp.legendFolded = await pp.locator('#legend').isHidden();
 await pp.click('#legend-toggle');
 imp.tips = await pp.locator('#reg-review th .tip').count();
@@ -416,7 +474,7 @@ imp.order = await pp.evaluate(() => {
   const bar = document.getElementById('bar');
   return { importAboveMap: top('bar') < top('map'), tableBelowMap: top('reg-review') > top('map'), gap,
     barBelowMap: top('map-bar') >= document.getElementById('map').getBoundingClientRect().bottom - 1,
-    moved: ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
+    moved: ['legend-toggle', 'jobs-jump', 'photos-tab'].every((id) => document.getElementById('map-bar').contains(document.getElementById(id))),
     cameras: ['photo-open', 'photo-export'].every((id) => bar.contains(document.getElementById(id)) && document.querySelector(`#${id} svg`)) };
 });
 await pp.fill('#geo-search', 'water tank');
@@ -455,7 +513,7 @@ imp.createBusy = await pp.evaluate(() => window.__spike.createBusy);
 imp.jobsTable = {
   rows: await pp.locator('#jobs-rows tr:not(.unplaced)').count(),
   title: await pp.locator('#jobs-title').textContent(),
-  legend: await pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' '))),
+  legend: await pp.locator('#legend tr.key label').evaluateAll((labels) => labels.slice(0, 3).map((l) => l.textContent)),
 };
 // Jump links, the map's side gutter, and deleting a row (with its second confirmation).
 await openTab(pp, '#jobs-jump');
@@ -474,20 +532,30 @@ imp.sort.back = await firstKey();
 await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
 await pp.waitForTimeout(600);
 imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searchedFor, zoom: window.__spike.map.getZoom() }));
-// Style editor: change a layer's colour and fill, save, and the reloaded map and legend use them.
-await pp.click('#styles-open');
-imp.styles = { rows: await pp.locator('#styles-rows tr').count() };
-const accessRow = pp.locator('#styles-rows tr', { hasText: 'Restricted tracks' });
+// Layer styles, in the legend (the local engine answers as a Jira administrator): change a layer's colour and fill
+// in its row, save, and the reloaded map and legend use them.
+await openTab(pp, '#legend-toggle');
+imp.styles = {
+  rows: await pp.locator('#legend tr.key:has(input[type=color])').count(),
+  blankRows: await pp.locator('#legend tr.key:not(:has(input[type=color]))').evaluateAll((rows) => rows.map((r) => r.querySelector('label').textContent.replace(/ \(\d+\)$/, '')).join('|')),
+  about: await pp.locator('#styles-about').isVisible(),
+  saveOffAtStart: await pp.locator('#styles-save').isDisabled(),
+};
+const accessRow = pp.locator('#legend tr.key', { hasText: 'Restricted tracks' });
 await accessRow.locator('input[type=color]').fill('#0055aa');
 await accessRow.locator('select').nth(1).selectOption('cross');
-await pp.screenshot({ path: shot.replace(/\.png$/, '-styles.png'), fullPage: true });
+imp.styles.saveOnAfterEdit = await pp.locator('#styles-save').isEnabled();
+imp.styles.swatchPreview = await accessRow.locator('td.swatch rect').getAttribute('stroke');
+await pp.locator('#legend').screenshot({ path: shot.replace(/\.png$/, '-styles.png') });
 await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
 imp.styles.applied = await pp.evaluate(() => ({
   pattern: Boolean(document.getElementById('pat-cross-0055aa')),
   onMap: document.querySelectorAll('#map path[stroke="#0055aa"]').length,
+  legendOpen: document.getElementById('legend').checkVisibility(),
+  swatch: [...document.querySelectorAll('#legend tr.key')].find((r) => /Restricted tracks/.test(r.textContent))?.querySelector('td.swatch rect')?.getAttribute('stroke'),
 }));
-await pp.click('#styles-open');
+await openTab(pp, '#legend-toggle');
 await pp.click('#styles-reset');
 await Promise.all([pp.waitForEvent('load'), pp.click('#styles-save')]);
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
@@ -651,7 +719,7 @@ await pp.evaluate(() => {
 });
 await pp.evaluate(() => window.__spike.checkPhotos());
 const card = () => pp.locator('#info-dialog').innerText().catch(() => '');
-const legendCounts = () => pp.locator('#legend .key').evaluateAll((keys) => keys.slice(0, 3).map((k) => [...k.querySelectorAll('span')].map((s) => s.textContent).join(' ')).join(', '));
+const legendCounts = () => pp.locator('#legend tr.key label').evaluateAll((labels) => labels.slice(0, 3).map((l) => l.textContent).join(', '));
 imp.clear = { countsBefore: await legendCounts() };
 await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
 imp.clear.before = await card();
@@ -685,7 +753,7 @@ await pp.waitForTimeout(900);
 // Job labels: each shown job's key is written on the map; a status unticked in the legend takes its labels
 // with it, and the "Job labels" tick box takes them all.
 await openTab(pp, '#legend-toggle');
-const tick = (text) => pp.locator('#legend .key', { hasText: text }).locator('input');
+const tick = (text) => pp.locator('#legend .key', { hasText: text }).locator('input[type=checkbox]');
 const labels = { on: await pp.locator('.job-label').count(), text: await pp.locator('.job-label').first().innerText().catch(() => '') };
 await pp.screenshot({ path: shot.replace(/\.png$/, '-job-labels.png') });
 await tick('Blocked').uncheck();
@@ -720,8 +788,8 @@ await pp.waitForTimeout(600);
 await pp.waitForTimeout(800); // let the view settle on the new jobs
 // Legend tick boxes: unticking "Warnings" takes those jobs off the map; unticking a layer removes its shapes.
 await openTab(pp, '#legend-toggle');
-const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input');
-const heritageBox = pp.locator('#legend .key', { hasText: 'Historic heritage' }).locator('input');
+const warnBox = pp.locator('#legend .key', { hasText: 'Warnings' }).locator('input[type=checkbox]');
+const heritageBox = pp.locator('#legend .key', { hasText: 'Historic heritage' }).locator('input[type=checkbox]');
 const shapes = () => pp.evaluate(() => document.querySelectorAll('#map path.leaflet-interactive, #map path').length);
 imp.toggle = { jobsBefore: await pp.evaluate(() => window.__spike.jobsDrawn), shapesBefore: await shapes() };
 await warnBox.uncheck();
@@ -789,7 +857,7 @@ imp.tabs = { legend: await pp.evaluate(() => [...document.querySelectorAll('#leg
 await openTab(pp, '#jobs-jump');
 imp.tabs.jobs = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs')].map((n) => n.checkVisibility()));
 await pp.click('#jobs-jump');
-imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs, #photos, #styles')].map((n) => n.checkVisibility()));
+imp.tabs.folded = await pp.evaluate(() => [...document.querySelectorAll('#legend, #jobs, #photos')].map((n) => n.checkVisibility()));
 await pp.click('#jobs-jump');
 const lastRow = pp.locator('#jobs-rows tr', { hasText: 'LOCAL-27' });
 await lastRow.locator('button', { hasText: 'Delete' }).click();
@@ -908,14 +976,14 @@ const checks = {
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
   'tabs: one section under the map at a time, and the open tab folds it': imp.tabs?.legend?.join() === 'true,false' && imp.tabs.jobs?.join() === 'false,true' && imp.tabs.folded?.every((v) => !v),
-  'layout: the Legend, Jobs, Photos and Layer styles tabs sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
+  'layout: the Legend, Jobs and Photos tabs sit in a row under the map; Add and Export in the top bar carry a camera': imp.order?.barBelowMap && imp.order.moved && imp.order.cameras,
   'import: every column heading has an info tip': imp.tips === 6,
   'import: Create shows a spinner and locks the buttons while it runs': imp.createBusy?.spinner && imp.createBusy.disabled && imp.createBusy.cancelOff && /^Creating… \d+ \/ 27$/.test(imp.createBusy.text) && imp.createBusy.counted,
-  'legend: job colours and every layer are listed, in a grid of columns': imp.legendKeys === 15 && imp.legendColumns >= 3,
+  'legend: job colours, job labels and every layer are listed': imp.legendKeys === 15,
   'legend: unticking a job status or a layer takes it off the map, and ticking brings it back': imp.toggle?.jobsBefore === 24 && imp.toggle.jobsWithoutWarn === 6 && imp.toggle.shapesWithoutHeritage < imp.toggle.shapesBefore - 500 && imp.toggle.jobsAfter === 24,
-  'legend: each job status shows its count': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked 5', 'Warnings 18', 'Clear 1']),
+  'legend: each job status shows its count in brackets': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
-  'styles: an edit is saved and drawn after reload, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.afterReset === 0,
+  'styles: an edit in the legend is saved and drawn after reload, on the map and in its swatch, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.applied.legendOpen && imp.styles.applied.swatch === '#0055aa' && imp.styles.afterReset === 0,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
   'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
@@ -935,11 +1003,18 @@ const checks = {
   'arrival: pressing the note goes to the photo': imp.arrival?.noteWent === 'Culvert inlet from the field',
   'clearance: a fire-damaged trees block offers "Accept as cleared" once a field photo has arrived': /cannot pass the dispatch check: 1 blocking finding\./.test(imp.clear?.before ?? '') && /Accept as cleared/.test(imp.clear.before) && /Western track: trees assessed/.test(imp.clear.before),
   'clearance: accepting the photo clears the job, signed with a name, the photo and the note': /This job can be dispatched\. Read the 2 warnings first\. 1 block was cleared on evidence\./.test(imp.clear?.after ?? '') && /Cleared by Local Planner, .* on the Assessment photo "Western track: trees assessed, two felled"\. Checked against the arborist sheet/.test(imp.clear.after),
-  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked 5, Warnings 18, Clear 1' && imp.clear.countsAfter === 'Blocked 4, Warnings 19, Clear 1' && /WARNINGS/.test(imp.clear.row),
+  'clearance: the map legend and the jobs table follow': imp.clear?.countsBefore === 'Blocked (5), Warnings (18), Clear (1)' && imp.clear.countsAfter === 'Blocked (4), Warnings (19), Clear (1)' && /WARNINGS/.test(imp.clear.row),
   'clearance: a job with a cordon stays blocked, and the cordon cannot be cleared': /cannot pass the dispatch check: 2 blocking findings\./.test(imp.clear?.second?.before ?? '') && /cannot pass the dispatch check: 1 blocking finding\. 1 block was cleared on evidence\./.test(imp.clear.second.after) && /This block cannot be cleared here/.test(imp.clear.second.after) && imp.clear.second.acceptButtons === 0,
   'clearance: withdrawing it makes the block hold again': /cannot pass the dispatch check: 1 blocking finding\.$/m.test(imp.clear?.withdrawn ?? '') && /Accept as cleared/.test(imp.clear.withdrawn),
-  'legend: it starts folded, and the Legend button opens and folds it': imp.legendFoldedAtStart === true && imp.legendFolded === true,
-  'legend: sections for jobs, access restrictions and the other layers; relief is not listed': /^Jobs/i.test(imp.legendSections?.[0] ?? '') && imp.legendSections.slice(1).join('|') === 'Access restrictions|Layers',
+  'legend: the project page opens on it, and the Legend button folds and opens it': imp.openedOn?.selected === 'legend-toggle' && imp.openedOn.legend && !imp.openedOn.jobs && imp.legendOpenAtStart === true && imp.legendFolded === true,
+  'legend: an empty project opens on it, so "Load the exercise" shows once': imp.emptyStart?.legend === true && imp.emptyStart.loadButtons === 1,
+  'legend: one tab holds the legend and the layer styles; there is no Layer styles tab': imp.openedOn?.tabs.join('|') === 'Legend|Jobs|Photos' && imp.openedOn.stylesTab === false,
+  'legend: sections for jobs, access restrictions and the other layers; relief is not listed': /^Jobs/i.test(imp.legendSections?.[0] ?? '') && /Show everything/.test(imp.legendSections[0]) && imp.legendSections.slice(1).join('|') === 'Access restrictions|Layers',
+  'legend: a table with headings, a row heading per entry, and each tick box labelled by its entry': imp.legendTable?.headings.slice(0, 3).join('|') === 'Show|Key|Entry' && imp.legendTable.rowHeads === imp.legendKeys && imp.legendTable.labelled === true && imp.legendTable.pills === 0,
+  'legend: someone who is not an administrator sees tick boxes, swatches and names only': imp.readOnly?.rows === 15 && imp.readOnly.boxes === 15 && imp.readOnly.controls === 0 && imp.readOnly.styleCols === 0 && !imp.readOnly.bar && !imp.readOnly.about,
+  'legend: an administrator sees the style controls, the sentence about styles, and Save only once something changed': imp.styles?.about === true && imp.styles.saveOffAtStart === true && imp.styles.saveOnAfterEdit === true && imp.styles.swatchPreview === '#0055aa' && imp.darkLegend?.controls === 40 && imp.darkLegend.bar,
+  'legend: job statuses, job labels and field photos have rows with no style controls': imp.styles?.blankRows === 'Blocked|Warnings|Clear|Job labels|Field photos',
+  'phone: an administrator\'s legend shows tick boxes, swatches and names at 44 px, and says styles are set on a wider screen': imp.phoneLegend?.styleCols === 0 && !imp.phoneLegend.bar && !imp.phoneLegend.about && imp.phoneLegend.narrow && imp.phoneLegend.rowHeight >= 44 && imp.phoneLegend.buttons >= 44 && imp.phoneLegend.overflow <= 0,
   // The access restrictions carry the patterns; Cultural heritage is a light tint, so far fewer shapes are patterned than before.
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 5 && imp.patterns.used >= 6,
   'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
