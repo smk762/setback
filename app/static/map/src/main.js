@@ -1966,9 +1966,11 @@ async function startProjectPage() {
   const PHONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h8V5zm4 14a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>';
   const TURN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8a4 4 0 0 1 4-4h6.200l-2.600-2.600L14 4l5 5-5 5-1.400-1.400 2.600-2.600H9a2 2 0 0 0-2 2v8z"/></svg>';
   const iconButton = (button, svg, label) => { button.innerHTML = svg; button.setAttribute('aria-label', label); button.classList.add('icon'); };
+  // The switch says in words where it goes: an icon alone was not read as a change of view.
   const mark = () => {
-    iconButton(toggle, fieldView ? DESKTOP : PHONE, fieldView ? 'Office view' : 'Field view');
-    toggle.title = fieldView ? 'Office view: tables, import, legend and tools' : 'Field view: a simple map for crews on a phone';
+    toggle.innerHTML = `${fieldView ? DESKTOP : PHONE}<span>${fieldView ? 'Office view' : 'Field view'}</span>`;
+    toggle.title = fieldView ? 'Switch to office view: drawing tools, legend, tables and import'
+      : 'Switch to field view: a simple map and Add photo, for a crew on a phone';
     spike.fieldView = fieldView;
   };
   if (fieldView) {
@@ -1992,11 +1994,9 @@ async function startProjectPage() {
     iconButton(photoOpen, CAMERA, 'Add photo');
     iconButton(navigate, TURN, 'Directions');
     onMap('bottomleft', 'field-actions', [navigate, photoOpen]);
-    onMap('topright', 'field-actions', [toggle]);
-    // The way back also in words, at the top right of the frame, for someone who did not mean to be here.
-    const back = Object.assign(document.createElement('button'), { type: 'button', id: 'office-link', textContent: 'Switch to office view' });
-    back.addEventListener('click', () => toggle.click());
-    appBox.prepend(back);
+    // A strip across the top says which view this is and holds the way back, for someone who did not mean to be
+    // here (a phone starts in field view, and the choice is remembered on the device).
+    toggle.before(Object.assign(document.createElement('span'), { id: 'view-here', textContent: 'Field view, for a crew on a phone' }));
   }
   {
     // Work item keys crowd a small map: in field view, and on any narrow screen, they show from the zoom where
@@ -2009,6 +2009,7 @@ async function startProjectPage() {
   toggle.addEventListener('click', () => {
     fieldView = !fieldView;
     try { localStorage.setItem('geo-view', fieldView ? 'field' : 'office'); } catch { /* not remembered */ }
+    try { sessionStorage.setItem('geo-view-switched', '1'); } catch { /* no note after the switch */ }
     location.reload(); // tools, legend and tables are set up for one view or the other
   });
   mark();
@@ -2034,6 +2035,15 @@ function noteOnMap(text, ms = 5000, onClick = null) {
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { mapNote.hidden = true; }, ms);
 }
+// Right after a switch of view, say once what changed and where the way back is.
+try {
+  if (sessionStorage.getItem('geo-view-switched')) {
+    sessionStorage.removeItem('geo-view-switched');
+    noteOnMap(fieldView
+      ? 'Field view: the map, the findings and Add photo, sized for a phone. Drawing, the legend and the tables are in Office view, at the top. This device remembers the choice.'
+      : 'Office view: drawing tools, legend, tables and import. Field view, at the end of the bar, is the simple map for a crew on a phone. This device remembers the choice.', 12000);
+  }
+} catch { /* no note */ }
 // Directions to the job, in the phone's own maps app. Shown on a work item that has a location.
 // The frame may not open a window itself; Jira opens the link for us, after asking the person. Jira's question
 // appears on the page, so full screen is left first, and the map says what is happening and why if it fails.
