@@ -308,10 +308,10 @@ await narrowContext.close();
 const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
 const field = {
   on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
-  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map', '#geo-search', '#office-link', '.leaflet-pm-toolbar .leaflet-pm-icon-polyline']),
+  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map', '#geo-search', '#view-here', '.leaflet-pm-toolbar .leaflet-pm-icon-polyline']),
   hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-icon-marker', '.leaflet-pm-icon-edit', '#info-tool', '#data-open', '#status', '#jobs', '#photos']),
-  open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.locator('#bar').isVisible(),
-  link: await phone.locator('#office-link').textContent().catch(() => null), toggleBlue: await phone.evaluate(() => getComputedStyle(document.getElementById('view-toggle')).backgroundColor === getComputedStyle(document.getElementById('photo-open')).backgroundColor),
+  open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.evaluate(() => [...document.getElementById('bar').children].filter((e) => e.checkVisibility()).map((e) => e.id).join(',')),
+  here: await phone.locator('#view-here').textContent().catch(() => null), toggleText: await phone.locator('#view-toggle').textContent().catch(() => null),
   labelsFar: await phone.evaluate(() => { const m = window.__spike.map; const z = m.getZoom(); m.setZoom(12, { animate: false }); const far = m.getContainer().classList.contains('labels-far'); m.setZoom(z, { animate: false }); return far; }),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   // Search and the measure tools at a size for a finger, clear of each other and of the buttons on the map.
@@ -372,6 +372,9 @@ await phone.waitForSelector('#view-toggle', { timeout: 5000 });
 await Promise.all([phone.waitForEvent('load'), phone.tap('#view-toggle')]);
 await phone.waitForSelector('#photo-open:not([hidden])', { timeout: 5000 }).catch(() => {});
 field.officeAfterSwitch = await phone.evaluate(() => window.__spike.fieldView === false);
+// Right after the switch a note says what the office view has and where the field view is; the button now says Field view.
+field.noteAfterSwitch = await phone.evaluate(() => { const n = document.getElementById('map-note'); return n && !n.hidden ? n.textContent : null; });
+field.officeToggleText = await phone.locator('#view-toggle').textContent().catch(() => null);
 const mobile = { open: await boxOf('#photo-open'), map: await boxOf('#map'), legendFolded: await phone.locator('#legend').isHidden(),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) };
 // The legend opens under its button, below the map; the enlarge button makes the map fill the screen's height.
@@ -443,7 +446,7 @@ const fieldDesk = {};
       ruler: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title ?? null,
       area: Boolean(document.querySelector('.leaflet-pm-icon-polygon')?.checkVisibility()),
       draw: Boolean(document.querySelector('.leaflet-pm-icon-marker, .leaflet-pm-icon-rectangle, .leaflet-pm-icon-edit')),
-      link: document.getElementById('office-link')?.checkVisibility() ? document.getElementById('office-link').textContent : null,
+      here: document.getElementById('view-here')?.checkVisibility() ? document.getElementById('view-here').textContent : null,
     }));
     await p.fill('#geo-search', 'water tank');
     fieldDesk[name].hits = await p.locator('.geo-search li').count();
@@ -1201,8 +1204,8 @@ const checks = {
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
   'photo: Add photo opens a titled dialog with a close button; focus moves into it, and Escape closes it and returns focus': photoDialog.role === 'dialog' && photoDialog.modal === 'true' && photoDialog.title === 'Add a field photo' && photoDialog.shown && photoDialog.focusIn && photoDialog.close && photoDialog.closed && photoDialog.focusBack === 'photo-open',
   'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
-  'field view: no bar; Add photo is a round camera button of at least 56 px on the map, bottom left, and the map is at least 600 px tall': field.bar === false && field.open?.height >= 56 && field.open.width === field.open.height && field.open.x < 40 && field.open.y > field.map.y + field.map.height / 2 && field.open.y + field.open.height < field.map.y + field.map.height && field.map.height >= 600,
-  'field view: the switch to office view is an icon button of at least 44 px on the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y > field.map.y && field.labelsFar === true,
+  'field view: the bar holds only the view strip; Add photo is a round camera button of at least 56 px on the map, bottom left, and the map is at least 600 px tall': field.bar === 'view-here,view-toggle' && field.open?.height >= 56 && field.open.width === field.open.height && field.open.x < 40 && field.open.y > field.map.y + field.map.height / 2 && field.open.y + field.open.height < field.map.y + field.map.height && field.map.height >= 600,
+  'field view: the switch to office view is a button of at least 44 px in a strip above the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y + field.toggle.height <= field.map.y && field.labelsFar === true,
   'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
   'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
   'field view: Add photo is a dialog; "Move on the map" puts it away and "Use this place" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
@@ -1211,7 +1214,8 @@ const checks = {
   'field view: a photo just added shows its pin even with Field photos switched off, and the layer is remembered on': field.ownPinShown === true,
   'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
   'field view: Office view switches the page over': field.officeAfterSwitch === true,
-  'field view: the way back is a highlighted button on the map and the words "Switch to office view" above it': field.toggleBlue === true && field.link === 'Switch to office view',
+  'field view: the strip says "Field view, for a crew on a phone" and the way back reads "Office view"': field.here === 'Field view, for a crew on a phone' && field.toggleText === 'Office view',
+  'view switch: after switching, a note says what office view has and where field view is, and the button reads "Field view"': /^Office view: .*Field view, at the end of the bar/.test(field.noteAfterSwitch ?? '') && field.officeToggleText === 'Field view',
   'office view: a desktop screen stays in office view even when the frame starts narrow': narrowDesktop === false,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
   'phone: the legend starts folded, and Add photo opens a dialog that fits the screen': mobile.legendFolded === true && mobile.formDialog === true,
@@ -1333,8 +1337,8 @@ Object.assign(checks, {
   'wheel: an enlarged map zooms with a plain wheel': wheel.big?.after > wheel.big?.before,
   'jobs and photos tables: no scroll box inside the page; the tables grow with it': imp.jobsScroll?.maxHeight === 'none' && imp.jobsScroll.inner <= 1 && imp.jobsScroll.height > 420 && imp.photo?.table?.maxHeight === 'none',
   'field view (phone): search is 44 px tall with 16 px text, the ruler is 44 px, and neither covers another button': field.tools?.height >= 44 && field.tools.font === '16px' && field.tools.hits.length === 0 && field.tools.ruler.w >= 44 && field.tools.ruler.h >= 44,
-  'field view (desktop): search and the measure tools on the work item panel and the Field map, no drawing tools, and "Switch to office view"': ['panel', 'project'].every((n) => fieldDesk[n]?.field && fieldDesk[n].search && fieldDesk[n].hits >= 1
-    && fieldDesk[n].ruler === 'Measure a distance' && fieldDesk[n].area && !fieldDesk[n].draw && fieldDesk[n].link === 'Switch to office view'),
+  'field view (desktop): search and the measure tools on the work item panel and the Field map, no drawing tools, and the "Field view" strip': ['panel', 'project'].every((n) => fieldDesk[n]?.field && fieldDesk[n].search && fieldDesk[n].hits >= 1
+    && fieldDesk[n].ruler === 'Measure a distance' && fieldDesk[n].area && !fieldDesk[n].draw && fieldDesk[n].here === 'Field view, for a crew on a phone'),
 });
 const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);

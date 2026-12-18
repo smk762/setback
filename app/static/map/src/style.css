@@ -315,7 +315,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; justify-content: center; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
   #bar #reg-msg { flex-basis: 100%; }
-  #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
+  #bar #view-toggle { flex: none; } /* it keeps its size beside the others */
 
 
   .photo-pin { width: 32px; height: 32px; border-radius: 7px; }
@@ -354,12 +354,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* ---- Field view --------------------------------------------------------------------------------------
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
-#view-toggle { font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
+#view-toggle { display: inline-flex; align-items: center; gap: 6px; }
+#view-toggle svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
 #app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
-#app.field #bar, #app.field #map-bar { display: none; } /* the actions are on the map */
+#app.field #map-bar { display: none; } /* the actions are on the map */
+/* The bar is a strip that says which view this is, with the way back. */
+#app.field #bar { order: 0; flex-wrap: nowrap; gap: 12px; background: var(--surface); }
+#app.field #bar > :not(#view-here):not(#view-toggle) { display: none; }
+#view-here { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 14px; }
+#app.field #view-toggle { min-height: 44px; padding: 0 14px !important; border-color: var(--primary) !important; color: var(--primary) !important; font-weight: 600; }
 #app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
 #app.field #panel h2 { display: none; }
 #app.field #panel header { display: none; }
@@ -376,9 +382,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app .field-actions #photo-open { width: 60px; height: 60px; border-radius: 50%; border-color: var(--primary); background: var(--primary); color: var(--on-primary); box-shadow: 0 2px 6px rgba(9, 30, 66, .35); }
 #app .field-actions #photo-open svg { width: 30px; height: 30px; }
 /* Field view: the switch back to the office is the highlighted button on the map, and a line of text above it. */
-#app .field-actions #view-toggle { border-color: var(--primary); background: var(--primary); color: var(--on-primary) !important; }
-#app #office-link { display: block; margin: 0 14px 0 auto; padding: 4px 0 !important; border: 0 !important; background: none !important; color: var(--primary) !important; font-size: 12px; font-style: italic; text-decoration: underline; }
-@media (max-width: 640px) { #app #office-link { min-height: 44px; font-size: 14px; } }
 #app .field-actions button[hidden] { display: none; }
 #app .field-actions #navigate:not([hidden]) { display: inline-grid; }
 #map.labels-far .leaflet-tooltip.job-label { display: none; }
@@ -462,7 +465,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* The product name, small, at the start of the bar. */
 #brand { font-weight: 700; font-size: 14px; letter-spacing: .01em; color: var(--fg); margin-right: 4px; }
 #app.field #brand { display: none; } /* field view keeps the bar for the one button that matters */
-#app.field #view-toggle { margin-left: auto; } /* with the name hidden, the switch still sits right */
 
 /* Work item keys on the map, one per place, edged in the worst status of the jobs there. */
 .leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid #216e4e; border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }

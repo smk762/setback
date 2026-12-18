@@ -32,7 +32,7 @@ All of this is stored in Forge app storage for your site, in Jira entity propert
 
 - **Account IDs.** The app stores Atlassian account IDs only to record who added a photo or cleared a block. It does not store names or email addresses. A name is looked up from Jira each time it is shown, as the person viewing, so Jira's profile visibility settings apply.
 - **Photo positions and times.** A photo's position and time come from its GPS tag, read in your browser. The picture is then scaled down and re-encoded in the browser before it is uploaded, which removes the rest of its embedded metadata. A picture the browser cannot decode is uploaded as the original file.
-- **Your browser** remembers whether you last used the field or office view of the map. Nothing else is kept in it.
+- **Your browser** remembers how you last left the map: the field or office view, the legend entries you ticked, whether job labels are shown and which tab was open. For a moment after you switch view or change Map data, it also keeps a flag so the reloaded page can show a note or re-check the jobs. Nothing else is kept in it.
 
 ## Who else receives data
 
