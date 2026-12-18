@@ -123,7 +123,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .bad { color: var(--block); }
-#reg-review .table-wrap, #jobs .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+#reg-review .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+/* The jobs and photos tables grow with the page: Jira sizes the frame to its content, so a box that scrolls on its own
+   would be a scroll area inside the page's. They still scroll sideways on a narrow screen. */
+#jobs .table-wrap, #photos .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; }
 #app table { border-collapse: collapse; width: 100%; font-size: 13px; }
 #app th, #app td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #app th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
@@ -212,7 +215,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Jobs table under the map: a row click moves the map to the job. */
 #jobs { padding: 8px 14px; }
 #jobs h2 { font-size: 13px; margin: 0 0 6px; }
-#jobs .table-wrap { max-height: 420px; }
 /* Filter and sort over the table. */
 #jobs-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; font-size: 12px; }
 #app #jobs-filter { width: min(360px, 100%); box-sizing: border-box; padding: 5px 8px; margin-right: 8px; }
@@ -287,7 +289,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos { padding: 8px 14px; }
 #photos h2 { font-size: 13px; margin: 0 0 6px; }
 #photos p:empty { display: none; }
-#photos .table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 #photos tbody tr { cursor: pointer; }
 #photos tbody tr:hover, #photos tbody tr:focus { background: var(--hover); outline: none; }
 #photos td:last-child { white-space: nowrap; }
@@ -343,6 +344,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .enlarge-tool a { font-size: 18px; line-height: 30px; text-align: center; color: #172b4d; }
 .enlarge-tool a.on { background: var(--primary); color: var(--on-primary); }
 #map.tall { margin: 0; }
+/* Said briefly over the map when the wheel scrolls the page past it (main.js). */
+.wheel-hint { position: absolute; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(9, 30, 66, .45); color: #fff; font-size: 18px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
+.wheel-hint.on { opacity: 1; }
 #map:fullscreen { margin: 0; width: 100%; height: 100% !important; }
 
 /* ---- Field view --------------------------------------------------------------------------------------
@@ -351,7 +356,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #view-toggle { font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
 #app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
-#app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
+#app.field #status, #app.field #hint, #app.field #saved, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
 #app.field #bar, #app.field #map-bar { display: none; } /* the actions are on the map */
 #app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
@@ -396,6 +401,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #map-note { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 950; max-width: 86%; padding: 8px 12px; border-radius: 6px; background: rgba(23, 43, 77, .92); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
 #app.field .leaflet-touch .leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 22px; }
 #app.field .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
+/* Field view keeps search and the two measure tools, at a size for a finger. */
+#app.field .geo-search { width: 210px; }
+#app.field .geo-search input { min-height: 44px; font-size: 16px !important; }
+#app.field .geo-search li { padding: 10px 8px; font-size: 15px; }
+#app.field .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 44px !important; height: 44px !important; }
+#app.field .leaflet-pm-toolbar .control-icon { width: 100%; height: 100%; background-size: 26px; }
+/* While a photo is placed, its bar takes the top of a narrow map, where search sits. */
+@media (max-width: 760px) { #map.placing .geo-search { display: none; } }
 #navigate { display: none; }
 
 /* A photo that has just arrived: its pin pulses for a while, and its table row is tinted. */

@@ -10,7 +10,8 @@
     "build:ui": "npm run notices && npm --prefix static/map run build",
     "test:ui": "node tools/spike-ui.mjs http://localhost:4173/ test-results/ui.png --serve",
     "check:size": "node tools/check-bundle.mjs",
-    "lint": "forge lint"
+    "lint": "forge lint",
+    "deploy:dev": "npm run build:ui && node tools/check-bundle.mjs --require-tiles && forge deploy -e development --non-interactive"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",

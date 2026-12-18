@@ -54,6 +54,52 @@ const csp = resp.headers()['content-security-policy'];
 await page.waitForFunction(() => window.__spike?.tilesLoaded > 0 || window.__spike?.tileErrors > 0, null, { timeout: 15000 }).catch(() => {});
 await page.waitForTimeout(1500);
 
+// The wheel over the map scrolls the page and does not zoom; Ctrl + wheel zooms; the map says so for a moment.
+// preventDefault is counted on every wheel event, so a prevented scroll shows even if no listener runs after it.
+const wheel = {};
+{
+  await page.evaluate(() => {
+    window.__wheelPrevented = 0;
+    const prevent = WheelEvent.prototype.preventDefault;
+    WheelEvent.prototype.preventDefault = function () { window.__wheelPrevented += 1; return prevent.call(this); };
+  });
+  await page.setViewportSize({ width: 1100, height: 400 }); // shorter than the page, so there is a page to scroll
+  const mapBox = await page.locator('#map').boundingBox();
+  const zoom = () => page.evaluate(() => window.__spike.map.getZoom());
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(mapBox.x + mapBox.width / 2, mapBox.y + 120);
+  wheel.zoom0 = await zoom();
+  wheel.scrollable = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 50);
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(300);
+  wheel.plain = { zoom: await zoom(), prevented: await page.evaluate(() => window.__wheelPrevented), scrollY: await page.evaluate(() => window.scrollY),
+    hint: await page.evaluate(() => ({ on: document.querySelector('#map .wheel-hint')?.classList.contains('on'), text: document.querySelector('#map .wheel-hint')?.textContent })) };
+  await page.waitForTimeout(1800);
+  wheel.hintGone = await page.evaluate(() => !document.querySelector('#map .wheel-hint').classList.contains('on'));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  await page.mouse.move(mapBox.x + mapBox.width / 2, mapBox.y + 120);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Control');
+  await page.waitForTimeout(700);
+  wheel.ctrl = { zoom: await zoom(), prevented: await page.evaluate(() => window.__wheelPrevented) };
+  // Enlarged, the map takes the plain wheel again.
+  await page.evaluate(() => document.getElementById('map').requestFullscreen = undefined); // the tall fallback, as on a phone
+  await page.click('#map-enlarge');
+  await page.waitForTimeout(500);
+  const bigBox = await page.locator('#map').boundingBox();
+  const z = await zoom();
+  await page.mouse.move(bigBox.x + bigBox.width / 2, bigBox.y + 200);
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(700);
+  wheel.big = { before: z, after: await zoom() };
+  await page.click('#map-enlarge');
+  await page.setViewportSize({ width: 1100, height: 640 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+}
+
 // Zoom to a fixed view, then draw a 200 m square over exercise hotspot cordon 1 with the geoman toolbar.
 await page.evaluate((c) => window.__spike.map.setView(c, 14, { animate: false }), [[-35.240937,149.159563]][0]);
 await page.waitForTimeout(800);
@@ -262,12 +308,22 @@ await narrowContext.close();
 const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
 const field = {
   on: await phone.evaluate(() => window.__spike.fieldView === true && document.getElementById('app').classList.contains('field')),
-  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map']),
-  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#status', '#jobs', '#photos']),
+  shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map', '#geo-search', '#office-link', '.leaflet-pm-toolbar .leaflet-pm-icon-polyline']),
+  hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-icon-marker', '.leaflet-pm-icon-edit', '#info-tool', '#data-open', '#status', '#jobs', '#photos']),
   open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.locator('#bar').isVisible(),
   link: await phone.locator('#office-link').textContent().catch(() => null), toggleBlue: await phone.evaluate(() => getComputedStyle(document.getElementById('view-toggle')).backgroundColor === getComputedStyle(document.getElementById('photo-open')).backgroundColor),
   labelsFar: await phone.evaluate(() => { const m = window.__spike.map; const z = m.getZoom(); m.setZoom(12, { animate: false }); const far = m.getContainer().classList.contains('labels-far'); m.setZoom(z, { animate: false }); return far; }),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  // Search and the measure tools at a size for a finger, clear of each other and of the buttons on the map.
+  tools: await phone.evaluate(() => {
+    const r = (e) => e.getBoundingClientRect();
+    const input = document.getElementById('geo-search');
+    const others = [...document.querySelectorAll('#map .leaflet-control a, #map .leaflet-control button, #map .leaflet-buttons-control-button')].filter((e) => e.offsetParent && !e.closest('.geo-search'));
+    const s = r(input);
+    const hits = others.filter((e) => { const o = r(e); return !(o.right <= s.left || o.left >= s.right || o.bottom <= s.top || o.top >= s.bottom); }).map((e) => e.id || e.className);
+    const ruler = r(document.querySelector('.leaflet-pm-icon-polyline').closest('a'));
+    return { height: s.height, font: getComputedStyle(input).fontSize, hits, ruler: { w: ruler.width, h: ruler.height } };
+  }),
 };
 // Add a photo with no GPS tag: it is placed under the fixed pin, first at the device's position, then wherever
 // the crew moves the map to. The kind is a row of buttons.
@@ -362,6 +418,31 @@ await phoneContext.close();
 
 // Project page (?view=project): read the exercise register, review, create, and see the jobs on the map.
 // Dates are shown in the viewer's locale; the check pins one so it reads the same on any machine.
+// Field view on a desktop, on the work item panel and the Field map: search, the measure tools and the way back.
+const fieldDesk = {};
+{
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
+  for (const [name, query] of [['panel', ''], ['project', '?view=project']]) {
+    const p = await ctx.newPage();
+    if (NO_TILES) await p.route('**/*.pmtiles', (r) => r.abort());
+    await p.addInitScript(() => localStorage.setItem('geo-view', 'field'));
+    await p.goto(new URL(query, url).href, { waitUntil: 'networkidle' });
+    await p.waitForTimeout(500);
+    fieldDesk[name] = await p.evaluate(() => ({
+      field: window.__spike.fieldView === true,
+      search: document.getElementById('geo-search')?.checkVisibility() ?? false,
+      ruler: document.querySelector('.leaflet-pm-icon-polyline')?.closest('.button-container')?.title ?? null,
+      area: Boolean(document.querySelector('.leaflet-pm-icon-polygon')?.checkVisibility()),
+      draw: Boolean(document.querySelector('.leaflet-pm-icon-marker, .leaflet-pm-icon-rectangle, .leaflet-pm-icon-edit')),
+      link: document.getElementById('office-link')?.checkVisibility() ? document.getElementById('office-link').textContent : null,
+    }));
+    await p.fill('#geo-search', 'water tank');
+    fieldDesk[name].hits = await p.locator('.geo-search li').count();
+    await p.screenshot({ path: shot.replace(/\.png$/, `-field-desktop-${name}.png`), fullPage: true });
+    await p.close();
+  }
+  await ctx.close();
+}
 const pp = await browser.newPage({ viewport: { width: 1100, height: 900 }, locale: 'en-AU', deviceScaleFactor: SCALE });
 const ppErrors = [];
 pp.on('console', (m) => m.type() === 'error' && ppErrors.push(m.text()));
@@ -560,6 +641,8 @@ imp.jobsTable = {
 // Jump links, the map's side gutter, and deleting a row (with its second confirmation).
 await openTab(pp, '#jobs-jump');
 await pp.waitForTimeout(500);
+// The table grows with the page: no scroll box inside it (the frame is sized to its content).
+imp.jobsScroll = await pp.evaluate(() => { const t = document.getElementById('jobs-table'); return { maxHeight: getComputedStyle(t).maxHeight, inner: t.scrollHeight - t.clientHeight, height: t.clientHeight }; });
 imp.jump = { tableTop: await pp.evaluate(() => Math.round(document.getElementById('jobs').getBoundingClientRect().top)), gutter: await pp.evaluate(() => document.getElementById('map').getBoundingClientRect().left - document.getElementById('app').getBoundingClientRect().left) };
 await pp.click('#map-jump');
 await pp.waitForTimeout(400);
@@ -590,9 +673,8 @@ imp.sort.back = await firstKey();
 // changes the first row; the table scrolls back to its top.
 await pp.selectOption('#jobs-sort', 'check');
 imp.sort.byCheck = await pp.locator('#jobs-rows tr td:first-child .check').first().textContent();
-await pp.evaluate(() => { document.getElementById('jobs-table').scrollTop = 200; });
 await pp.click('#jobs-reverse');
-imp.sort.checkReversed = { first: await pp.locator('#jobs-rows tr td:first-child .check').first().textContent(), top: await pp.evaluate(() => document.getElementById('jobs-table').scrollTop), lastUnplaced: await pp.evaluate(() => document.querySelector('#jobs-rows tr:last-child')?.classList.contains('unplaced')) };
+imp.sort.checkReversed = { first: await pp.locator('#jobs-rows tr td:first-child .check').first().textContent(), lastUnplaced: await pp.evaluate(() => document.querySelector('#jobs-rows tr:last-child')?.classList.contains('unplaced')) };
 await pp.selectOption('#jobs-sort', 'risk');
 imp.sort.byRisk = await firstRowKey();
 imp.sort.riskPill = await pp.locator('#jobs-rows tr td:first-child .risk').first().textContent();
@@ -782,7 +864,7 @@ if (waiting) {
   await pp.keyboard.press('Escape');
 }
 // The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
-imp.photo.table = { rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
+imp.photo.table = { maxHeight: await pp.evaluate(() => getComputedStyle(document.getElementById('photos-table')).maxHeight), rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
   jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td.photo-cell').getAttribute('data-count').catch(() => null) };
 // The jobs table shows the job's first photo as a small picture.
 await openTab(pp, '#jobs-jump');
@@ -1146,8 +1228,8 @@ const checks = {
   'jobs table: the check and risk pills sit under the key, with no Check or Risk column, and the Findings tip stays': imp.jobsCells?.pillsUnder && imp.jobsCells.risk && imp.jobsCells.findingsTip
     && JSON.stringify(imp.jobsCells.heads) === JSON.stringify(['Work item', 'Findings', 'Due', 'Summary', 'Status', 'Photos', 'Delete']),
   'jobs table: each row ends in a trash can labelled with its work item': /^Delete LOCAL-\d+ from Jira$/.test(imp.jobsCells?.trash ?? '') && imp.jobsCells.trashSvg && imp.jobsCells.trashText === '',
-  'jobs table: the Sort list orders by check and by risk, Reverse changes the first row and scrolls to the top, and work item order puts no-location rows first': imp.sort?.byCheck === 'No location'
-    && imp.sort.checkReversed.first === 'Clear' && imp.sort.checkReversed.top === 0 && imp.sort.checkReversed.lastUnplaced && /^(Extreme|High)$/i.test(imp.sort.riskPill ?? '')
+  'jobs table: the Sort list orders by check and by risk, Reverse changes the first row, and work item order puts no-location rows first': imp.sort?.byCheck === 'No location'
+    && imp.sort.checkReversed.first === 'Clear' && imp.sort.checkReversed.lastUnplaced && /^(Extreme|High)$/i.test(imp.sort.riskPill ?? '')
     && imp.sort.byRisk !== imp.sort.riskReversed && imp.sort.keyAgain === imp.sort.firstRow,
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
   'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
@@ -1214,6 +1296,16 @@ const checks = {
   'import: no console errors on the project page, and no failed tiles': imp.errors.length === 0 && (NO_TILES || imp.tileErrors === 0),
   'import: no broken images on the map': NO_TILES || imp.brokenImages === 0,
 };
+Object.assign(checks, {
+  'wheel: a plain wheel over the map scrolls the page, is not prevented and does not zoom': wheel.plain?.zoom === wheel.zoom0 && wheel.plain.prevented === 0 && wheel.scrollable && wheel.plain.scrollY > 0,
+  'wheel: the map says "Use Ctrl + scroll to zoom the map" for a moment': wheel.plain?.hint?.on === true && wheel.plain.hint.text === 'Use Ctrl + scroll to zoom the map' && wheel.hintGone === true,
+  'wheel: Ctrl + wheel zooms the map': wheel.ctrl?.zoom > wheel.zoom0 && wheel.ctrl.prevented > 0,
+  'wheel: an enlarged map zooms with a plain wheel': wheel.big?.after > wheel.big?.before,
+  'jobs and photos tables: no scroll box inside the page; the tables grow with it': imp.jobsScroll?.maxHeight === 'none' && imp.jobsScroll.inner <= 1 && imp.jobsScroll.height > 420 && imp.photo?.table?.maxHeight === 'none',
+  'field view (phone): search is 44 px tall with 16 px text, the ruler is 44 px, and neither covers another button': field.tools?.height >= 44 && field.tools.font === '16px' && field.tools.hits.length === 0 && field.tools.ruler.w >= 44 && field.tools.ruler.h >= 44,
+  'field view (desktop): search and the measure tools on the work item panel and the Field map, no drawing tools, and "Switch to office view"': ['panel', 'project'].every((n) => fieldDesk[n]?.field && fieldDesk[n].search && fieldDesk[n].hits >= 1
+    && fieldDesk[n].ruler === 'Measure a distance' && fieldDesk[n].area && !fieldDesk[n].draw && fieldDesk[n].link === 'Switch to office view'),
+});
 const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? '✔' : '✖'} ${name}`);
 stopServer();

@@ -1032,7 +1032,7 @@ map.addControl(new (L.Control.extend({
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
     if (photoPick) return; // field view: the position is the middle of the map, under the fixed pin
     if (infoOn) showInfo(at);
-    else if (fieldView) showInfo(at, { quietIfEmpty: true, skipBackground: true }); // field view: a tap on a thing says what it is
+    else if (fieldView && !toolInHand()) showInfo(at, { quietIfEmpty: true, skipBackground: true }); // field view: a tap on a thing says what it is
   });
 }
 // Enlarge the map. Real full screen is used where the browser and the page Jira puts the app in allow it.
@@ -1069,6 +1069,24 @@ map.addControl(new (L.Control.extend({
     }
   };
   document.addEventListener('fullscreenchange', mark);
+  // The wheel over the map scrolls the page, as on most maps set in a page, so the page can be scrolled past it;
+  // Ctrl + wheel (⌘ on a Mac, and a trackpad pinch, which arrives as Ctrl + wheel) zooms. Leaflet listens for the
+  // wheel on the map's container; this listener runs before it, in the capture phase, and stops a plain wheel from
+  // reaching it without preventing the scroll. An enlarged map takes the whole wheel, as before.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || '');
+  const wheelHint = L.DomUtil.create('div', 'wheel-hint', mapBox);
+  wheelHint.textContent = `Use ${MAC ? '⌘' : 'Ctrl'} + scroll to zoom the map`;
+  wheelHint.setAttribute('aria-hidden', 'true');
+  let wheelTimer;
+  mapBox.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey || isBig()) return;
+    e.stopPropagation();
+    if (e.target.closest?.('.leaflet-control')) return; // a list in a control scrolls itself
+    wheelHint.classList.add('on');
+    spike.wheelHint = wheelHint.textContent;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => wheelHint.classList.remove('on'), 1500);
+  }, { capture: true, passive: true });
   map.addControl(new (L.Control.extend({
     options: { position: 'topright' }, // the left column is full on a phone
     onAdd() {
@@ -1171,6 +1189,7 @@ async function syncNow() {
 
 function track(layer) {
   shapes.add(layer);
+  if (fieldView) layer.options.pmIgnore = true; // "Remove a measurement" must not remove the job's shape
   layer.on('pm:edit', sync);
   layer.on('pm:remove', () => {
     shapes.delete(layer);
@@ -1210,7 +1229,7 @@ function asMeasure(layer) {
   layer.on('pm:remove', () => { spike.measured = null; });
 }
 function startMeasureTools() {
-  if (fieldView) return; // field view is the map and its three buttons; measuring is an office task
+  if (measuring) return;
   measuring = true;
   map.pm.removeControls();
   map.pm.setPathOptions(MEASURE_STYLE);
@@ -1224,6 +1243,8 @@ function startMeasureTools() {
   const info = document.querySelector('.leaflet-control.info-tool'); // keep the info tool below the toolbar, as before
   info?.parentNode.append(info);
 }
+// Field view measures too, on a work item as on the Field map. It never draws or edits a job there.
+if (fieldView) startMeasureTools();
 
 map.on('pm:create', ({ layer }) => {
   if (measuring) return asMeasure(layer);
@@ -1590,11 +1611,9 @@ const SORT_VALUE = {
 const jobSort = { by: 'key', reverse: false };
 const jobsSortList = document.getElementById('jobs-sort');
 const jobsReverse = document.getElementById('jobs-reverse');
-// A new order starts at the top of the table, where the change can be seen.
 const sortJobs = (by, reverse) => {
   Object.assign(jobSort, { by, reverse });
   listJobsUnderMap();
-  document.getElementById('jobs-table').scrollTop = 0;
 };
 jobsSortList.addEventListener('change', () => sortJobs(jobsSortList.value, false));
 jobsReverse.addEventListener('click', () => sortJobs(jobSort.by, !jobSort.reverse));

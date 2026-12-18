@@ -88,7 +88,7 @@ npm test                                   # unit tests (node --test test/*.test
 npm run build:ui                           # licence notices, then build the Custom UI into static/map/dist
 set -a && . ./.env && set +a               # load FORGE_EMAIL / FORGE_API_TOKEN; never print them
 forge lint
-forge deploy -e development --non-interactive
+npm run deploy:dev                         # build, check the bundle has the basemap tiles, deploy to development
 forge install --site <dev site> --product jira -e development --non-interactive  # only after scope changes (add --upgrade)
 forge logs -e development --since 30m      # first stop when the UI shows nothing
 ```
