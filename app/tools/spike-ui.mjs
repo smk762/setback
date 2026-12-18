@@ -43,7 +43,7 @@ page.on('pageerror', (e) => consoleErrors.push(String(e)));
 
 if (NO_TILES) await page.route('**/*.pmtiles', (r) => r.abort());
 const resp = await page.goto(url, { waitUntil: 'networkidle' });
-const panelSequenceHidden = await page.locator('#sequence').isHidden();
+const panelChecklistStart = await page.locator('#dispatch-list').innerText().catch(() => null); // no job drawn yet
 if (!(await page.evaluate(() => !!window.__spike?.map))) {
   await page.screenshot({ path: shot });
   console.log(JSON.stringify({ booted: false, consoleErrors }, null, 2));
@@ -227,14 +227,19 @@ await cp.addInitScript(() => {
 });
 await cp.goto(new URL('?waits=LOCAL-5', url).href, { waitUntil: 'networkidle' }); // LOCAL-5 stands in for an open "is blocked by" link
 const panelClear = {};
-panelClear.sequence = await cp.locator('#sequence').innerText().catch(() => null);
 await cp.waitForSelector('#findings .clearance button', { timeout: 5000 }).catch(() => {});
 panelClear.before = await cp.locator('#findings').innerText().catch(() => '');
+// The "To dispatch" checklist: one line per hold with its way out; done lines are ticked (class "done").
+const checklistLines = (p, scope) => p.locator(`${scope} .dispatch-list li`).evaluateAll((lis) => lis.map((li) => `${li.className}: ${li.innerText.replace(/\s*\n\s*/g, ' | ')}`)).catch(() => []);
+const checklistSummary = (p, scope) => p.locator(`${scope} .dispatch-list .summary`).innerText().catch(() => '');
+panelClear.checklist = { summary: await checklistSummary(cp, '#panel'), lines: await checklistLines(cp, '#panel') };
 // A photo added to a work item with a clearable block says what comes next: the kind it needs, or who clears it.
 const addSample = async (kindValue) => {
   await cp.click('#photo-open');
   await cp.click('#photo-sample');
   await cp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+  // The kind the open Tree fall hazard block needs is chosen for the crew, with the reason under it.
+  panelClear.kindHint ??= { kind: await cp.locator('#photo-kind').inputValue(), why: await cp.locator('#photo-kind-why').textContent(), shown: await cp.locator('#photo-kind-why').isVisible() };
   await cp.fill('#photo-caption', `Sample, ${kindValue}`);
   await cp.selectOption('#photo-kind', kindValue);
   await cp.evaluate(() => { window.__spike.photoNext = null; });
@@ -244,10 +249,12 @@ const addSample = async (kindValue) => {
 };
 panelClear.wrongKind = await addSample('damage');
 panelClear.rightKind = await addSample('assessment');
-await cp.locator('#findings .clearance button', { hasText: 'Accept as cleared' }).click().catch(() => {});
+// The checklist's own button opens the clearance on the block.
+await cp.locator('#panel .dispatch-list button', { hasText: 'Review the photo' }).click().catch(() => {});
 await cp.locator('#findings .clearance button.primary').click().catch(() => {});
 await cp.waitForSelector('#findings li.cleared', { timeout: 5000 }).catch(() => {});
 panelClear.after = await cp.locator('#findings').innerText().catch(() => '');
+panelClear.checklistAfter = { summary: await checklistSummary(cp, '#panel'), lines: await checklistLines(cp, '#panel') };
 await cp.screenshot({ path: shot.replace(/\.png$/, '-panel-clearance.png') });
 // The work item's own key is written on its shape, and a legend tick that is switched off stays off after a reload.
 await cp.waitForTimeout(350); // a replaced label takes 200 ms to fade out
@@ -810,6 +817,52 @@ await pp.click('#photo-save');
 await pp.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
 imp.photo.pins = await pp.locator('.photo-pin').count();
 await pp.waitForFunction(() => window.__spike?.projectJobs > 0, null, { timeout: 5000 }).catch(() => {});
+// A photo placed where two jobs' shapes meet: neither is chosen, the dialog says which jobs are there, and
+// "Add to map" waits for a choice. Choosing a job with a Tree fall hazard block chooses the Assessment kind.
+const meeting = await pp.evaluate(() => {
+  const jobs = JSON.parse(localStorage.getItem('geo-jobs-local') ?? '[]').filter((j) => j.geojson);
+  const points = (g) => JSON.stringify(g).match(/-?\d+\.\d+,-?\d+\.\d+/g).map((t) => t.split(',').map(Number));
+  const metres = ([a, b], [c, d]) => Math.hypot((a - c) * 91000, (b - d) * 111000);
+  for (const a of jobs) for (const b of jobs) {
+    if (a.key >= b.key) continue;
+    for (const p of points(a.geojson)) if (points(b.geojson).some((q) => metres(p, q) < 5)) return { at: p, keys: [a.key, b.key] };
+  }
+  return null;
+});
+imp.ambiguous = { meeting };
+if (meeting) {
+  await pp.click('#photo-open');
+  await pp.click('#photo-sample');
+  await pp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+  await pp.click('#photo-move');
+  await pp.evaluate(([lon, lat]) => window.__spike.map.setView([lat, lon], 17, { animate: false }), meeting.at);
+  const box = await pp.locator('#map').boundingBox();
+  await pp.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await pp.waitForSelector('#photo-form:not([hidden])', { timeout: 3000 }).catch(() => {});
+  Object.assign(imp.ambiguous, {
+    ask: await pp.locator('#photo-issue-ask').isVisible() ? await pp.locator('#photo-issue-ask').textContent() : null,
+    value: await pp.locator('#photo-issue').inputValue(), saveDisabled: await pp.locator('#photo-save').isDisabled(),
+  });
+  await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-ambiguous.png') });
+  await pp.selectOption('#photo-issue', meeting.keys[1]);
+  Object.assign(imp.ambiguous, { chosen: await pp.locator('#photo-issue').inputValue(), saveAfter: await pp.locator('#photo-save').isDisabled(), askAfter: await pp.locator('#photo-issue-ask').isVisible() });
+  // The kind follows the work item: LOCAL-2 has an open Tree fall hazard block; a job with none puts the default back.
+  const plain = await pp.evaluate(() => JSON.parse(localStorage.getItem('geo-jobs-local')).find((j) => j.geojson && !j.findings.some((f) => f.layerId === 'ex-hazard-trees'))?.key);
+  await pp.selectOption('#photo-issue', 'LOCAL-2');
+  imp.ambiguous.hinted = { kind: await pp.locator('#photo-kind').inputValue(), why: await pp.locator('#photo-kind-why').isVisible() ? await pp.locator('#photo-kind-why').textContent() : null };
+  await pp.screenshot({ path: shot.replace(/\.png$/, '-photo-kind.png') });
+  await pp.selectOption('#photo-issue', plain);
+  imp.ambiguous.unhinted = { key: plain, kind: await pp.locator('#photo-kind').inputValue(), why: await pp.locator('#photo-kind-why').isVisible() };
+  await pp.click('#photo-cancel');
+}
+// A job that waits for another work item ("is blocked by", from the register's sequence): its card says so,
+// with a link to that work item.
+const waiting = await pp.evaluate(() => JSON.parse(localStorage.getItem('geo-jobs-local') ?? '[]').find((j) => j.geojson && j.blockedBy?.length));
+if (waiting) {
+  await pp.evaluate((k) => window.__spike.openJob(k), waiting.key);
+  imp.sequenceCard = { key: waiting.key, blockedBy: waiting.blockedBy, summary: await checklistSummary(pp, '#info-dialog'), lines: await checklistLines(pp, '#info-dialog'), links: await pp.locator('#info-dialog .dispatch-list button.link').allTextContents() };
+  await pp.keyboard.press('Escape');
+}
 // The photos table lists it with its work item, the jobs table counts it, and a row click opens it on the map.
 imp.photo.table = { maxHeight: await pp.evaluate(() => getComputedStyle(document.getElementById('photos-table')).maxHeight), rows: await pp.locator('#photos-rows tr').count(), title: await pp.locator('#photos-title').textContent(), row: await pp.locator('#photos-rows tr').first().innerText(),
   jobCount: await pp.locator('#jobs-rows tr', { hasText: new RegExp(`^${imp.photo.issue}(?!\\d)`) }).first().locator('td.photo-cell').getAttribute('data-count').catch(() => null) };
@@ -914,11 +967,13 @@ await openTab(pp, '#jobs-jump');
 imp.clear.row = await pp.locator('#jobs-rows tr', { hasText: /^LOCAL-2(?!\d)/ }).first().innerText().catch(() => '');
 await pp.screenshot({ path: shot.replace(/\.png$/, '-clearance-done.png'), fullPage: true });
 await pp.evaluate(() => { window.__spike.cleared = 0; window.__spike.openJob('LOCAL-3'); });
-imp.clear.second = { before: await card() };
-await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).click();
+imp.clear.second = { before: await card(), checklist: { summary: await checklistSummary(pp, '#info-dialog'), lines: await checklistLines(pp, '#info-dialog') } };
+await pp.locator('#info-dialog .dispatch-list button', { hasText: 'Review the photo' }).click();
 await pp.locator('#info-dialog button', { hasText: 'Accept photo as evidence and clear' }).click();
 await pp.waitForFunction(() => window.__spike.cleared === 1, null, { timeout: 5000 }).catch(() => {});
 imp.clear.second.after = await card();
+imp.clear.second.checklistAfter = { summary: await checklistSummary(pp, '#info-dialog'), lines: await checklistLines(pp, '#info-dialog') };
+await pp.screenshot({ path: shot.replace(/\.png$/, '-checklist-card.png'), fullPage: true });
 imp.clear.second.acceptButtons = await pp.locator('#info-dialog button', { hasText: 'Accept as cleared' }).count();
 await pp.evaluate(() => window.__spike.openJob('LOCAL-2'));
 await pp.locator('#info-dialog button', { hasText: 'Withdraw' }).click();
@@ -1211,7 +1266,24 @@ const checks = {
   'phone: an administrator\'s legend shows tick boxes, swatches and names at 44 px, and says styles are set on a wider screen': imp.phoneLegend?.styleCols === 0 && !imp.phoneLegend.bar && !imp.phoneLegend.about && imp.phoneLegend.narrow && imp.phoneLegend.rowHeight >= 44 && imp.phoneLegend.buttons >= 44 && imp.phoneLegend.overflow <= 0,
   // The access restrictions carry the patterns; Cultural heritage is a light tint, so far fewer shapes are patterned than before.
   'symbology: layers are drawn with fill patterns': imp.patterns?.defined >= 5 && imp.patterns.used >= 6,
-  'sequence: the panel names the work item this one waits for; with no such link the line is hidden': panelClear.sequence === 'Held by sequence: LOCAL-ISSUE waits for LOCAL-5 (To Do).' && panelSequenceHidden === true,
+  'checklist (panel): with no job drawn, the one hold is the location': /To dispatch 1 hold left: no job location\./.test(panelChecklistStart ?? '') && /Draw the job's location\./.test(panelChecklistStart ?? ''),
+  'checklist (panel): the clearable block offers its photo, and the work item it waits for is named': panelClear.checklist?.summary === 'To dispatch 2 holds left: Tree fall hazard and LOCAL-5.'
+    && /^open: .*Tree fall hazard · Fire-damaged trees: western track \| An Assessment photo from this work item has arrived: a planner can accept it as cleared\. \| Review the photo…$/.test(panelClear.checklist.lines[0] ?? '')
+    && /^open: .*Waits for LOCAL-5 \(To Do\) \| Finish it first\.$/.test(panelClear.checklist.lines[1] ?? ''),
+  'checklist (panel): after the clearance the block is ticked, signed, and the sequence still holds': panelClear.checklistAfter?.summary === 'To dispatch 1 hold left: LOCAL-5.'
+    && /^done: .*Tree fall hazard · Fire-damaged trees: western track \| Cleared by Local Planner on the Assessment photo "Sample, assessment"\.$/.test(panelClear.checklistAfter.lines[0] ?? ''),
+  'photo kind: a work item with a Tree fall hazard block gets the Assessment kind, and says why': panelClear.kindHint?.kind === 'assessment' && panelClear.kindHint.shown && panelClear.kindHint.why === "LOCAL-ISSUE's Tree fall hazard block needs an Assessment photo.",
+  'photo kind: changing the work item chooses the kind again, and back to the default where no block needs one': imp.ambiguous?.hinted?.kind === 'assessment' && imp.ambiguous.hinted.why === "LOCAL-2's Tree fall hazard block needs an Assessment photo." && imp.ambiguous.unhinted?.kind === 'damage' && imp.ambiguous.unhinted.why === false,
+  'photo (project page): where two jobs meet, none is chosen and "Add to map" waits for a choice': Boolean(imp.ambiguous?.meeting) && /^\d jobs are here \(.+\): choose one\.$/.test(imp.ambiguous.ask ?? '') && imp.ambiguous.value === '' && imp.ambiguous.saveDisabled === true
+    && imp.ambiguous.chosen === imp.ambiguous.meeting.keys[1] && imp.ambiguous.saveAfter === false && imp.ambiguous.askAfter === false,
+  'checklist (card): a job that waits for another work item names it, with a link': Boolean(imp.sequenceCard) && imp.sequenceCard.lines.some((l) => l.startsWith('open: ') && l.includes(`Waits for ${imp.sequenceCard.blockedBy[0]} (To Do) | Finish it first.`)) && imp.sequenceCard.links.includes(`Waits for ${imp.sequenceCard.blockedBy[0]} (To Do)`),
+  'checklist (card): a tree zone and a cordon each give their way out; after the clearance the zone is ticked and the cordon still holds':
+    /^To dispatch 2 holds left: (Tree fall hazard and Hotspot cordon|Hotspot cordon and Tree fall hazard)\.$/.test(imp.clear?.second?.checklist?.summary ?? '')
+    && imp.clear.second.checklist.lines.some((l) => /^open: .*Tree fall hazard · .* \| An Assessment photo from this work item has arrived: a planner can accept it as cleared\./.test(l))
+    && imp.clear.second.checklist.lines.some((l) => /^open: .*Hotspot cordon · .* \| Cannot be cleared on evidence: change the job area, or wait for the layer to change\.$/.test(l))
+    && imp.clear.second.checklistAfter?.summary === 'To dispatch 1 hold left: Hotspot cordon.'
+    && imp.clear.second.checklistAfter.lines.some((l) => /^done: .*Tree fall hazard · .* \| Cleared by Local Planner on the Assessment photo "Summit road: trees assessed"\.$/.test(l))
+    && imp.clear.second.checklistAfter.lines.some((l) => /^open: .*Hotspot cordon · .* \| Cannot be cleared on evidence/.test(l)),
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
   'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),

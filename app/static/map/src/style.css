@@ -477,8 +477,32 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #recheck-msg.bad { color: var(--block); }
 
 /* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
-#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--note-bg); color: var(--fg); font-size: 13px; }
-#app.field #sequence { font-size: 16px; }
+/* "To dispatch": one line per hold with its way out, ticked when it no longer holds. On the panel and the job card. */
+.dispatch-list { margin: 0 0 8px; padding: 8px 10px; border-left: 4px solid var(--block); border-radius: 4px; background: var(--surface-2); color: var(--fg); font-size: 13px; }
+.dispatch-list.ready { border-color: var(--ok); }
+.dispatch-list .summary { margin: 0; }
+.dispatch-list.held .summary b { color: var(--block); }
+.dispatch-list.ready .summary b { color: var(--ok); }
+.dispatch-list ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.dispatch-list li { display: grid; grid-template-columns: 20px 1fr; gap: 4px; align-items: start; }
+.dispatch-list .mark { position: relative; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--block); box-sizing: border-box; overflow: hidden; color: transparent; font-size: 0; }
+.dispatch-list li.done .mark { border-color: var(--ok); background: var(--ok); }
+.dispatch-list li.done .mark::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.dispatch-list li.note .mark { width: 8px; height: 8px; margin: 5px 4px; border: none; background: var(--muted); }
+.dispatch-list li.done b, .dispatch-list li.done button.link { color: var(--muted); }
+.dispatch-list .way { color: var(--muted); font-size: 12px; }
+.dispatch-list li.open .way { color: var(--fg); }
+.dispatch-list button.link { padding: 0 !important; border: none !important; background: none !important; color: var(--primary); font-weight: 700; text-decoration: underline; text-align: left; cursor: pointer; font-size: inherit !important; }
+.dispatch-list li button:not(.link) { margin-top: 4px; }
+#app.field .dispatch-list { font-size: 16px; }
+#app.field .dispatch-list .way { font-size: 15px; }
+#app.field .dispatch-list .mark { width: 20px; height: 20px; }
+#app.field .dispatch-list li { grid-template-columns: 26px 1fr; }
+#app.field .dispatch-list li.done .mark::after { left: 6px; top: 2px; width: 5px; height: 10px; }
+@media (max-width: 640px) {
+  .dispatch-list li button { min-height: 44px; }
+  .dispatch-list button.link { min-height: 44px; }
+}
 /* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
    a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
 html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; border-radius: 3px; }
@@ -493,6 +517,8 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
 #app #photo-form input[type='text'], #app #photo-form select { width: 100%; max-width: 100%; box-sizing: border-box; }
 #photo-issue-text { font-size: 14px; color: var(--fg); overflow-wrap: anywhere; }
 #photo-issue-text:empty { display: none; }
+#photo-form p#photo-issue-ask { margin: 0; padding: 6px 10px; border-left: 4px solid var(--warn); background: var(--surface-2); color: var(--fg); font-size: 14px; font-weight: 600; }
+#photo-form p#photo-kind-why { margin: -4px 0 0; }
 #photo-form #photo-move { justify-self: start; }
 #photo-placing { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 960; box-sizing: border-box; width: min(420px, calc(100% - 140px)); display: grid; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 14px; box-shadow: 0 2px 10px rgba(9, 30, 66, .4); cursor: default; }
 #photo-placing .actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -79,8 +79,11 @@ async function upload(blob, fileName, issueKey) {
  * The dialog covers the map, so the position is set in a step of its own: "Move on the map" puts the dialog away
  * and a bar on the map says what to do; a click on the map (office view), or "Use this place" under the fixed pin
  * (field view), brings the dialog back.
+ * `issuesNear(lon, lat)` gives { near: [keys], nearest } for a position: with one job near, it is chosen; with
+ * several, the person chooses. `kindHint(key)` gives the photo kind an open block of that work item needs
+ * ({ key, kind, layerName, needed }), or null.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, issuesNear = null, kindHint = null, fieldView = () => false, mapCentre = null }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -90,6 +93,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   const kind = document.getElementById('photo-kind');
   const save = document.getElementById('photo-save');
   const msg = document.getElementById('photo-msg');
+  let busy = false; // uploading
   // On the project page the form also asks which work item the photo belongs to, starting with the nearest job.
   const issueField = document.getElementById('photo-issue-field');
   const issue = document.getElementById('photo-issue');
@@ -99,8 +103,17 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     const job = issues?.().find((j) => j.key === issue.value);
     issueText.textContent = job ? `${job.key} · ${String(job.summary ?? '').trim()}` : '';
   };
+  // Several jobs at the photo's position: none is picked for the person, and "Add to map" waits for their choice.
+  const ask = document.getElementById('photo-issue-ask');
   let issueChosenByHand = false;
-  issue.addEventListener('change', () => { issueChosenByHand = true; showIssue(); });
+  let ambiguous = false;
+  const updateSave = () => { save.disabled = busy || (ambiguous && !issueChosenByHand); };
+  const placeholder = (on) => {
+    const first = issue.options[0];
+    if (on && first?.value !== '') issue.prepend(Object.assign(document.createElement('option'), { value: '', textContent: 'Choose a work item', disabled: true }));
+    if (!on && first?.value === '') first.remove();
+  };
+  issue.addEventListener('change', () => { issueChosenByHand = true; placeholder(false); ask.hidden = true; showIssue(); hintKind(); updateSave(); });
   const listIssues = () => {
     if (!issues) return;
     issueField.hidden = false;
@@ -108,6 +121,21 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').trim()}` })));
     if (keep) issue.value = keep;
     showIssue();
+  };
+  // The work item at a position: the one job there, or the nearest when none is close. With several close by,
+  // the list starts on "Choose a work item" and says which jobs are there.
+  const chooseIssue = (lon, lat) => {
+    if (!issuesNear || issueChosenByHand) return;
+    const { near, nearest } = issuesNear(lon, lat);
+    ambiguous = near.length > 1;
+    placeholder(ambiguous);
+    if (ambiguous) {
+      issue.value = '';
+      const names = near.length > 3 ? `${near.slice(0, 3).join(', ')} and ${near.length - 3} more` : `${near.slice(0, -1).join(', ')} and ${near.at(-1)}`;
+      ask.textContent = `${near.length} jobs are here (${names}): choose one.`;
+    } else if (near[0] ?? nearest) issue.value = near[0] ?? nearest;
+    ask.hidden = !ambiguous;
+    updateSave();
   };
   open.hidden = false;
   // The kind is a dropdown in the office view and a row of big buttons in the field view; both set the same value.
@@ -117,11 +145,27 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
     const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: KIND_LABEL[k] });
     chip.dataset.kind = k;
-    chip.addEventListener('click', () => { kind.value = k; markChip(); });
+    chip.addEventListener('click', () => { kind.value = k; kindFromHint = false; markChip(); });
     chips.append(chip);
   }
-  kind.addEventListener('change', markChip);
+  kind.addEventListener('change', () => { kindFromHint = false; markChip(); });
   markChip();
+  // The kind an open block of the chosen work item needs is chosen for the person, with the reason under it. It
+  // is chosen again when the work item changes; the person can still pick another.
+  const kindWhy = document.getElementById('photo-kind-why');
+  let kindFromHint = false;
+  let hintedFor;
+  function hintKind() {
+    const key = issues ? issue.value : null;
+    if (key === hintedFor) return;
+    hintedFor = key;
+    const hint = key === '' ? null : kindHint?.(key);
+    if (hint) { kind.value = hint.kind; kindFromHint = true; }
+    else if (kindFromHint) { kind.value = PHOTO_KINDS[0]; kindFromHint = false; }
+    markChip();
+    kindWhy.textContent = hint ? `${hint.key}'s ${hint.layerName} block needs ${hint.needed}.` : '';
+    kindWhy.hidden = !hint;
+  }
 
   // A picture this browser cannot draw (HEIC outside Safari, for one) is still uploaded; hide the broken preview.
   preview.addEventListener('error', () => preview.removeAttribute('src'));
@@ -138,8 +182,9 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     where.className = 'muted';
     move.hidden = false;
     showAt([lon, lat]);
-    if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
+    chooseIssue(lon, lat);
     showIssue();
+    hintKind();
   };
 
   // Placing the photo on the map: the dialog steps aside and the bar on the map says what to do.
@@ -192,6 +237,12 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     say('');
     listIssues();
     issueChosenByHand = false;
+    ambiguous = false;
+    placeholder(false);
+    ask.hidden = true;
+    hintedFor = undefined;
+    hintKind();
+    updateSave();
     where.textContent = 'Choose a photo first.';
     where.className = 'muted';
     document.getElementById('photo-choose').focus();
@@ -203,7 +254,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   document.getElementById('photo-close').addEventListener('click', close);
   // Escape closes the dialog; while the photo is being placed, it goes back to the dialog instead.
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || save.disabled) return;
+    if (e.key !== 'Escape' || busy) return;
     if (!placing.hidden) stopPlacing();
     else if (!form.hidden) close();
   });
@@ -264,9 +315,11 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     if (!chosen) return say('Choose a photo first.', true);
     if (!position) return say('Place the photo first: use "Move on the map".', true);
     if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
+    if (issues && ambiguous && !issue.value) return say('Choose the work item the photo belongs to.', true);
     if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);
     const issueKey = issues ? issue.value : undefined;
-    save.disabled = true;
+    busy = true;
+    updateSave();
     save.classList.add('busy');
     try {
       say('Uploading the photo to the work item…');
@@ -281,7 +334,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     } catch (e) {
       say(`Not added: ${e?.message ?? e}`, true);
     } finally {
-      save.disabled = false;
+      busy = false;
+      updateSave();
       save.classList.remove('busy');
     }
   });

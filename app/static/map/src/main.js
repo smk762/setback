@@ -8,11 +8,12 @@ import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { KIND_LABEL, photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { describe } from '../../../src/geo/checks.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
+import { dispatchChecklist, kindToClear } from '../../../src/geo/dispatch.js';
 import { clearanceLine, findingRef, photoClears, withNames } from '../../../src/geo/clearance.js';
 
 const localNamed = (findings) => withNames(findings, new Map([['local', 'Local Planner']])); // local runs have one stand-in planner
 import { measureShape, measureText } from '../../../src/geo/measure.js';
-import { sequenceNotes } from '../../../src/geo/sequence.js';
+import { sequenceNotes, sequenceOf } from '../../../src/geo/sequence.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -124,7 +125,8 @@ async function api(name, payload) {
     // ?waits=LOCAL-5 stands in for an open "is blocked by" link, so the panel's sequence line can be seen locally.
     const waits = new URLSearchParams(location.search).get('waits');
     const job = localJob.read();
-    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: job && { ...job, findings: localNamed(job.findings) }, sequence: waits ? sequenceNotes('LOCAL-ISSUE', { waitsFor: [{ key: waits, status: 'To Do' }] }) : [] };
+    const s = { waitsFor: waits ? [{ key: waits, status: 'To Do' }] : [], loop: [], done: [] };
+    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: job && { ...job, findings: localNamed(job.findings) }, sequence: sequenceNotes('LOCAL-ISSUE', s), waits: s };
   }
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
   // Local stand-in for re-checking saved jobs against the layers as they are now.
@@ -171,7 +173,12 @@ async function api(name, payload) {
     localJobs.write(localJobs.read().filter((j) => !gone.has(j.key)));
     return { deleted: gone.size, more: localJobs.read().some((j) => j.label === local.make.EXERCISE_LABEL) };
   }
-  if (name === 'listJobs') return localJobs.read().map((j) => ({ ...j, exercise: j.label === local.make.EXERCISE_LABEL, findings: localNamed(j.findings) }));
+  if (name === 'listJobs') {
+    // Local jobs keep the keys they wait for (from linkRegister); none is ever done here.
+    const jobs = localJobs.read();
+    const graph = new Map(jobs.map((j) => [j.key, (j.blockedBy ?? []).map((k) => ({ key: k, summary: jobs.find((o) => o.key === k)?.summary ?? '', status: 'To Do', done: false }))]));
+    return jobs.map((j) => ({ ...j, exercise: j.label === local.make.EXERCISE_LABEL, findings: localNamed(j.findings), sequence: { ...sequenceOf(j.key, graph), done: [] } }));
+  }
   if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
@@ -195,6 +202,12 @@ async function api(name, payload) {
   }
   if (name === 'linkRegister') {
     const links = readLocal(payload).items.flatMap((item) => item.waitsFor.map((ref) => [payload.keys[ref], payload.keys[item.ref]])).filter(([a, b]) => a && b);
+    const jobs = localJobs.read();
+    for (const [blocker, waiting] of links) {
+      const job = jobs.find((j) => j.key === waiting);
+      if (job) job.blockedBy = [...new Set([...(job.blockedBy ?? []), blocker])];
+    }
+    localJobs.write(jobs);
     return { links: links.length, linksFailed: 0 };
   }
   if (name === 'saveJob') {
@@ -692,16 +705,79 @@ const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evid
 // On a saved work item, in office view, a block carries its clearance controls: accept a field photo as
 // evidence, or withdraw. The same controls are on the job card of the project map.
 let shownFindings = null;
-// The order of work: what this work item waits for ("is blocked by" links), as the dispatch gate reads it.
-function showSequence(notes) {
-  const el = document.getElementById('sequence');
-  el.textContent = (notes ?? []).join(' ');
-  el.hidden = !el.textContent;
-  spike.sequence = el.textContent;
+// The order of work: what this work item waits for ("is blocked by" links), as the dispatch gate reads it. It is
+// shown in the "To dispatch" checklist at the top of the panel.
+let panelWaits = null;
+function showSequence(r) {
+  panelWaits = r?.waits ?? null;
+  spike.sequence = (r?.sequence ?? []).join(' ');
+  showPanelChecklist();
+}
+const layersById = () => new Map(layers.map((l) => [l.id, l]));
+const photosOf = (key) => photosLayer.features.filter((f) => f.properties.workItem === key).map((f) => ({ kind: f.properties.kind }));
+
+/**
+ * The "To dispatch" checklist (dispatch.js): one line per hold with its way out, ticked when it no longer holds.
+ * `clear(n)` opens the clearance of finding n where it is shown; `open(key)` opens a work item the job waits for.
+ */
+function checklistBox(checklist, { clear = null, open = null } = {}) {
+  const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+  const box = make('div', '', `dispatch-list ${checklist.holds ? 'held' : 'ready'}`);
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'To dispatch');
+  const head = make('p', '', 'summary');
+  head.append(make('b', 'To dispatch'), ` ${checklist.summary}`);
+  box.append(head);
+  const list = make('ul');
+  for (const item of checklist.items) {
+    const li = make('li', '', item.done === true ? 'done' : item.done === false ? 'open' : 'note');
+    // The mark is drawn by the stylesheet; screen readers get the word.
+    li.append(make('span', item.done === true ? 'Done:' : item.done === false ? 'To do:' : 'Note:', 'mark'));
+    const body = make('div');
+    if (item.key && open) {
+      const link = make('button', item.text, 'link');
+      link.type = 'button';
+      link.title = `Open ${item.key}`;
+      link.addEventListener('click', () => open(item.key));
+      body.append(link);
+    } else body.append(make('b', item.text));
+    if (item.way) body.append(make('div', item.way, 'way'));
+    if (item.action === 'clear' && clear) {
+      const go = make('button', 'Review the photo…');
+      go.type = 'button';
+      go.addEventListener('click', () => clear(item.finding));
+      body.append(go);
+    }
+    li.append(body);
+    list.append(li);
+  }
+  if (checklist.items.length) box.append(list);
+  return box;
+}
+// Open the clearance of finding n in a list of findings: its "Accept as cleared…" step, brought into view.
+function openClearance(listEl, n) {
+  const li = listEl.children[n];
+  const start = [...(li?.querySelectorAll('.clearance button') ?? [])].find((b) => /^Accept as cleared/.test(b.textContent));
+  start?.click();
+  (li?.querySelector('.clearance') ?? li)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  li?.querySelector('.clearance input[type=radio]:checked, .clearance button')?.focus({ preventScroll: true });
+}
+function showPanelChecklist() {
+  const el = document.getElementById('dispatch-list');
+  if (!onIssue) { el.replaceChildren(); spike.checklist = null; return; }
+  const checklist = dispatchChecklist({
+    located: shapes.size > 0, findings: shapes.size ? (shownFindings ?? []) : [], layers: layersById(), photos: photosOf(itemKey), sequence: panelWaits, key: itemKey ?? 'This work item',
+  });
+  const canClear = !fieldView && Boolean(itemKey);
+  el.replaceChildren(checklistBox(checklist, {
+    clear: canClear ? (n) => openClearance(list, n) : null,
+    open: IN_FORGE ? (key) => openWorkItem({ key, url: `/browse/${key}` }) : null,
+  }));
+  spike.checklist = el.innerText;
 }
 async function afterClearance() {
   const r = await api('getJob');
-  showSequence(r?.sequence);
+  showSequence(r);
   show(r?.job?.findings ?? []);
   spike.cleared = (r?.job?.findings ?? []).filter((f) => f.cleared).length;
 }
@@ -730,6 +806,7 @@ function render(findings) {
     else if (f.cleared) li.append(Object.assign(document.createElement('div'), { className: 'signed', textContent: clearanceLine(normalCleared(f.cleared), when) }));
     list.append(li);
   }
+  showPanelChecklist();
 }
 
 let photoPick = null; // while a photo is being placed, map clicks set its position
@@ -1082,6 +1159,8 @@ async function syncNow() {
   spike.job = geometry;
   if (!shapes.size) {
     list.replaceChildren();
+    shownFindings = [];
+    showPanelChecklist();
     labelOwnJob();
     spike.findings = [];
     hint.hidden = false;
@@ -1469,8 +1548,14 @@ function showJobCard(job) {
   // The same sentence the agent and the MCP tool give for this job.
   const counts = { blockCount: findings.filter((f) => f.rule === 'block' && !f.cleared).length, warnCount: findings.filter((f) => f.rule === 'warn').length, clearedCount: findings.filter((f) => f.cleared).length };
   card.append(close, title, badges, make('p', dispatchVerdict(job.status, counts), `verdict ${job.status}`));
+  // What holds it, one line each with its way out.
+  const list = make('ul', '', 'findings');
+  const checklist = dispatchChecklist({ located: Boolean(job.geojson), findings, layers: layersById(), photos: photosOf(job.key), sequence: job.sequence, key: job.key });
+  card.append(checklistBox(checklist, {
+    clear: (n) => openClearance(list, n),
+    open: (key) => { const other = projectJobs.find((j) => j.key === key) ?? unplacedJobs.find((j) => j.key === key); openWorkItem(other ?? { key, url: job.url ? job.url.replace(/[^/]+$/, key) : null }); },
+  }));
   if (findings.length) {
-    const list = make('ul', '', 'findings');
     for (const f of findings) {
       const li = make('li', '', f.cleared ? 'cleared' : f.rule);
       li.append(make('div', `${f.cleared ? 'cleared block' : f.rule} · ${f.layerName}`, 'rule'), make('div', describe(f)));
@@ -1964,20 +2049,37 @@ function followCentre() {
   if (movedByApp) { movedByApp = false; return; }
   if (photoPick && fieldView) photoPick(map.getCenter().lng, map.getCenter().lat);
 }
+// A photo this close to more than one job's shape could belong to any of them: the person chooses.
+const PHOTO_NEAR_M = 30;
+// Metres from a position to the nearest part of a job's shape; 0 inside an area. Display only (see CLAUDE.md).
+function metresFrom(geojson, lon, lat) {
+  const point = turf.point([lon, lat]);
+  let best = Infinity;
+  for (const part of turf.flatten(geojson).features) {
+    const type = part.geometry.type;
+    if (type === 'Polygon' && turf.booleanPointInPolygon(point, part)) return 0;
+    const lines = type === 'Polygon' ? turf.flatten(turf.polygonToLine(part)).features : type === 'LineString' ? [part] : [];
+    for (const line of lines) best = Math.min(best, turf.pointToLineDistance(point, line, { units: 'meters' }));
+    if (type === 'Point') best = Math.min(best, map.distance([lat, lon], [part.geometry.coordinates[1], part.geometry.coordinates[0]]));
+  }
+  return best;
+}
 function startAddPhoto(project = false) {
   import('./photo-ui.js').then(({ setupAddPhoto }) => setupAddPhoto({
     api,
-    // On the project page: the jobs to choose from, and the one nearest a position (by its bounding box centre).
+    // On the project page: the jobs to choose from, those whose shape is within PHOTO_NEAR_M of a position, and the
+    // nearest one. Distances here only choose a work item; nothing measured is reported.
     issues: project ? () => projectJobs : null,
-    nearestIssue: project ? (lon, lat) => {
-      let best = null;
-      for (const job of projectJobs) {
-        const [w, s, e, n] = turf.bbox(job.geojson);
-        const d = map.distance([lat, lon], [(s + n) / 2, (w + e) / 2]);
-        if (!best || d < best.d) best = { d, key: job.key };
-      }
-      return best?.key ?? null;
+    issuesNear: project ? (lon, lat) => {
+      const by = projectJobs.filter((j) => j.geojson).map((j) => ({ key: j.key, d: metresFrom(j.geojson, lon, lat) })).sort((a, b) => a.d - b.d);
+      return { near: by.filter((j) => j.d <= PHOTO_NEAR_M).map((j) => j.key), nearest: by[0]?.key ?? null };
     } : null,
+    // The kind of photo an open block of the work item needs, so a crew does not send a Damage photo where an
+    // Assessment one is the evidence.
+    kindHint: (key) => {
+      const hint = kindToClear(project ? projectJobs.find((j) => j.key === key)?.findings : shownFindings, layersById());
+      return hint && { ...hint, key: project ? key : itemKey ?? 'This work item' };
+    },
     // The server's record becomes a pin at once; the page does not reload.
     onAdded: (record) => {
       const feature = photoFeature(record);
@@ -2032,7 +2134,7 @@ api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
     itemKey = r?.issueKey ?? null;
-    showSequence(r?.sequence);
+    showSequence(r);
     showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();

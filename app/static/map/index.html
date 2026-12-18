@@ -31,8 +31,10 @@
           <p id="photo-where" class="muted" role="status"></p>
           <button type="button" id="photo-move" hidden>Move on the map</button>
           <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
-          <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
-          <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select> <span id="photo-issue-text"></span></label>
+          <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The job at the photo's position is chosen for you; where several jobs are, you choose. Change it if the photo belongs to another.">i</span></span> <select id="photo-issue" aria-describedby="photo-issue-ask"></select> <span id="photo-issue-text"></span></label>
+          <p id="photo-issue-ask" role="status" hidden></p>
+          <label><span>Kind</span> <select id="photo-kind" aria-describedby="photo-kind-why"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
+          <p id="photo-kind-why" class="muted" hidden></p>
           <p id="photo-msg" class="muted" role="status"></p>
           <div class="controls">
             <button type="button" id="photo-save" class="primary">Add to map</button>
@@ -185,7 +187,7 @@
           <span id="status" class="muted"></span>
         </header>
         <p id="hint">Draw the job with the polygon, line or rectangle tool; a job can have several shapes. Double-click finishes a polygon or line, and the tool stays selected for the next shape. Right-click cancels a drawing or puts the tool down.</p>
-        <p id="sequence" role="status" hidden></p>
+        <div id="dispatch-list"></div>
         <ul id="findings"></ul>
         <div id="item-photos" hidden></div>
         <p id="saved" class="muted" role="status" hidden></p>
