@@ -18,25 +18,35 @@
         <button type="button" id="view-toggle" title="Field view is a simple map for crews on a phone. Office view has the tables, import, legend and drawing tools.">Office view</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
-      <section id="photo-form" hidden>
-        <input type="file" id="photo-file" accept="image/*" hidden />
-        <img id="photo-preview" alt="The chosen photo" />
-        <div class="fields">
+      <div id="photo-form" class="modal" role="dialog" aria-modal="true" aria-labelledby="photo-title" hidden>
+        <div class="card">
+          <button type="button" class="close" id="photo-close" aria-label="Close">×</button>
+          <h2 id="photo-title">Add a field photo</h2>
+          <input type="file" id="photo-file" accept="image/*" hidden />
+          <img id="photo-preview" alt="The chosen photo" />
           <div class="controls source">
             <button type="button" id="photo-choose">Choose a photo</button>
             <button type="button" id="photo-sample" title="Use the drawing that comes with the app. Its GPS tag places it on the exercise culvert.">Use the sample photo</button>
           </div>
           <p id="photo-where" class="muted" role="status"></p>
+          <button type="button" id="photo-move" hidden>Move on the map</button>
+          <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
+          <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
+          <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select> <span id="photo-issue-text"></span></label>
+          <p id="photo-msg" class="muted" role="status"></p>
           <div class="controls">
-            <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
-            <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
-            <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select></label>
             <button type="button" id="photo-save" class="primary">Add to map</button>
             <button type="button" id="photo-cancel">Cancel</button>
           </div>
-          <p id="photo-msg" class="muted" role="status"></p>
         </div>
-      </section>
+      </div>
+      <div id="photo-placing" hidden>
+        <span id="photo-placing-text"></span>
+        <span class="actions">
+          <button type="button" id="photo-place-done" class="primary">Use this place</button>
+          <button type="button" id="photo-place-back">Back to the photo</button>
+        </span>
+      </div>
       <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
         <div class="card wide">
           <button type="button" class="close" id="data-close" aria-label="Close">×</button>

@@ -74,8 +74,11 @@ async function upload(blob, fileName, issueKey) {
 }
 
 /**
- * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
+ * The "Add photo" dialog. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
+ * The dialog covers the map, so the position is set in a step of its own: "Move on the map" puts the dialog away
+ * and a bar on the map says what to do; a click on the map (office view), or "Use this place" under the fixed pin
+ * (field view), brings the dialog back.
  */
 export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
   const open = document.getElementById('photo-open');
@@ -90,14 +93,21 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   // On the project page the form also asks which work item the photo belongs to, starting with the nearest job.
   const issueField = document.getElementById('photo-issue-field');
   const issue = document.getElementById('photo-issue');
+  // A dropdown cuts a long summary off at its own width: the chosen work item is also written out in full under it.
+  const issueText = document.getElementById('photo-issue-text');
+  const showIssue = () => {
+    const job = issues?.().find((j) => j.key === issue.value);
+    issueText.textContent = job ? `${job.key} · ${String(job.summary ?? '').trim()}` : '';
+  };
   let issueChosenByHand = false;
-  issue.addEventListener('change', () => { issueChosenByHand = true; });
+  issue.addEventListener('change', () => { issueChosenByHand = true; showIssue(); });
   const listIssues = () => {
     if (!issues) return;
     issueField.hidden = false;
     const keep = issue.value;
-    issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').slice(0, 60)}` })));
+    issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').trim()}` })));
     if (keep) issue.value = keep;
+    showIssue();
   };
   open.hidden = false;
   // The kind is a dropdown in the office view and a row of big buttons in the field view; both set the same value.
@@ -124,19 +134,49 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   const setPosition = (lon, lat, from) => {
     position = { lon, lat, from };
     const how = from === 'photo' ? "from the photo's GPS tag" : 'placed on the map';
-    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. ${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map to move it.'}`;
+    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}.`;
     where.className = 'muted';
+    move.hidden = false;
     showAt([lon, lat]);
     if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
+    showIssue();
   };
-  const close = () => {
+
+  // Placing the photo on the map: the dialog steps aside and the bar on the map says what to do.
+  const move = document.getElementById('photo-move');
+  const placing = document.getElementById('photo-placing');
+  const placingText = document.getElementById('photo-placing-text');
+  const placeDone = document.getElementById('photo-place-done');
+  const startPlacing = (why = '') => {
     form.hidden = true;
+    placing.hidden = false;
+    placeDone.hidden = !fieldView();
+    placingText.textContent = `${why}${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.'}`;
+    (fieldView() ? placeDone : document.getElementById('photo-place-back')).focus();
+  };
+  const stopPlacing = () => {
+    if (placing.hidden) return;
+    placing.hidden = true;
+    form.hidden = false;
+    move.focus();
+  };
+  move.addEventListener('click', () => startPlacing());
+  placeDone.addEventListener('click', stopPlacing);
+  document.getElementById('photo-place-back').addEventListener('click', stopPlacing);
+
+  let returnTo = open;
+  const close = () => {
+    const wasOpen = !form.hidden || !placing.hidden;
+    form.hidden = true;
+    placing.hidden = true;
+    move.hidden = true;
     pickOnMap(null);
     chosen = position = null;
     file.value = '';
     caption.value = '';
     preview.removeAttribute('src');
     showAt(null);
+    if (wasOpen && returnTo?.isConnected && returnTo.offsetParent !== null) returnTo.focus();
   };
 
   // A photo is always chosen from the device's files; there is no camera button. (A phone's own file chooser may
@@ -146,17 +186,27 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   document.getElementById('photo-choose').addEventListener('click', pick);
   // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
   open.addEventListener('click', () => {
-    if (!form.hidden) return close();
+    if (!form.hidden || !placing.hidden) return close();
+    returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : open;
     form.hidden = false;
     say('');
     listIssues();
     issueChosenByHand = false;
     where.textContent = 'Choose a photo first.';
-    // The file chooser opens straight away; on a phone the form is also brought into view for when it closes.
-    if (phone() || fieldView()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    where.className = 'muted';
+    document.getElementById('photo-choose').focus();
+    // The file chooser opens straight away; on a phone the dialog is also brought into view for when it closes.
+    if (phone() || fieldView()) form.querySelector('.card').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     pick();
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
+  document.getElementById('photo-close').addEventListener('click', close);
+  // Escape closes the dialog; while the photo is being placed, it goes back to the dialog instead.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || save.disabled) return;
+    if (!placing.hidden) stopPlacing();
+    else if (!form.hidden) close();
+  });
 
   const sample = document.getElementById('photo-sample');
   sample.addEventListener('click', async () => {
@@ -179,10 +229,14 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     chosen = { file: picked, exif };
     preview.src = URL.createObjectURL(picked);
     position = null;
+    move.hidden = true;
     pickOnMap((lon, lat) => {
+      // Only while placing: the dialog is put away and the map is the person's to move or click.
+      if (placing.hidden) return;
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
+      if (!fieldView()) stopPlacing(); // a click is the answer; under the fixed pin, "Use this place" is
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
@@ -192,10 +246,15 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       const [lon, lat] = mapCentre();
       setPosition(lon, lat, 'map');
     } else {
+      // No position to start from: straight to the map, which says why.
+      const why = exif.lon != null
+        ? "The photo's GPS position is outside the area this map covers. "
+        : 'This photo has no GPS position (phone browsers often remove it). ';
       where.className = 'bad';
-      where.textContent = exif.lon != null
-        ? "The photo's GPS position is outside the area this map covers. Tap the map where it was taken."
-        : 'This photo has no GPS position (phone browsers often remove it). Tap the map where it was taken.';
+      where.textContent = `${why}Use "Move on the map" to place it.`;
+      move.hidden = false;
+      say('');
+      return startPlacing(why);
     }
     say('');
     caption.focus();
@@ -203,7 +262,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
 
   save.addEventListener('click', async () => {
     if (!chosen) return say('Choose a photo first.', true);
-    if (!position) return say('Click the map where the photo was taken.', true);
+    if (!position) return say('Place the photo first: use "Move on the map".', true);
     if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
     if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);
     const issueKey = issues ? issue.value : undefined;

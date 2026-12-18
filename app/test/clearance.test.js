@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
-import { DECISION_PERMISSIONS, carryClearances, clearFinding, clearanceLine, decisionRefusal, clearedCount, findingRef, howToClear, openBlocks, sameFindings, signerIds, unclearFinding, withNames } from '../src/geo/clearance.js';
+import { DECISION_PERMISSIONS, carryClearances, clearFinding, clearanceLine, decisionRefusal, clearedCount, findingRef, howToClear, openBlocks, photoClears, sameFindings, signerIds, unclearFinding, withNames } from '../src/geo/clearance.js';
 import { jobProperty, jobStatus } from '../src/geo/job-record.js';
 import { dispatchVerdict, gateDecision } from '../src/geo/gate.js';
 import { demoLayers } from '../src/geo/layers/index.js';
@@ -141,4 +141,17 @@ test('a decision is refused before anything is posted unless Jira says the user 
   assert.match(decisionRefusal({ EDIT_ISSUES: may(true), ADD_COMMENTS: may(false) }, 'WORKS-1'), /permission to comment on WORKS-1/);
   assert.match(decisionRefusal({ EDIT_ISSUES: may(true) }, 'WORKS-1'), /comment/); // a permission Jira did not answer counts as no
   assert.match(decisionRefusal(undefined, 'WORKS-1'), /Edit issues/);
+});
+
+test('a new photo: an Assessment photo can clear the trees block; another kind is told the kind it needs', () => {
+  const second = { ...trees, featureName: 'Exercise fire-damaged trees: summit road' };
+  const findings = [trees, second, cordon, consult];
+  assert.deepEqual(photoClears(findings, 'assessment', layers), { ready: [{ layerName: trees.layerName }], otherKind: [] });
+  assert.deepEqual(photoClears(findings, 'damage', layers), { ready: [], otherKind: [{ layerName: trees.layerName, clearKind: 'assessment' }] });
+  // A block already cleared, a cordon and a consult area give nothing to say.
+  assert.deepEqual(photoClears([{ ...trees, cleared: signed }, cordon, consult], 'assessment', layers), { ready: [], otherKind: [] });
+  assert.deepEqual(photoClears(undefined, 'assessment', layers), { ready: [], otherKind: [] });
+  // A clearable layer that names no kind takes a photo of any kind.
+  const anyKind = new Map([['x', { id: 'x', clearable: true }]]);
+  assert.deepEqual(photoClears([{ rule: 'block', layerId: 'x', layerName: 'X' }], 'other', anyKind), { ready: [{ layerName: 'X' }], otherKind: [] });
 });
