@@ -396,8 +396,13 @@ async function sequenceFor(idOrKey, request) {
     graph.set(k, blockers);
     for (const b of blockers) if (!b.done && !graph.has(b.key)) queue.push(b.key);
   }
-  return { key: root.key, ...sequenceOf(root.key, graph) };
+  return { key: root.key, ...sequenceOf(root.key, graph), done: graph.get(root.key).filter((b) => b.done) };
 }
+// The sequence as the "To dispatch" checklist reads it (dispatch.js): key and workflow status of each work item.
+const sequenceView = (s) => {
+  const brief = (list) => (list ?? []).map((b) => ({ key: b.key, summary: b.summary, status: b.status }));
+  return { waitsFor: brief(s.waitsFor), loop: brief(s.loop), done: brief(s.done) };
+};
 const asUserJira = (path, options) => forgeApi.asUser().requestJira(path, options);
 const asAppJira = (path, options) => forgeApi.asApp().requestJira(path, options);
 
@@ -406,8 +411,9 @@ const namedJob = async (record) => (record ? { ...record, findings: await namedF
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
   // The sequence is advice on the panel; if the links cannot be read the panel still loads.
-  const sequence = id ? await sequenceFor(id, asUserJira).then((s) => sequenceNotes(s.key, s), () => []) : [];
-  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? await namedJob(await kvs.get(storageKey(id))) : null, sequence };
+  const s = id ? await sequenceFor(id, asUserJira).catch(() => null) : null;
+  const sequence = s ? sequenceNotes(s.key, s) : [];
+  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? await namedJob(await kvs.get(storageKey(id))) : null, sequence, waits: s ? sequenceView(s) : null };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
@@ -724,11 +730,14 @@ resolver.define('listJobs', async ({ context }) => {
   // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
   // those come back with no geojson and status "unplaced", so the table can say a location is needed.
   const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
-  const found = await searchIssues({ jql, fields: 'summary,status,duedate,labels', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, MAX_LISTED_JOBS);
+  const found = await searchIssues({ jql, fields: 'summary,status,duedate,labels,issuelinks', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, MAX_LISTED_JOBS);
   if (!found.ok) throw new Error(`Jira could not list the jobs (HTTP ${found.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
   const issues = found.issues.filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
   const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY]?.findings)))]);
+  // The order of work for each job's card, from the links read with the list. A loop is found among the listed
+  // jobs only; the dispatch gate reads the links afresh when the job is dispatched.
+  const graph = new Map(found.issues.map((i) => [i.key, blockersOf(i)]));
   return issues
     .map((i) => {
       const job = i.properties[JOB_PROPERTY_KEY]?.geojson ? i.properties[JOB_PROPERTY_KEY] : { status: 'unplaced', findingsTotal: 0, findings: [], geojson: null };
@@ -745,6 +754,7 @@ resolver.define('listJobs', async ({ context }) => {
         risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null,
         ref: i.properties[REGISTER_PROPERTY_KEY]?.ref ?? null,
         geojson: job.geojson,
+        sequence: sequenceView({ ...sequenceOf(i.key, graph), done: graph.get(i.key).filter((b) => b.done) }),
       };
     });
 });
