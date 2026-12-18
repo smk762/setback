@@ -2,7 +2,7 @@
 // exporting the photo layer as GeoJSON.
 // In Jira the picture is uploaded to the work item, and read back, as the signed-in user through the Forge
 // bridge. Local runs keep small copies in localStorage so the same screens can be exercised.
-import sampleUrl from '../../../demo/exercise-photo-culvert.jpg?url'; // a drawing with a GPS tag, for trying the app with no photo to hand
+import sampleUrl from '../../../demo/exercise-photo-tree.jpg?url'; // our own photo with an exercise GPS tag, for trying the app with no photo to hand
 import { readExif, KIND_LABEL, PHOTO_KINDS } from '../../../src/geo/photos.js';
 
 const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
@@ -265,8 +265,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     try {
       const res = await fetch(sampleUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await usePhoto(new File([await res.blob()], 'exercise-photo-culvert.jpg', { type: 'image/jpeg' }));
-      if (!caption.value) caption.value = 'Exercise: culvert blocked by debris';
+      await usePhoto(new File([await res.blob()], 'exercise-photo-tree.jpg', { type: 'image/jpeg' }));
+      if (!caption.value) caption.value = 'Exercise: fire-damaged trees assessed along the western track';
     } catch (e) {
       say(`The sample photo could not be loaded: ${e?.message ?? e}`, true);
     } finally {

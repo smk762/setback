@@ -792,9 +792,14 @@ const projectDialog = { shown: await pp.locator('#photo-form').isVisible() };
 await pp.keyboard.press('Escape');
 Object.assign(projectDialog, await pp.evaluate(() => ({ closed: document.getElementById('photo-form').hidden, focusBack: document.activeElement?.id })));
 await pp.click('#photo-open');
-await pp.setInputFiles('#photo-file', new URL('../demo/exercise-photo-culvert.jpg', import.meta.url).pathname);
+await pp.setInputFiles('#photo-file', new URL('../demo/exercise-photo-tree.jpg', import.meta.url).pathname);
 await pp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
-imp.photo = { where: await pp.locator('#photo-where').textContent(), issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count(), dialog: projectDialog };
+// The sample photo's GPS tag is on the Western Walking Track. The bundled exercise has one job there; this
+// 27-row register has two (hazard trees and steps), so the dialog asks, and the hazard tree job is chosen.
+const sampleAsk = await pp.locator('#photo-issue-ask').isVisible().catch(() => false) ? await pp.locator('#photo-issue-ask').textContent() : null;
+const treeJob = await pp.locator('#photo-issue option', { hasText: 'Western Walking Track: Keep' }).first().getAttribute('value');
+await pp.selectOption('#photo-issue', treeJob);
+imp.photo = { where: await pp.locator('#photo-where').textContent(), ask: sampleAsk, issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count(), dialog: projectDialog };
 // The chosen work item's key and summary are written out in full, wrapping inside the dialog. The longest summary is
 // chosen to make the point.
 imp.photo.fullText = await pp.evaluate(() => {
@@ -812,7 +817,7 @@ imp.photo.fullText = await pp.evaluate(() => {
   return out;
 });
 await pp.screenshot({ path: shot.replace(/\.png$/, '-project-add-photo.png') });
-await pp.fill('#photo-caption', 'Culvert inlet half blocked');
+await pp.fill('#photo-caption', 'Hazard trees assessed along the track');
 await pp.click('#photo-save');
 await pp.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
 imp.photo.pins = await pp.locator('.photo-pin').count();
@@ -1237,12 +1242,12 @@ const checks = {
   'layout: Jobs table jumps to the table, and the map has a gutter on each side': imp.jump?.tableTop < 700 && imp.jump.gutter >= 20,
   'jobs table: the trash can asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.asks === 'Delete LOCAL-27' && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
   'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
-  'photo (project page): the sample JPEG is placed from its GPS tag and the nearest job is offered': /35\.25507, 149\.17587 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
+  'photo (project page): the sample JPEG is placed from its GPS tag; where two jobs meet the dialog asks, and one is chosen': /35\.25341, 149\.16814 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /2 jobs are here/.test(imp.photo.ask ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
   'photo (project page): Escape closes the dialog and returns focus to Add photo': imp.photo?.dialog?.shown && imp.photo.dialog.closed && imp.photo.dialog.focusBack === 'photo-open',
   'photo (project page): the chosen work item is written out in full, wrapping inside the dialog': imp.photo?.fullText?.visible && imp.photo.fullText.text === imp.photo.fullText.option && imp.photo.fullText.option.length > 60 && imp.photo.fullText.inside && imp.photo.fullText.unclipped,
   'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
   'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
-  'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
+  'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Hazard trees assessed along the track/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Hazard trees assessed along the track' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
   'jobs table: the photos column shows the job\'s first photo as a 40 px picture, with no badge for one photo': imp.photo?.thumb?.pictured && imp.photo.thumb.imgs === 1 && imp.photo.thumb.loaded && imp.photo.thumb.w === 40 && !imp.photo.thumb.badgeShown,
   'arrival: a photo added elsewhere appears on the open office map without a reload': imp.arrival?.found === 1 && imp.arrival.freshPins === 1 && imp.arrival.noReload === true && imp.arrival.again === 0,
   'arrival: the map says what arrived, the photos table marks the row, and the job counts it': /New photo on LOCAL-12: Culvert inlet from the field/.test(imp.arrival?.note ?? '') && /Crew Two/.test(imp.arrival.row) && imp.arrival.jobCount === '1',
