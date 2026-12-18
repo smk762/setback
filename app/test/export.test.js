@@ -10,7 +10,7 @@ const fc = (...geoms) => ({ type: 'FeatureCollection', features: geoms.map((geom
 const jobs = [
   {
     key: 'KAN-5', summary: 'Western Walking Track: clear fallen trees', url: 'https://example.test/browse/KAN-5',
-    status: 'blocked', risk: 'High', workflowStatus: 'To Do', dueDate: '2027-01-01', ref: 'R02', findingsTotal: 3,
+    status: 'blocked', risk: 'High', workflowStatus: 'To Do', dueDate: '2027-01-01', ref: 'R02', findingsTotal: 3, geometryToleranceM: 5,
     findings: [
       { rule: 'block', kind: 'intersects', layerName: 'Tree fall hazard', featureName: 'Zone 3', overlapM2: 1250, cleared: { by: 'x' } },
       { rule: 'warn', kind: 'setback', layerName: 'Historic heritage', featureName: 'Old hut', distanceM: 42, bufferM: 50 },
@@ -38,11 +38,13 @@ test('jobsCollection writes one feature per part, with the job attributes flat',
   assert.equal(a.properties.register_ref, 'R02');
   assert.equal(a.properties.findings, 3);
   assert.deepEqual([a.properties.part, a.properties.parts, b.properties.part], [1, 2, 2]);
+  assert.equal(a.properties.simplified_m, 5); // the stored shape was simplified to fit, and the file says so
   assert.equal(a.properties.findings_text,
     'Tree fall hazard: 1,250 m² inside Zone 3 [block, cleared]; Historic heritage: 42 m from Old hut (setback 50 m) [warn]; and 1 more (open the work item)');
   assert.equal(c.properties.name, 'KAN-7');
   assert.equal(c.properties.check, 'Clear');
   assert.equal(c.properties.findings_text, '');
+  assert.equal(c.properties.simplified_m, null);
   for (const f of collection.features) for (const v of Object.values(f.properties)) assert.ok(v === null || typeof v !== 'object');
 });
 
