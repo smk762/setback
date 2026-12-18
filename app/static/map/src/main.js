@@ -1818,6 +1818,17 @@ async function startProjectPage() {
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }
   if (due) recheckJobs();
+  // The list comes from Jira's search, which can trail a change made a moment ago (a transition, a clearance on
+  // the work item): read it again a few seconds after the page opens, and whenever the page is looked at again.
+  let lastRead = Date.now();
+  const readAgain = () => {
+    if (Date.now() - lastRead < 10_000) return;
+    lastRead = Date.now();
+    showProjectJobs({ keepView: true }).catch(() => {});
+  };
+  setTimeout(() => { lastRead = 0; readAgain(); }, 5_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) readAgain(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) readAgain(); });
 }
 
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
