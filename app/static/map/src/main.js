@@ -1498,11 +1498,20 @@ for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
 // The empty Jobs panel's buttons do what the bar's do; the exercise counts up on the bar's button.
 document.getElementById('jobs-exercise').addEventListener('click', () => document.getElementById('exercise-load').click());
 document.getElementById('jobs-import').addEventListener('click', () => document.getElementById('reg-open').click());
+// The filter box over the jobs table: rows whose key, summary, check, risk or workflow status contain the text.
+const jobsFilter = document.getElementById('jobs-filter');
+const filterText = () => jobsFilter.value.trim().toLowerCase();
+const matchesFilter = (j) => {
+  const q = filterText();
+  return !q || [j.key, j.summary, STATUS_WORD[j.status] ?? j.status, j.risk, j.workflowStatus].join(' ').toLowerCase().includes(q);
+};
+jobsFilter.addEventListener('input', () => listJobsUnderMap());
 function listJobsUnderMap() {
   const section = document.getElementById('jobs');
   const value = SORT_VALUE[jobSort.by];
-  const shown = projectJobs
-    .filter((j) => !hiddenStatuses.has(j.status))
+  const visible = projectJobs.filter((j) => !hiddenStatuses.has(j.status));
+  const shown = visible
+    .filter(matchesFilter)
     .sort((a, b) => {
       const [x, y] = [value(a), value(b)];
       return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
@@ -1515,13 +1524,16 @@ function listJobsUnderMap() {
   const any = projectJobs.length + unplacedJobs.length > 0;
   document.getElementById('jobs-empty').hidden = any;
   document.getElementById('jobs-table').hidden = !any;
+  jobsFilter.hidden = !any;
   for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
+  const unplacedShown = unplacedJobs.filter(matchesFilter);
+  const hiddenNote = visible.length < projectJobs.length ? '; the rest are unticked in the legend' : '';
   document.getElementById('jobs-title').textContent = !any ? 'Jobs on the map' :
-    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}; the rest are unticked in the legend` : ''})`
-    + (unplacedJobs.length ? `, ${unplacedJobs.length} without a location` : '');
+    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}${filterText() ? ' match the filter' : ''}${hiddenNote}` : ''})`
+    + (unplacedJobs.length ? `, ${filterText() ? `${unplacedShown.length} of ` : ''}${unplacedJobs.length} without a location` : '');
   const cell = (text, cls) => Object.assign(document.createElement('td'), { textContent: text ?? '–', className: cls ?? '' });
   // Work items with no location come first: they cannot be dispatched until one is drawn.
-  document.getElementById('jobs-rows').replaceChildren(...[...unplacedJobs, ...shown].map((job) => {
+  document.getElementById('jobs-rows').replaceChildren(...[...unplacedShown, ...shown].map((job) => {
     const row = document.createElement('tr');
     row.tabIndex = 0;
     row.title = 'Show this job on the map';
