@@ -118,7 +118,16 @@ await page.click('#saved button');
 await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
 offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
-await page.evaluate(() => { document.getElementById('photo-form').hidden = false; });
+// Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
+await page.click('#photo-open');
+const photoDialog = await page.evaluate(() => {
+  const form = document.getElementById('photo-form');
+  return { role: form.getAttribute('role'), modal: form.getAttribute('aria-modal'), title: document.getElementById(form.getAttribute('aria-labelledby'))?.textContent,
+    shown: form.checkVisibility(), focusIn: form.contains(document.activeElement), close: Boolean(document.querySelector('#photo-form .close')) };
+});
+await page.keyboard.press('Escape');
+Object.assign(photoDialog, await page.evaluate(() => ({ closed: document.getElementById('photo-form').hidden, focusBack: document.activeElement?.id })));
+await page.click('#photo-open');
 await page.click('#photo-sample');
 await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 const samplePhoto = await page.locator('#photo-where').textContent();
@@ -126,8 +135,8 @@ await page.click('#photo-cancel');
 // Field photo from a work item: the position comes from the photo's GPS tag, the photo gets a camera pin,
 // its picture opens from the pin, it exports as GeoJSON, and it can be taken off the map.
 const { jpegWithExif } = await import('./exif-segment.mjs');
+await page.click('#photo-open'); // the button opens the dialog, with the file chooser
 await page.setInputFiles('#photo-file', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif()) });
-await page.evaluate(() => { document.getElementById('photo-form').hidden = false; }); // the button opens it, with the file chooser
 // Wait for this photo's own position: the sample photo's "GPS tag" line may still be showing until it is read.
 await page.waitForFunction(() => /35\.25833/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 const photo = { where: await page.locator('#photo-where').textContent(), openShown: await page.locator('#photo-open').isVisible() };
@@ -175,6 +184,20 @@ const panelClear = {};
 panelClear.sequence = await cp.locator('#sequence').innerText().catch(() => null);
 await cp.waitForSelector('#findings .clearance button', { timeout: 5000 }).catch(() => {});
 panelClear.before = await cp.locator('#findings').innerText().catch(() => '');
+// A photo added to a work item with a clearable block says what comes next: the kind it needs, or who clears it.
+const addSample = async (kindValue) => {
+  await cp.click('#photo-open');
+  await cp.click('#photo-sample');
+  await cp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
+  await cp.fill('#photo-caption', `Sample, ${kindValue}`);
+  await cp.selectOption('#photo-kind', kindValue);
+  await cp.evaluate(() => { window.__spike.photoNext = null; });
+  await cp.click('#photo-save');
+  await cp.waitForFunction(() => window.__spike.photoNext != null, null, { timeout: 5000 }).catch(() => {});
+  return cp.locator('#map-note').textContent();
+};
+panelClear.wrongKind = await addSample('damage');
+panelClear.rightKind = await addSample('assessment');
 await cp.locator('#findings .clearance button', { hasText: 'Accept as cleared' }).click().catch(() => {});
 await cp.locator('#findings .clearance button.primary').click().catch(() => {});
 await cp.waitForSelector('#findings li.cleared', { timeout: 5000 }).catch(() => {});
@@ -247,11 +270,18 @@ await phone.waitForFunction(() => /placed on the map/.test(document.getElementBy
 field.atStart = await phone.locator('#photo-where').textContent();
 field.startCentre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
 field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
+field.dialog0 = await phone.evaluate(() => ({ shown: document.getElementById('photo-form').checkVisibility(), role: document.getElementById('photo-form').getAttribute('role') }));
 await phone.waitForTimeout(700); // let the map settle on the starting position
+// The dialog covers the map: "Move on the map" puts it away, and "Use this place" brings it back.
+await phone.tap('#photo-move');
+field.placing = await phone.evaluate(() => ({ formHidden: document.getElementById('photo-form').hidden, bar: document.getElementById('photo-placing').checkVisibility(), text: document.getElementById('photo-placing').innerText }));
 await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
 await phone.waitForFunction((was) => !document.getElementById('photo-where').textContent.startsWith(was), field.startCentre, { timeout: 4000 }).catch(() => {});
 field.afterMove = await phone.locator('#photo-where').textContent();
 field.centre = await phone.evaluate(() => { const c = window.__spike.map.getCenter(); return `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`; });
+await phone.screenshot({ path: shot.replace(/\.png$/, '-field-place-photo.png'), fullPage: true });
+await phone.tap('#photo-place-done');
+field.back = await phone.evaluate(() => ({ form: document.getElementById('photo-form').checkVisibility(), bar: document.getElementById('photo-placing').hidden }));
 await phone.locator('#photo-kinds button', { hasText: 'Hazard' }).tap();
 field.kind = await phone.locator('#photo-kind').inputValue();
 field.chip = await phone.locator('#photo-kinds button').first().boundingBox();
@@ -300,13 +330,18 @@ mobile.choose = await boxOf('#photo-choose');
 await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpegWithExif({ gps: false })) });
 await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 mobile.noGps = await phone.locator('#photo-where').textContent();
+mobile.placingAtOnce = await phone.evaluate(() => document.getElementById('photo-form').hidden && document.getElementById('photo-placing').checkVisibility());
 await phone.locator('#map').click({ position: { x: 200, y: 200 } }); // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
 await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
 mobile.where = await phone.locator('#photo-where').textContent();
 await phone.fill('#photo-caption', 'Sign down at the trailhead');
 mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
 mobile.save = await boxOf('#photo-save');
-mobile.formUnderMap = await phone.evaluate(() => document.getElementById('photo-form').getBoundingClientRect().top >= document.getElementById('map').getBoundingClientRect().bottom - 1);
+mobile.formDialog = await phone.evaluate(() => {
+  const form = document.getElementById('photo-form');
+  const card = form.querySelector('.card').getBoundingClientRect();
+  return form.getAttribute('role') === 'dialog' && form.checkVisibility() && card.left >= 0 && card.right <= window.innerWidth;
+});
 await phone.screenshot({ path: shot.replace(/\.png$/, '-phone-add-photo.png'), fullPage: true });
 await phone.tap('#photo-save');
 await phone.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
@@ -664,9 +699,30 @@ await pp.waitForTimeout(800);
 // Add photo from the project page with the sample geotagged JPEG: the nearest job is offered as its work item,
 // the picture shows from its pin, and "Delete photo" asks again before removing it.
 await pp.click('#photo-open');
+const projectDialog = { shown: await pp.locator('#photo-form').isVisible() };
+await pp.keyboard.press('Escape');
+Object.assign(projectDialog, await pp.evaluate(() => ({ closed: document.getElementById('photo-form').hidden, focusBack: document.activeElement?.id })));
+await pp.click('#photo-open');
 await pp.setInputFiles('#photo-file', new URL('../demo/exercise-photo-culvert.jpg', import.meta.url).pathname);
 await pp.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
-imp.photo = { where: await pp.locator('#photo-where').textContent(), issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count() };
+imp.photo = { where: await pp.locator('#photo-where').textContent(), issue: await pp.locator('#photo-issue').inputValue(), issues: await pp.locator('#photo-issue option').count(), dialog: projectDialog };
+// The chosen work item's key and summary are written out in full, wrapping inside the dialog. The longest summary is
+// chosen to make the point.
+imp.photo.fullText = await pp.evaluate(() => {
+  const select = document.getElementById('photo-issue');
+  const was = select.value;
+  const longest = [...select.options].sort((a, b) => b.textContent.length - a.textContent.length)[0];
+  select.value = longest.value;
+  select.dispatchEvent(new Event('change'));
+  const text = document.getElementById('photo-issue-text');
+  const card = document.querySelector('#photo-form .card').getBoundingClientRect();
+  const box = text.getBoundingClientRect();
+  const out = { option: longest.textContent, text: text.textContent, visible: text.checkVisibility(), inside: box.left >= card.left && box.right <= card.right, unclipped: text.scrollWidth <= text.clientWidth + 1, lines: Math.round(box.height / parseFloat(getComputedStyle(text).lineHeight || '20')) };
+  select.value = was;
+  select.dispatchEvent(new Event('change'));
+  return out;
+});
+await pp.screenshot({ path: shot.replace(/\.png$/, '-project-add-photo.png') });
 await pp.fill('#photo-caption', 'Culvert inlet half blocked');
 await pp.click('#photo-save');
 await pp.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
@@ -937,7 +993,7 @@ imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map i
 imp.errors = ppErrors.filter((e) => (NO_TILES ? !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e) : e !== 'TypeError: Failed to fetch'));
 imp.tileErrors = await pp.evaluate(() => window.__spike.tileErrors);
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -964,6 +1020,8 @@ const checks = {
   'job labels: the legend tick box turns them all off and on again': labels.off === 0 && labels.backOn === labels.on,
   're-check: every job is checked against the current layers and the stale one is corrected': new RegExp(`^Re-checked ${recheck.jobs} jobs against the current layers: 1 changed\\.`).test(recheck.msg ?? '') && recheck.stale === false,
   'clearance on the work item: the block offers "Accept as cleared" when a field photo is there': /Accept as cleared/.test(panelClear.before ?? ''),
+  'photo: added to a job with a Tree fall hazard block, the wrong kind is told the kind it needs': /^Photo added to LOCAL-ISSUE\. To clear the Tree fall hazard block, the photo's kind must be Assessment\.$/.test(panelClear.wrongKind ?? ''),
+  'photo: an Assessment photo says a planner can now clear the block, and how': /^Photo added to LOCAL-ISSUE\. A planner can now clear the Tree fall hazard block: use "Accept as cleared…" on the block below\.$/.test(panelClear.rightKind ?? ''),
   'work item map: the job carries its key as a label': panelClear.ownLabel?.length === 1 && panelClear.ownLabel[0] === 'LOCAL-ISSUE',
   'legend: a layer and the job labels switched off stay off after a reload': panelClear.kept?.layerOff === true && panelClear.kept?.labelsOff === true,
   'clearance on the work item: accepting signs the finding in place and offers Withdraw': /CLEARED BLOCK/i.test(panelClear.after ?? '') && /Cleared by Local Planner/.test(panelClear.after) && /Withdraw/.test(panelClear.after),
@@ -976,11 +1034,13 @@ const checks = {
   'photo: the work item shows its own photos beside the findings': photo.strip?.thumbs === 1 && /Photos from the field \(1\)/i.test(photo.strip.text) && /Burnt guardrail at the second bend/.test(photo.strip.text),
   'photo: the layer exports as GeoJSON points that reference the attachment': photo.exported?.length === 1 && photo.exported[0].at[0] === 149.17 && /^attachment:\d+$/.test(photo.exported[0].ref),
   'photo: Remove from map takes it off': photo.pinsAfterRemove === 0,
+  'photo: Add photo opens a titled dialog with a close button; focus moves into it, and Escape closes it and returns focus': photoDialog.role === 'dialog' && photoDialog.modal === 'true' && photoDialog.title === 'Add a field photo' && photoDialog.shown && photoDialog.focusIn && photoDialog.close && photoDialog.closed && photoDialog.focusBack === 'photo-open',
   'field view: a phone opens in it, with the map, Add photo, locate and enlarge, and nothing for the office': field.on && Object.values(field.shown).every(Boolean) && !Object.values(field.hidden).some(Boolean) && field.overflow <= 0,
   'field view: no bar; Add photo is a round camera button of at least 56 px on the map, bottom left, and the map is at least 600 px tall': field.bar === false && field.open?.height >= 56 && field.open.width === field.open.height && field.open.x < 40 && field.open.y > field.map.y + field.map.height / 2 && field.open.y + field.open.height < field.map.y + field.map.height && field.map.height >= 600,
   'field view: the switch to office view is an icon button of at least 44 px on the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y > field.map.y && field.labelsFar === true,
   'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
   'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
+  'field view: Add photo is a dialog; "Move on the map" puts it away and "Use this place" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
   'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
   'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
@@ -988,11 +1048,11 @@ const checks = {
   'field view: the way back is a highlighted button on the map and the words "Switch to office view" above it': field.toggleBlue === true && field.link === 'Switch to office view',
   'office view: a desktop screen stays in office view even when the frame starts narrow': narrowDesktop === false,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
-  'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
+  'phone: the legend starts folded, and Add photo opens a dialog that fits the screen': mobile.legendFolded === true && mobile.formDialog === true,
   'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
-  'phone: a photo without a GPS tag is placed by a tap on the map': /no GPS position/.test(mobile.noGps ?? '') && /placed on the map/.test(mobile.where ?? ''),
+  'phone: a photo without a GPS tag puts the dialog away, and a tap on the map places it and brings the dialog back': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? ''),
   'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,
@@ -1041,6 +1101,8 @@ const checks = {
   'jobs table: the trash can asks again, Keep backs out, and confirming removes the row': imp.del?.stillThere === 24 && imp.del.asks === 'Delete LOCAL-27' && imp.del.after === 23 && /LOCAL-27 was deleted/.test(imp.del.msg ?? ''),
   'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
   'photo (project page): the sample JPEG is placed from its GPS tag and the nearest job is offered': /35\.25507, 149\.17587 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
+  'photo (project page): Escape closes the dialog and returns focus to Add photo': imp.photo?.dialog?.shown && imp.photo.dialog.closed && imp.photo.dialog.focusBack === 'photo-open',
+  'photo (project page): the chosen work item is written out in full, wrapping inside the dialog': imp.photo?.fullText?.visible && imp.photo.fullText.text === imp.photo.fullText.option && imp.photo.fullText.option.length > 60 && imp.photo.fullText.inside && imp.photo.fullText.unclipped,
   'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
   'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
   'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Culvert inlet half blocked/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Culvert inlet half blocked' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',

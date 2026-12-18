@@ -86,6 +86,22 @@ export function buildIssue(item, { projectId, issueTypeId, label, registerName, 
 }
 
 /**
+ * The issue property that shows the app's work item panel on a new work item. Jira keeps a panel hidden until
+ * someone adds it with the Apps button, and stores that choice in this property; an imported job would
+ * otherwise open with no "Location & constraints" panel. The format is Jira's own and is not documented, so the
+ * import never depends on it: a wrong key or value only means the panel must be added by hand.
+ * Key: the module's extension ARI. Value: one entry per added panel.
+ */
+export function panelProperty({ appId, environmentId, moduleKey, now = Date.now(), id }) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(appId)) || !/^[0-9a-f-]{36}$/i.test(String(environmentId)) || !/^[a-z0-9-]+$/.test(String(moduleKey))) return null;
+  const entry = id ?? Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+  return {
+    key: `ari:cloud:ecosystem::extension/${appId}/${environmentId}/static/${moduleKey}`,
+    value: [{ added: now, id: entry, collapsed: false }],
+  };
+}
+
+/**
  * Turn the planner's choices into job geometry. `choices` maps a row ref to an asset id, or to null for
  * "place later"; a row with no entry takes its best candidate if that is exact or likely, otherwise nothing.
  * Asset ids are checked against the known assets: an unknown id is an error, never a silent skip.

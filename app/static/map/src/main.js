@@ -8,7 +8,7 @@ import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { KIND_LABEL, photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { describe } from '../../../src/geo/checks.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
-import { clearanceLine, findingRef, withNames } from '../../../src/geo/clearance.js';
+import { clearanceLine, findingRef, photoClears, withNames } from '../../../src/geo/clearance.js';
 
 const localNamed = (findings) => withNames(findings, new Map([['local', 'Local Planner']])); // local runs have one stand-in planner
 import { measureShape, measureText } from '../../../src/geo/measure.js';
@@ -949,7 +949,7 @@ map.addControl(new (L.Control.extend({
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
     // A button that replaced its own card is no longer on the page by now: that click was not on the map.
-    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, .photo-pin')) return; // a camera pin opens its own photo
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
@@ -1880,6 +1880,13 @@ async function startProjectPage() {
 const mapNote = Object.assign(document.createElement('div'), { id: 'map-note', hidden: true });
 mapNote.setAttribute('role', 'status');
 map.getContainer().append(mapNote);
+// The bar that says how to place a photo, while the Add photo dialog is put away (photo-ui.js).
+{
+  const placing = document.getElementById('photo-placing');
+  map.getContainer().append(placing);
+  L.DomEvent.disableClickPropagation(placing);
+  L.DomEvent.disableScrollPropagation(placing);
+}
 let noteTimer;
 function noteOnMap(text, ms = 5000, onClick = null) {
   mapNote.textContent = text;
@@ -1945,7 +1952,20 @@ function startAddPhoto(project = false) {
     onAdded: (record) => {
       const feature = photoFeature(record);
       addFieldPhoto(feature);
-      noteOnMap(`Photo added to ${record.issueKey}.`, 6000);
+      // The block a photo of this kind can clear stays until a person accepts it: the note says who and where.
+      const job = project ? projectJobs.find((j) => j.key === record.issueKey) : null;
+      const { ready, otherKind } = photoClears(project ? job?.findings : shownFindings, record.kind, new Map(layers.map((l) => [l.id, l])));
+      const names = (list) => list.map((l) => l.layerName).join(' and ');
+      const blocks = (list) => `${names(list)} block${list.length === 1 ? '' : 's'}`;
+      const where = !project ? `use "Accept as cleared…" on the block${fieldView ? ' in office view' : ' below'}`
+        : fieldView ? `in office view, select ${record.issueKey} on the map and use "Accept as cleared…" on its card`
+          : `press this note, or select ${record.issueKey} on the map, and use "Accept as cleared…" on its card`;
+      const next = ready.length ? ` A planner can now clear the ${blocks(ready)}: ${where}.`
+        : otherKind.length ? ` To clear the ${blocks(otherKind)}, the photo's kind must be ${[...new Set(otherKind.map((l) => KIND_LABEL[l.clearKind]))].join(' or ')}.` : '';
+      noteOnMap(`Photo added to ${record.issueKey}.${next}`, next ? 15000 : 6000, project && !fieldView && ready.length && job ? () => showJobCard(job) : null);
+      spike.photoNext = next;
+      // On the work item, the block now offers "Accept as cleared…" with this photo.
+      if (!project && ready.length) render(shownFindings);
       map.setView([record.lat, record.lon], Math.max(map.getZoom(), 16), { animate: false });
     },
     fieldView: () => fieldView,
