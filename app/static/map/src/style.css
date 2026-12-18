@@ -221,6 +221,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs-tools label { color: var(--muted); }
 #jobs-tools select, #jobs-tools button { padding: 4px 6px; font-size: 12px !important; }
 #jobs-reverse[aria-pressed='true'] { background: var(--hover) !important; border-color: var(--fg) !important; }
+#jobs-export { margin-left: auto; }
 @media (max-width: 640px) {
   #app #jobs-filter { width: 100%; min-height: 44px; font-size: 16px; margin-right: 0; }
   #jobs-tools select { flex: 1 1 auto; min-height: 44px; font-size: 16px !important; }

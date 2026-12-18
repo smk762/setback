@@ -696,6 +696,20 @@ await pp.fill('#jobs-filter', 'summit road');
 imp.filter = { rows: await pp.locator('#jobs-rows tr').count(), first: await firstKey(), title: await pp.locator('#jobs-title').textContent() };
 await pp.fill('#jobs-filter', '');
 imp.filter.cleared = await pp.locator('#jobs-rows tr:not(.unplaced)').count();
+// Export GeoJSON downloads every job with a location, one feature per part, with flat attributes.
+{
+  const [download] = await Promise.all([pp.waitForEvent('download'), pp.click('#jobs-export')]);
+  imp.jobsExport = await pp.evaluate(() => {
+    const c = window.__spike.jobsExport;
+    const f = c?.features ?? [];
+    return {
+      type: c?.type, features: f.length, keys: new Set(f.map((x) => x.properties.key)).size,
+      flat: f.every((x) => Object.values(x.properties).every((v) => v === null || typeof v !== 'object')),
+      named: f.every((x) => x.properties.name?.startsWith(x.properties.key)), msg: document.getElementById('jobs-msg').textContent,
+    };
+  });
+  imp.jobsExport.file = download.suggestedFilename();
+}
 await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
 await pp.waitForTimeout(600);
 imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searchedFor, zoom: window.__spike.map.getZoom() }));
@@ -1238,6 +1252,7 @@ const checks = {
   'legend: each job status shows its count in brackets': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
   'styles: an edit in the legend is saved and drawn after reload, on the map and in its swatch, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.applied.legendOpen && imp.styles.applied.swatch === '#0055aa' && imp.styles.afterReset === 0,
+  'jobs table: Export GeoJSON downloads setback-jobs.geojson with all 24 placed jobs, flat attributes, named by key': imp.jobsExport?.type === 'FeatureCollection' && imp.jobsExport.file === 'setback-jobs.geojson' && imp.jobsExport.keys === 24 && imp.jobsExport.features >= 24 && imp.jobsExport.flat && imp.jobsExport.named && /^Exported 24 jobs/.test(imp.jobsExport.msg),
   'jobs table: the filter box keeps the matching rows, says so, and clearing it shows them all again': imp.filter?.rows >= 1 && imp.filter.rows < 24 && imp.filter.first === 'LOCAL-3' && /match the filter/.test(imp.filter.title ?? '') && imp.filter.cleared === 24,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
   'jobs table: the check and risk pills sit under the key, with no Check or Risk column, and the Findings tip stays': imp.jobsCells?.pillsUnder && imp.jobsCells.risk && imp.jobsCells.findingsTip

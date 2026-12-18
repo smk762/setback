@@ -754,6 +754,7 @@ resolver.define('listJobs', async ({ context }) => {
         risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null,
         ref: i.properties[REGISTER_PROPERTY_KEY]?.ref ?? null,
         geojson: job.geojson,
+        geometryToleranceM: job.geometryToleranceM ?? null, // over 0 when the shape was simplified to fit the property
         sequence: sequenceView({ ...sequenceOf(i.key, graph), done: graph.get(i.key).filter((b) => b.done) }),
       };
     });

@@ -14,6 +14,7 @@ import { clearanceLine, findingRef, photoClears, withNames } from '../../../src/
 const localNamed = (findings) => withNames(findings, new Map([['local', 'Local Planner']])); // local runs have one stand-in planner
 import { measureShape, measureText } from '../../../src/geo/measure.js';
 import { sequenceNotes, sequenceOf } from '../../../src/geo/sequence.js';
+import { jobsCollection } from '../../../src/geo/export.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -1676,6 +1677,20 @@ const matchesFilter = (j) => {
   return !q || [j.key, j.summary, STATUS_WORD[j.status] ?? j.status, j.risk, j.workflowStatus].join(' ').toLowerCase().includes(q);
 };
 jobsFilter.addEventListener('input', () => listJobsUnderMap());
+// Export: every job with a location as GeoJSON, one feature per part, for a GIS or for Map data elsewhere.
+document.getElementById('jobs-export').addEventListener('click', () => {
+  const { collection, jobs, left: noShape } = jobsCollection(projectJobs);
+  const left = unplacedJobs.length + noShape; // the unplaced jobs, and any whose stored shape has no geometry
+  spike.jobsExport = collection; // for the UI check
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(collection, null, 1)], { type: 'application/geo+json' })), download: 'setback-jobs.geojson' });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  const note = document.getElementById('jobs-msg');
+  note.className = 'muted';
+  note.textContent = `Exported ${jobs} job${jobs === 1 ? '' : 's'} to setback-jobs.geojson (GDA2020 longitude/latitude, EPSG:7844).${left ? ` ${left} without a location ${left === 1 ? 'is' : 'are'} not in the file.` : ''}`;
+});
 spike.photoThumbs = () => [...document.querySelectorAll('#jobs-rows .job-thumb')].map((b) => b.load?.()); // for the UI check
 function listJobsUnderMap() {
   const section = document.getElementById('jobs');
@@ -1697,7 +1712,7 @@ function listJobsUnderMap() {
   document.getElementById('jobs-empty').hidden = any;
   document.getElementById('jobs-table').hidden = !any;
   document.getElementById('jobs-tools').hidden = !any;
-  for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
+  for (const id of ['jobs-recheck', 'map-jump', 'jobs-export']) document.getElementById(id).hidden = !projectJobs.length;
   const unplacedShown = unplacedJobs.filter(matchesFilter);
   const hiddenNote = visible.length < projectJobs.length ? '; the rest are unticked in the legend' : '';
   document.getElementById('jobs-title').textContent = !any ? 'Jobs on the map' :
