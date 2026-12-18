@@ -305,6 +305,7 @@ basemap.addTo(map);
 // Relief overlay, toggleable. Both archives draw at full strength into one pane and the pane carries the
 // opacity, so the fine tiles replace the block tiles under them instead of darkening them.
 const overlays = {}; // everything the layer control can switch on and off
+spike.overlays = overlays; // the UI check switches a layer off as a remembered legend tick would
 if (RELIEF) {
   const pane = map.createPane('relief');
   pane.style.zIndex = 250; // above the basemap tiles (200), below shapes (400)
@@ -2084,6 +2085,13 @@ function startAddPhoto(project = false) {
     onAdded: (record) => {
       const feature = photoFeature(record);
       addFieldPhoto(feature);
+      // The person has just added this photo, so its pin shows even where Field photos was switched off in the
+      // legend (the field view has no legend to switch it back on). The choice is remembered, as a tick would be.
+      const photoGroup = overlays[photosLayer.name];
+      if (photoGroup && !map.hasLayer(photoGroup)) {
+        map.addLayer(photoGroup);
+        rememberKey(`layer:${photosLayer.name}`, true);
+      }
       // The block a photo of this kind can clear stays until a person accepts it: the note says who and where.
       const job = project ? projectJobs.find((j) => j.key === record.issueKey) : null;
       const { ready, otherKind } = photoClears(project ? job?.findings : shownFindings, record.kind, new Map(layers.map((l) => [l.id, l])));

@@ -350,9 +350,18 @@ field.kind = await phone.locator('#photo-kind').inputValue();
 field.chip = await phone.locator('#photo-kinds button').first().boundingBox();
 await phone.fill('#photo-caption', 'Leaning tree over the track');
 await phone.screenshot({ path: shot.replace(/\.png$/, '-field-add-photo.png'), fullPage: true });
+// Field photos switched off, as a legend tick remembered in this browser leaves it: the field view has no legend,
+// so the photo a person has just added must still show its pin.
+await phone.evaluate(() => window.__spike.map.removeLayer(window.__spike.overlays['Field photos']));
 await phone.tap('#photo-save');
 await phone.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
 field.pins = await phone.locator('.photo-pin').count();
+field.ownPinShown = await phone.evaluate(() => {
+  const pin = document.querySelector('.photo-pin.fresh');
+  const r = pin?.getBoundingClientRect(); const box = window.__spike.map.getContainer().getBoundingClientRect();
+  return Boolean(r) && r.x >= box.x && r.right <= box.right && r.y >= box.y && r.bottom <= box.bottom
+    && JSON.parse(localStorage.getItem('geo-legend-keys') ?? '{}')['layer:Field photos'] === true;
+});
 await phone.locator('.photo-pin').first().dispatchEvent('click'); // no info tool to switch on: a tap opens what is there
 await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 field.dialog = await phone.locator('#info-dialog').innerText().catch(() => '');
@@ -1185,6 +1194,7 @@ const checks = {
   'field view: Add photo is a dialog; "Move on the map" puts it away and "Use this place" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
   'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
+  'field view: a photo just added shows its pin even with Field photos switched off, and the layer is remembered on': field.ownPinShown === true,
   'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
   'field view: Office view switches the page over': field.officeAfterSwitch === true,
   'field view: the way back is a highlighted button on the map and the words "Switch to office view" above it': field.toggleBlue === true && field.link === 'Switch to office view',
