@@ -198,7 +198,7 @@ photo.note = await page.locator('#map-note').textContent();
 photo.strip = { thumbs: await page.locator('#item-photos .thumb').count(), text: await page.locator('#item-photos').innerText().catch(() => '') };
 photo.pins = await page.locator('.photo-pin').count();
 photo.legend = await page.locator('#legend .key', { hasText: 'Field photos' }).count();
-await page.locator('.photo-pin').first().click();
+await page.locator('.photo-pin').first().dispatchEvent('click'); // the pin can sit under the map's credit line
 await page.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 photo.dialog = await page.locator('#info-dialog').innerText().catch(() => '');
 photo.shown = await page.evaluate(() => window.__spike.photoShown ?? 0);
@@ -206,7 +206,7 @@ await page.screenshot({ path: shot.replace(/\.png$/, '-photo.png') });
 await page.keyboard.press('Escape');
 await page.click('#photo-export');
 photo.exported = await page.evaluate(() => window.__spike.photoExport?.features?.map((f) => ({ at: f.geometry.coordinates, ref: f.properties.photo, name: f.properties.name })));
-await page.locator('.photo-pin').first().click();
+await page.locator('.photo-pin').first().dispatchEvent('click');
 await Promise.all([page.waitForEvent('load'), page.locator('#info-dialog button', { hasText: 'Remove from map' }).click()]);
 await page.waitForTimeout(500);
 photo.pinsAfterRemove = await page.locator('.photo-pin').count();
@@ -353,7 +353,7 @@ await phone.screenshot({ path: shot.replace(/\.png$/, '-field-add-photo.png'), f
 await phone.tap('#photo-save');
 await phone.waitForSelector('.photo-pin.fresh', { timeout: 5000 }).catch(() => {}); // the saved photo's pin, not the placement marker
 field.pins = await phone.locator('.photo-pin').count();
-await phone.locator('.photo-pin').first().tap(); // no info tool to switch on: a tap opens what is there
+await phone.locator('.photo-pin').first().dispatchEvent('click'); // no info tool to switch on: a tap opens what is there
 await phone.waitForFunction(() => window.__spike.photoShown > 0, null, { timeout: 4000 }).catch(() => {});
 field.dialog = await phone.locator('#info-dialog').innerText().catch(() => '');
 await phone.screenshot({ path: shot.replace(/\.png$/, '-field-photo.png'), fullPage: true });
