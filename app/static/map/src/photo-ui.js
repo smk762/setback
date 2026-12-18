@@ -318,16 +318,22 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     if (issues && ambiguous && !issue.value) return say('Choose the work item the photo belongs to.', true);
     if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);
     const issueKey = issues ? issue.value : undefined;
+    // What is sent is read now: Cancel or × during the upload clears the form, and the upload must still finish
+    // with a photo record, not leave an attachment with none.
+    const { file: picked, exif } = chosen;
+    const at = position;
+    const text = caption.value;
+    const kindValue = kind.value;
     busy = true;
     updateSave();
     save.classList.add('busy');
     try {
       say('Uploading the photo to the work item…');
-      const blob = await shrink(chosen.file);
-      const fileName = chosen.file.name.replace(/\.[^.]+$/, '') + (blob === chosen.file ? chosen.file.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
+      const blob = await shrink(picked);
+      const fileName = picked.name.replace(/\.[^.]+$/, '') + (blob === picked ? picked.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
       const attachmentId = await upload(blob, fileName, issueKey);
       say('Placing it on the map…');
-      const { photo } = await api('addPhoto', { issueKey, attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
+      const { photo } = await api('addPhoto', { issueKey, attachmentId, lon: at.lon, lat: at.lat, positionFrom: at.from, caption: text, kind: kindValue, takenAt: exif.takenAt, fileName });
       // The pin goes on the map straight away, and the form closes ready for the next photo.
       close();
       onAdded(photo);

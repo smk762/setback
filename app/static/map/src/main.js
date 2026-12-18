@@ -1579,7 +1579,7 @@ function showJobCard(job) {
 }
 
 /**
- * Open a work item over the page in Jira's own issue view, and bring the jobs up to date when it closes: the
+ * Open a work item over the page in Jira's own issue view, and bring what is shown up to date when it closes: the
  * person may have changed it there. Should Jira not offer the modal, it opens the work item instead. Outside
  * Jira the link opens in a new tab.
  */
@@ -1590,7 +1590,13 @@ async function openWorkItem(job) {
   }
   try {
     const { ViewIssueModal } = await import('@forge/jira-bridge');
-    await new ViewIssueModal({ context: { issueKey: job.key }, onClose: () => { showProjectJobs({ keepView: true }).catch(() => {}); } }).open();
+    // On the Field map the job list is read again; on a work item only its own "To dispatch" checklist is, so the
+    // panel never draws the project's jobs or shows the jobs table.
+    const onClose = () => {
+      if (appBox.classList.contains('project')) showProjectJobs({ keepView: true }).catch(() => {});
+      else if (onIssue) api('getJob').then(showSequence).catch(() => {});
+    };
+    await new ViewIssueModal({ context: { issueKey: job.key }, onClose }).open();
   } catch {
     if (job.url) (await import('@forge/bridge')).router.open(job.url);
   }
