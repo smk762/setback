@@ -37,7 +37,10 @@ const status = document.getElementById('status');
 const appBox = document.getElementById('app');
 let fieldView = (() => {
   try { const saved = localStorage.getItem('geo-view'); if (saved) return saved === 'field'; } catch { /* not remembered */ }
-  return window.matchMedia('(max-width: 640px)').matches;
+  // By the device's screen (a phone's shorter side is at most about 430 px), not the frame: Jira can create the frame narrow for a moment (on coming back from the
+  // workflow editor, for one), and a desktop must never fall into field view because of it.
+  const screenSide = Math.min(window.screen?.width || Infinity, window.screen?.height || Infinity);
+  return Number.isFinite(screenSide) ? screenSide <= 500 : window.matchMedia('(max-width: 640px)').matches;
 })();
 appBox.classList.toggle('field', fieldView);
 const setStatus = () => {
@@ -1754,6 +1757,10 @@ async function startProjectPage() {
     iconButton(navigate, TURN, 'Directions');
     onMap('bottomleft', 'field-actions', [navigate, photoOpen]);
     onMap('topright', 'field-actions', [toggle]);
+    // The way back also in words, at the top right of the frame, for someone who did not mean to be here.
+    const back = Object.assign(document.createElement('button'), { type: 'button', id: 'office-link', textContent: 'Switch to office view' });
+    back.addEventListener('click', () => toggle.click());
+    appBox.prepend(back);
   }
   {
     // Work item keys crowd a small map: in field view, and on any narrow screen, they show from the zoom where

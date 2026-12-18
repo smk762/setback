@@ -6,9 +6,10 @@ const PANEL = '"Location & constraints"';
 
 /**
  * @param job the stored job record { geometry, findings } or null
+ * @param clearable whether a finding's layer lets a person clear it on evidence (`clearable` on the layer)
  * @returns {{ result: boolean, errorMessage?: string }} the shape jira:workflowValidator expects
  */
-export function gateDecision(job) {
+export function gateDecision(job, clearable = () => false) {
   if (!partCount(job?.geometry)) {
     return { result: false, errorMessage: `This work item has no job location. Draw it in ${PANEL} first.` };
   }
@@ -16,10 +17,14 @@ export function gateDecision(job) {
   if (!blocks.length) return { result: true };
   const [first] = blocks;
   const more = blocks.length > 1 ? ` and ${blocks.length - 1} more` : '';
-  return {
-    result: false,
-    errorMessage: `Blocked by ${first.layerName}: ${describe(first)}${more}. Change the job area in ${PANEL} to clear it.`,
-  };
+  // How to get past it: a block from a clearable layer can be cleared on evidence; the others need a new job area.
+  const onEvidence = blocks.filter((f) => clearable(f)).length;
+  const way = onEvidence === 0
+    ? `Change the job area in ${PANEL} to clear it.`
+    : onEvidence === blocks.length
+      ? `A planner can clear ${blocks.length > 1 ? 'these' : 'it'} on evidence with "Accept as cleared" in ${PANEL}.`
+      : `Change the job area in ${PANEL}; ${onEvidence} of these can be cleared on evidence there, the rest cannot.`;
+  return { result: false, errorMessage: `Blocked by ${first.layerName}: ${describe(first)}${more}. ${way}` };
 }
 
 /**
