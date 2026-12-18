@@ -18,7 +18,7 @@ import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } fr
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
-import { EXERCISE_LABEL, MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, panelProperty, registerLabel } from './import/create.js';
+import { EXERCISE_LABEL, MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, panelProperty, panelPropertyPath, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -28,6 +28,7 @@ const bundledIndexed = checkedLayers.map(indexLayer); // the bundled demo layers
 // Same CommonJS interop caution for @forge/api.
 const forgeApi = ForgeApi.default?.asUser ? ForgeApi.default : ForgeApi;
 const route = ForgeApi.route ?? ForgeApi.default?.route;
+const assumeTrustedRoute = ForgeApi.assumeTrustedRoute ?? ForgeApi.default?.assumeTrustedRoute;
 
 // The issue always comes from the resolver context, never from the payload. The numeric id is the
 // storage key because an issue key changes when the work item moves project.
@@ -617,10 +618,15 @@ async function showPanelOn(issueIds) {
   } catch {
     return;
   }
-  const put = (id) => {
-    const panel = panelProperty({ appId: app?.appAri?.appId, environmentId: app?.environmentAri?.environmentId, moduleKey: PANEL_MODULE });
-    if (!panel) return Promise.resolve();
-    return jira(route`/rest/api/3/issue/${id}/properties/${panel.key}`, { method: 'PUT', body: JSON.stringify(panel.value) }).catch(() => null);
+  // Nothing here may throw into the import: every failure only leaves the panel to be added by hand.
+  const put = async (id) => {
+    try {
+      const panel = panelProperty({ appId: app?.appAri?.appId, environmentId: app?.environmentAri?.environmentId, moduleKey: PANEL_MODULE });
+      const path = panel && panelPropertyPath(id, panel.key);
+      if (path) await jira(assumeTrustedRoute(path), { method: 'PUT', body: JSON.stringify(panel.value) });
+    } catch {
+      // ignored on purpose
+    }
   };
   for (let i = 0; i < issueIds.length; i += 10) await Promise.all(issueIds.slice(i, i + 10).map(put));
 }

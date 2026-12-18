@@ -102,6 +102,15 @@ export function panelProperty({ appId, environmentId, moduleKey, now = Date.now(
 }
 
 /**
+ * The REST path that stores the panel property on one work item. Forge's `route` refuses a value with a slash in
+ * it, and the property key is an ARI full of them, so the key is encoded here; both parts are checked first.
+ */
+export function panelPropertyPath(issueId, key) {
+  if (!/^\d{1,18}$/.test(String(issueId)) || !/^ari:cloud:ecosystem::extension\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/static\/[a-z0-9-]+$/i.test(String(key))) return null;
+  return `/rest/api/3/issue/${issueId}/properties/${encodeURIComponent(key)}`;
+}
+
+/**
  * Turn the planner's choices into job geometry. `choices` maps a row ref to an asset id, or to null for
  * "place later"; a row with no entry takes its best candidate if that is exact or likely, otherwise nothing.
  * Asset ids are checked against the known assets: an unknown id is an error, never a silent skip.

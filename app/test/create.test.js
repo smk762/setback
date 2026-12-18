@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRegister } from '../src/import/register.js';
-import { EXERCISE_LABEL, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, panelProperty, registerLabel } from '../src/import/create.js';
+import { EXERCISE_LABEL, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, panelProperty, panelPropertyPath, registerLabel } from '../src/import/create.js';
 import { assetIndex, registerAssets } from '../src/geo/layers/exercise-assets.js';
 import { isJqlReserved } from '../src/jql-reserved.js';
 
@@ -93,4 +93,12 @@ test('panelProperty keys the panel by its extension ARI and refuses ids that are
   assert.match(panelProperty({ appId, environmentId, moduleKey: 'geo-issue-panel' }).value[0].id, /^[0-9a-f]{8}$/);
   assert.equal(panelProperty({ appId: '../x', environmentId, moduleKey: 'geo-issue-panel' }), null);
   assert.equal(panelProperty({ appId, environmentId: undefined, moduleKey: 'geo-issue-panel' }), null);
+});
+
+test('panelPropertyPath encodes the ARI key and refuses anything but an issue id and a panel ARI', () => {
+  const key = 'ari:cloud:ecosystem::extension/d2eea4a6-20d8-4618-a09b-01afe0000000/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0/static/geo-issue-panel';
+  assert.equal(panelPropertyPath('10042', key),
+    '/rest/api/3/issue/10042/properties/ari%3Acloud%3Aecosystem%3A%3Aextension%2Fd2eea4a6-20d8-4618-a09b-01afe0000000%2F0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0%2Fstatic%2Fgeo-issue-panel');
+  assert.equal(panelPropertyPath('10042/../x', key), null);
+  assert.equal(panelPropertyPath('10042', `${key}/../../user`), null);
 });
