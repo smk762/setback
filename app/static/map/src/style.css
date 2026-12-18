@@ -89,19 +89,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #bar #reg-msg { order: 1; flex: 1 1 100%; text-align: right; }
 /* Empty, it takes no line, but stays rendered: a role="status" region hidden with display: none may not be read out. */
 #bar #reg-msg:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
+/* Under the map: tabs for the legend (with the layer styles) and the jobs and photos tables. One section shows at a time. */
 #map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
 #app #map-bar button[role='tab'] { margin-bottom: -1px; border-radius: 4px 4px 0 0; border-color: transparent; background: none; color: var(--muted); }
 #app #map-bar button[role='tab']:hover { color: var(--fg); background: var(--surface-2); }
 #app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) var(--surface); background: var(--surface); color: var(--fg); font-weight: 600; }
 #app .tab-off { display: none !important; }
-#styles { padding: 8px 14px 10px; }
-#styles > div { display: grid; gap: 10px; }
-#styles h2 { display: none; } /* the tab names it */
-#styles p { margin: 0; }
-#styles p:empty { display: none; }
-#styles .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
 #app button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 #app button.with-icon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 /* Register import: the form is a dialog over the page; the review table sits directly under the map. */
@@ -129,7 +123,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .bad { color: var(--block); }
-#reg-review .table-wrap, #jobs .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+#reg-review .table-wrap, .modal .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
+/* The jobs and photos tables grow with the page: Jira sizes the frame to its content, so a box that scrolls on its own
+   would be a scroll area inside the page's. They still scroll sideways on a narrow screen. */
+#jobs .table-wrap, #photos .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; }
 #app table { border-collapse: collapse; width: 100%; font-size: 13px; }
 #app th, #app td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #app th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
@@ -158,20 +155,37 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .tip.end::after { left: auto; right: -8px; }
 .tip:hover::after, .tip:focus::after { display: block; }
 
-/* Legend: a grid of keys under the map; the Legend button folds it away. */
-#legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 16px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--fg); }
-#legend:empty { display: none; }
-#legend b { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-#legend b:not(:first-child) { margin-top: 4px; }
-#legend .key { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
-#legend .key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#legend .key input { margin: 0; padding: 0 !important; flex: none; }
-#legend .key:has(input:not(:checked)) span { color: var(--muted); }
-#legend .key .count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: var(--line); color: var(--fg); font-size: 11px; text-align: center; }
-#legend .key .legend-pin { flex: none; display: grid; place-items: center; width: 18px; height: 16px; margin: 0 4px; border-radius: 4px; background: #0b5cad; }
-#legend .key .legend-pin svg { width: 11px; height: 11px; fill: #fff; }
-#legend b button { margin-left: 8px; padding: 0 6px !important; font-size: 11px !important; text-transform: none; letter-spacing: 0; }
-#legend svg { flex: none; }
+/* Legend: one table under the map, a row per entry in sections; the Legend button folds it away. For a Jira
+   administrator the layer rows also carry their style controls (style-ui.js); everyone else sees the first three columns. */
+#legend { display: grid; gap: 8px; padding: 8px 14px 10px; border-bottom: 1px solid var(--line); color: var(--fg); }
+#legend p { margin: 0; }
+#legend .table-wrap { overflow-x: auto; }
+#app #legend table { width: auto; min-width: 320px; font-size: 13px; }
+#app #legend th, #app #legend td { padding: 2px 8px; vertical-align: middle; }
+#app #legend thead th { position: static; }
+#legend thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* read out, not shown */
+#legend.can-style thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+#app #legend tr.group th { position: static; padding: 10px 8px 3px; background: none; font-size: 11px; font-weight: 700; white-space: normal; }
+#app #legend tbody:first-of-type tr.group th { padding-top: 2px; }
+#legend tr.group button { margin-left: 8px; padding: 0 6px !important; font-size: 11px !important; text-transform: none; letter-spacing: 0; }
+#app #legend tr.key th { position: static; z-index: auto; background: none; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--fg); white-space: nowrap; }
+#legend tr.key label { display: block; padding: 3px 0; cursor: pointer; }
+#legend tr.key:hover { background: var(--hover); }
+#legend tr.key:has(td.tick input:not(:checked)) label { color: var(--muted); }
+#app #legend td.tick { width: 18px; padding-right: 0; }
+#legend td.tick input { display: block; margin: 0; padding: 0 !important; }
+#legend td.swatch { width: 26px; line-height: 0; }
+#legend td.swatch > * { display: inline-block; }
+#legend .legend-pin { display: inline-grid !important; place-items: center; width: 18px; height: 16px; margin: 0 4px; border-radius: 4px; background: #0b5cad; }
+#legend .legend-pin svg { width: 11px; height: 11px; fill: #fff; }
+#legend .style-col, #styles-about, #styles-bar, #styles-narrow { display: none; }
+#legend.can-style .style-col, #legend.can-style #styles-about, #legend.can-style #styles-bar { display: revert; }
+#legend.can-style #styles-bar { display: block; }
+#legend input[type='color'] { display: block; width: 44px; height: 26px; padding: 1px !important; }
+#legend input[type='number'] { width: 4.5em; }
+#styles-bar .controls { align-items: center; }
+#legend #styles-msg.bad { color: var(--block); }
+#legend #styles-msg:empty { display: none; }
 
 /* Search box on the map. */
 .geo-search { position: relative; width: 230px; }
@@ -201,19 +215,40 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Jobs table under the map: a row click moves the map to the job. */
 #jobs { padding: 8px 14px; }
 #jobs h2 { font-size: 13px; margin: 0 0 6px; }
-#jobs .table-wrap { max-height: 300px; }
+/* Filter and sort over the table. */
+#jobs-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; font-size: 12px; }
+#app #jobs-filter { width: min(360px, 100%); box-sizing: border-box; padding: 5px 8px; margin-right: 8px; }
+#jobs-tools label { color: var(--muted); }
+#jobs-tools select, #jobs-tools button { padding: 4px 6px; font-size: 12px !important; }
+#jobs-reverse[aria-pressed='true'] { background: var(--hover) !important; border-color: var(--fg) !important; }
+@media (max-width: 640px) {
+  #app #jobs-filter { width: 100%; min-height: 44px; font-size: 16px; margin-right: 0; }
+  #jobs-tools select { flex: 1 1 auto; min-height: 44px; font-size: 16px !important; }
+  #jobs-tools button { min-height: 44px; font-size: 15px !important; }
+}
 #jobs tbody tr { cursor: pointer; }
 #jobs tbody tr:hover, #jobs tbody tr:focus { background: var(--hover); outline: none; }
-#jobs td.nowrap, #jobs td:first-child { white-space: nowrap; }
+#jobs td.nowrap, #jobs td.item { white-space: nowrap; }
+/* The work item cell: the key on top, the check and the risk under it. */
+#jobs td.item .key { font-weight: 600; }
+#jobs td.summary { min-width: 16em; } /* a narrow summary makes every row tall */
+#jobs td.item .pills { display: flex; gap: 4px; margin-top: 4px; }
+@media (max-width: 640px) { #jobs td.item .pills { flex-direction: column; align-items: flex-start; } }
+/* The first photo of a job, with the number of photos on it when there is more than one. */
+#app #jobs td button.job-thumb { position: relative; width: 40px; height: 40px; padding: 0 !important; border-radius: 6px; overflow: visible; display: inline-flex; align-items: center; justify-content: center; font-size: 12px !important; }
+#jobs .job-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; display: block; }
+#app #jobs td button.job-thumb:not(.pictured) { background: var(--surface-2) !important; color: var(--muted); }
+#jobs .job-thumb.pictured { border-color: transparent !important; background: none !important; }
+#jobs .job-thumb.pictured .count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+  background: var(--fg); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+/* The trash can that starts deleting a work item. */
+#app #jobs td button.trash { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0 !important; color: var(--block) !important; background: none !important; border-color: transparent !important; }
+#app #jobs td button.trash:hover, #app #jobs td button.trash:focus-visible { background: var(--hover) !important; border-color: var(--block) !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--on-primary); background: var(--ok); }
 .check.blocked { background: var(--block); }
 .check.warn { background: var(--warn); }
 .check.unplaced { background: var(--muted); }
-/* Layer style editor */
-#styles .table-wrap { max-height: 360px; }
-#styles td { vertical-align: middle; }
-#styles input[type='color'] { width: 44px; height: 28px; padding: 1px !important; }
-#styles input[type='number'] { width: 4.5em; }
 #jobs th[data-sort] { cursor: pointer; user-select: none; }
 #jobs th[data-sort]:hover { color: var(--fg); }
 #jobs th[aria-sort='ascending']::after { content: ' ▲'; }
@@ -239,14 +274,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; margin-right: 4px; }
 #jobs h2 button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
 /* Field photos */
-#photo-form { display: flex; gap: 12px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--line); }
-#photo-form img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--empty); flex: none; }
-#photo-form img:not([src]) { visibility: hidden; }
-#photo-form .fields { flex: 1; min-width: 0; }
-#photo-form p { margin: 0 0 6px; }
-#photo-form p:empty { display: none; }
-#photo-form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
-#photo-form input[type='text'] { width: min(22em, 60vw); }
 .photo-pin { width: 22px; height: 22px; border-radius: 5px; border: 2px solid #fff; background: #0b5cad; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); display: grid; place-items: center; cursor: pointer; }
 .photo-pin svg { width: 14px; height: 14px; fill: #fff; }
 .photo-pin.new { background: #c2410c; }
@@ -262,7 +289,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos { padding: 8px 14px; }
 #photos h2 { font-size: 13px; margin: 0 0 6px; }
 #photos p:empty { display: none; }
-#photos .table-wrap { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 #photos tbody tr { cursor: pointer; }
 #photos tbody tr:hover, #photos tbody tr:focus { background: var(--hover); outline: none; }
 #photos td:last-child { white-space: nowrap; }
@@ -271,8 +297,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #photos td button { padding: 2px 8px !important; font-size: 12px !important; }
 #photos td button.danger { background: var(--block) !important; border-color: var(--block) !important; color: var(--on-primary) !important; }
 
-/* Choosing a photo: the button to choose again, for a phone. On a wide screen the file chooser is enough. */
-#photo-form .source { margin-bottom: 6px; }
 
 /* ---- Phone layout (field use) -----------------------------------------------------------------------
    The screens a crew uses in the field are built for a phone first: adding a photo, and looking at the map.
@@ -283,26 +307,15 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #bar { order: 0; gap: 8px; padding: 8px 12px; }
   #map { order: 1; height: 400px; margin: 0 12px; } /* tall enough for the whole column of map tools */
   /* The legend opens right under its button, below the map. */
-  #photo-form, #reg-review { order: 2; }
   #map-bar { order: 3; padding: 8px 12px 0; }
   #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
-  #legend, #styles, #jobs, #photos { order: 4; }
+  #legend, #jobs, #photos { order: 4; }
   #panel { order: 5; }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; justify-content: center; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
   #bar #reg-msg { flex-basis: 100%; }
   #bar #view-toggle { flex: none; width: 48px; } /* an icon button: it keeps its size beside the others */
 
-  #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
-  #photo-form img { width: 100%; height: 200px; }
-  #photo-form img:not([src]) { display: none; }
-  #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
-  #photo-form .source { grid-template-columns: 1fr; }
-  #photo-form label { font-size: 13px; gap: 4px; }
-  #photo-form input[type='text'], #photo-form select { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
-  #photo-form button { min-height: 48px; font-size: 16px !important; }
-  #photo-form #photo-save { min-height: 52px; font-weight: 600; }
-  #photo-form p { font-size: 14px; }
 
   .photo-pin { width: 32px; height: 32px; border-radius: 7px; }
   .photo-pin svg { width: 20px; height: 20px; }
@@ -310,27 +323,40 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #info-dialog .close { font-size: 28px !important; padding: 6px 12px !important; }
   #info-dialog section button { min-height: 44px; font-size: 15px !important; padding: 6px 12px !important; }
   #photos td button, #jobs td button { min-height: 40px; font-size: 14px !important; }
+  #app #jobs td button.trash, #app #jobs td button.job-thumb { width: 44px; height: 44px; min-height: 44px; }
   .leaflet-touch .leaflet-bar a, .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 34px !important; height: 34px !important; line-height: 34px !important; }
   .leaflet-top .leaflet-control { margin-top: 8px; }
   .geo-search { width: 170px; }
   .geo-search input { font-size: 16px !important; min-height: 40px; }
-  #legend { grid-template-columns: 1fr; font-size: 14px; }
-  #legend .key { min-height: 32px; }
+  /* A phone shows each entry's tick box, swatch and name, at a size for a finger; styles are set on a wider screen. */
+  #app #legend table { width: 100%; min-width: 0; }
+  #app #legend tr.key th { font-size: 15px; white-space: normal; }
+  #legend tr.key label { min-height: 44px; display: flex; align-items: center; padding: 0; }
+  #legend td.tick input { width: 22px; height: 22px; }
+  #legend.can-style .style-col, #legend.can-style #styles-about, #legend.can-style #styles-bar { display: none; }
+  #legend.can-style thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #legend.can-style #styles-narrow { display: block; }
+  #legend tr.group .all { display: flex; gap: 8px; margin: 6px 0 2px; }
+  #legend tr.group button { flex: 1; min-height: 44px; margin: 0; font-size: 14px !important; }
 }
 
 /* Enlarged map: full screen where the browser allows it, otherwise a tall map that fills the screen's height. */
 .enlarge-tool a { font-size: 18px; line-height: 30px; text-align: center; color: #172b4d; }
 .enlarge-tool a.on { background: var(--primary); color: var(--on-primary); }
 #map.tall { margin: 0; }
+/* Said briefly over the map when the wheel scrolls the page past it (main.js). */
+.wheel-hint { position: absolute; inset: 0; z-index: 1001; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(9, 30, 66, .45); color: #fff; font-size: 18px; font-weight: 600; text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s; }
+.wheel-hint.on { opacity: 1; }
 #map:fullscreen { margin: 0; width: 100%; height: 100% !important; }
 
 /* ---- Field view --------------------------------------------------------------------------------------
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
 #view-toggle { font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
-#app.field #legend, #app.field #styles, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
+#app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
-#app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
+#app.field #status, #app.field #hint, #app.field #saved, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
 #app.field #bar, #app.field #map-bar { display: none; } /* the actions are on the map */
 #app.field #panel { order: 1; border-top: 0; border-bottom: 1px solid var(--line); padding: 6px 12px; }
@@ -339,7 +365,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #findings { grid-template-columns: 1fr; margin: 0; gap: 4px; }
 #app.field #findings li { padding: 6px 10px; font-size: 14px; }
 #app.field #map { order: 2; height: 460px; margin: 0; }
-#app.field #photo-form { order: 3; }
 /* Icon buttons. In office view the view switch sits in the bar; in field view the three actions sit on the map. */
 #app button.icon { display: inline-grid; place-items: center; padding: 4px 8px; }
 #app button.icon svg { width: 20px; height: 20px; fill: currentColor; display: block; }
@@ -349,17 +374,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app .field-actions button.icon svg { width: 26px; height: 26px; }
 #app .field-actions #photo-open { width: 60px; height: 60px; border-radius: 50%; border-color: var(--primary); background: var(--primary); color: var(--on-primary); box-shadow: 0 2px 6px rgba(9, 30, 66, .35); }
 #app .field-actions #photo-open svg { width: 30px; height: 30px; }
+/* Field view: the switch back to the office is the highlighted button on the map, and a line of text above it. */
+#app .field-actions #view-toggle { border-color: var(--primary); background: var(--primary); color: var(--on-primary) !important; }
+#app #office-link { display: block; margin: 0 14px 0 auto; padding: 4px 0 !important; border: 0 !important; background: none !important; color: var(--primary) !important; font-size: 12px; font-style: italic; text-decoration: underline; }
+@media (max-width: 640px) { #app #office-link { min-height: 44px; font-size: 14px; } }
 #app .field-actions button[hidden] { display: none; }
 #app .field-actions #navigate:not([hidden]) { display: inline-grid; }
 #map.labels-far .leaflet-tooltip.job-label { display: none; }
-#app.field #photo-form { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
-#app.field #photo-form img { width: 100%; height: 180px; }
-#app.field #photo-form img:not([src]) { display: none; }
-#app.field #photo-form .controls { display: grid; grid-template-columns: 1fr; gap: 10px; }
-#app.field #photo-form .source { grid-template-columns: 1fr; }
-#app.field #photo-form input[type='text'] { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px !important; padding: 8px 10px !important; }
-#app.field #photo-form button { min-height: 48px; font-size: 15px !important; }
-#app.field #photo-form #photo-save { min-height: 56px; font-size: 17px !important; font-weight: 600; }
 #app.field #photo-kind { display: none; }
 .chips { display: none; }
 /* Kind buttons in even rows of two; an odd one out takes the whole last row. */
@@ -380,6 +401,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #map-note { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 950; max-width: 86%; padding: 8px 12px; border-radius: 6px; background: rgba(23, 43, 77, .92); color: #fff; font-size: 14px; text-align: center; pointer-events: none; }
 #app.field .leaflet-touch .leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 22px; }
 #app.field .leaflet-control-layers-toggle { width: 44px !important; height: 44px !important; }
+/* Field view keeps search and the two measure tools, at a size for a finger. */
+#app.field .geo-search { width: 210px; }
+#app.field .geo-search input { min-height: 44px; font-size: 16px !important; }
+#app.field .geo-search li { padding: 10px 8px; font-size: 15px; }
+#app.field .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 44px !important; height: 44px !important; }
+#app.field .leaflet-pm-toolbar .control-icon { width: 100%; height: 100%; background-size: 26px; }
+/* While a photo is placed, its bar takes the top of a narrow map, where search sits. */
+@media (max-width: 760px) { #map.placing .geo-search { display: none; } }
 #navigate { display: none; }
 
 /* A photo that has just arrived: its pin pulses for a while, and its table row is tinted. */
@@ -394,8 +423,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #item-photos .thumb span { font-size: 12px; color: var(--muted); }
 #item-photos .thumb b { display: block; font-size: 13px; color: var(--fg); }
 #app.field #item-photos .thumb { max-width: none; flex: 1 1 100%; min-height: 56px; }
-@media (max-width: 640px) { #photo-form .source { display: grid; } }
-#app.field #photo-form .source { display: grid; }
 
 /* Job card: verdict first, then the findings as on a work item, then photos from the field. */
 #info-dialog .card.job h3 { font-size: 15px; line-height: 1.35; }
@@ -450,9 +477,70 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #recheck-msg.bad { color: var(--block); }
 
 /* What the work item waits for, above its findings: a hold of its own, apart from the constraint check. */
-#sequence { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--note-bg); color: var(--fg); font-size: 13px; }
-#app.field #sequence { font-size: 16px; }
+/* "To dispatch": one line per hold with its way out, ticked when it no longer holds. On the panel and the job card. */
+.dispatch-list { margin: 0 0 8px; padding: 8px 10px; border-left: 4px solid var(--block); border-radius: 4px; background: var(--surface-2); color: var(--fg); font-size: 13px; }
+.dispatch-list.ready { border-color: var(--ok); }
+.dispatch-list .summary { margin: 0; }
+.dispatch-list.held .summary b { color: var(--block); }
+.dispatch-list.ready .summary b { color: var(--ok); }
+.dispatch-list ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.dispatch-list li { display: grid; grid-template-columns: 20px 1fr; gap: 4px; align-items: start; }
+.dispatch-list .mark { position: relative; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--block); box-sizing: border-box; overflow: hidden; color: transparent; font-size: 0; }
+.dispatch-list li.done .mark { border-color: var(--ok); background: var(--ok); }
+.dispatch-list li.done .mark::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.dispatch-list li.note .mark { width: 8px; height: 8px; margin: 5px 4px; border: none; background: var(--muted); }
+.dispatch-list li.done b, .dispatch-list li.done button.link { color: var(--muted); }
+.dispatch-list .way { color: var(--muted); font-size: 12px; }
+.dispatch-list li.open .way { color: var(--fg); }
+.dispatch-list button.link { padding: 0 !important; border: none !important; background: none !important; color: var(--primary); font-weight: 700; text-decoration: underline; text-align: left; cursor: pointer; font-size: inherit !important; }
+.dispatch-list li button:not(.link) { margin-top: 4px; }
+#app.field .dispatch-list { font-size: 16px; }
+#app.field .dispatch-list .way { font-size: 15px; }
+#app.field .dispatch-list .mark { width: 20px; height: 20px; }
+#app.field .dispatch-list li { grid-template-columns: 26px 1fr; }
+#app.field .dispatch-list li.done .mark::after { left: 6px; top: 2px; width: 5px; height: 10px; }
+@media (max-width: 640px) {
+  .dispatch-list li button { min-height: 44px; }
+  .dispatch-list button.link { min-height: 44px; }
+}
 /* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
    a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
-html[data-color-mode='dark'] #legend .key > svg, html[data-color-mode='dark'] #styles td svg { background: #e8eef2; border-radius: 3px; }
+html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; border-radius: 3px; }
 #app .empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }
+
+/* Add photo: a dialog over the page. While the photo is placed it steps aside, and a bar on the map says what to
+   do. A field screen: on a phone, and in field view, one column with 48 px controls and 16 px text in fields. */
+#photo-form .card { width: min(480px, calc(100% - 32px)); margin-top: 24px; margin-bottom: 24px; }
+#photo-form img { display: block; width: 100%; height: 180px; object-fit: cover; border-radius: 4px; background: var(--empty); }
+#photo-form img:not([src]) { display: none; }
+#photo-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+#app #photo-form input[type='text'], #app #photo-form select { width: 100%; max-width: 100%; box-sizing: border-box; }
+#photo-issue-text { font-size: 14px; color: var(--fg); overflow-wrap: anywhere; }
+#photo-issue-text:empty { display: none; }
+#photo-form p#photo-issue-ask { margin: 0; padding: 6px 10px; border-left: 4px solid var(--warn); background: var(--surface-2); color: var(--fg); font-size: 14px; font-weight: 600; }
+#photo-form p#photo-kind-why { margin: -4px 0 0; }
+#photo-form #photo-move { justify-self: start; }
+#photo-placing { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 960; box-sizing: border-box; width: min(420px, calc(100% - 140px)); display: grid; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 14px; box-shadow: 0 2px 10px rgba(9, 30, 66, .4); cursor: default; }
+#photo-placing .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) {
+  #photo-form .card { width: calc(100% - 16px); margin: 8px auto; padding: 12px; }
+  #photo-form img { height: 160px; }
+  #photo-form .controls, #photo-form .source { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  #photo-form label { font-size: 13px; }
+  #app #photo-form input[type='text'], #app #photo-form select { min-height: 48px; font-size: 16px; padding: 8px 10px; }
+  #app #photo-form button:not(.close), #app #photo-placing button { min-height: 48px; font-size: 16px; }
+  #app #photo-form #photo-move { justify-self: stretch; }
+  #app #photo-form #photo-save { min-height: 52px; font-weight: 600; }
+  #photo-form p { font-size: 14px; }
+  #photo-placing { width: calc(100% - 130px); font-size: 15px; }
+  #photo-placing .actions { display: grid; }
+}
+#app.field #photo-form .card { width: min(480px, calc(100% - 16px)); margin: 8px auto; padding: 12px; }
+#app.field #photo-form .controls, #app.field #photo-form .source { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#app.field #photo-form input[type='text'], #app.field #photo-form select { min-height: 48px; font-size: 16px; padding: 8px 10px; }
+#app.field #photo-form button:not(.close), #app.field #photo-placing button { min-height: 48px; font-size: 15px; }
+#app.field #photo-form #photo-move { justify-self: stretch; }
+#app.field #photo-form #photo-save { min-height: 56px; font-size: 17px; font-weight: 600; }
+#app.field #photo-placing { width: calc(100% - 130px); max-width: 420px; font-size: 15px; }
+#app.field #photo-placing .actions { display: grid; }
+@media (max-width: 640px) { #app #photo-form .close, #app.field #photo-form .close { font-size: 28px !important; padding: 6px 12px !important; min-width: 44px; min-height: 44px; } }

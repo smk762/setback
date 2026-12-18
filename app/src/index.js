@@ -18,7 +18,7 @@ import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } fr
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
 import { readRegister } from './import/register.js';
-import { EXERCISE_LABEL, MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, registerLabel } from './import/create.js';
+import { EXERCISE_LABEL, MAX_REGISTER_BYTES, MAX_REGISTER_ROWS, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, fieldsToLeaveOut, panelProperty, panelPropertyPath, registerLabel } from './import/create.js';
 
 // @forge/resolver is CommonJS; under ESM bundling the class can sit on .default or .default.default.
 const Resolver = ResolverModule.default?.default ?? ResolverModule.default ?? ResolverModule;
@@ -28,6 +28,7 @@ const bundledIndexed = checkedLayers.map(indexLayer); // the bundled demo layers
 // Same CommonJS interop caution for @forge/api.
 const forgeApi = ForgeApi.default?.asUser ? ForgeApi.default : ForgeApi;
 const route = ForgeApi.route ?? ForgeApi.default?.route;
+const assumeTrustedRoute = ForgeApi.assumeTrustedRoute ?? ForgeApi.default?.assumeTrustedRoute;
 
 // The issue always comes from the resolver context, never from the payload. The numeric id is the
 // storage key because an issue key changes when the work item moves project.
@@ -395,8 +396,13 @@ async function sequenceFor(idOrKey, request) {
     graph.set(k, blockers);
     for (const b of blockers) if (!b.done && !graph.has(b.key)) queue.push(b.key);
   }
-  return { key: root.key, ...sequenceOf(root.key, graph) };
+  return { key: root.key, ...sequenceOf(root.key, graph), done: graph.get(root.key).filter((b) => b.done) };
 }
+// The sequence as the "To dispatch" checklist reads it (dispatch.js): key and workflow status of each work item.
+const sequenceView = (s) => {
+  const brief = (list) => (list ?? []).map((b) => ({ key: b.key, summary: b.summary, status: b.status }));
+  return { waitsFor: brief(s.waitsFor), loop: brief(s.loop), done: brief(s.done) };
+};
 const asUserJira = (path, options) => forgeApi.asUser().requestJira(path, options);
 const asAppJira = (path, options) => forgeApi.asApp().requestJira(path, options);
 
@@ -405,8 +411,9 @@ const namedJob = async (record) => (record ? { ...record, findings: await namedF
 resolver.define('getJob', async ({ context }) => {
   const id = issueIdOf(context);
   // The sequence is advice on the panel; if the links cannot be read the panel still loads.
-  const sequence = id ? await sequenceFor(id, asUserJira).then((s) => sequenceNotes(s.key, s), () => []) : [];
-  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? await namedJob(await kvs.get(storageKey(id))) : null, sequence };
+  const s = id ? await sequenceFor(id, asUserJira).catch(() => null) : null;
+  const sequence = s ? sequenceNotes(s.key, s) : [];
+  return { onIssue: Boolean(id), issueKey: context?.extension?.issue?.key ?? null, onProject: !id && Boolean(projectOf(context)?.id), job: id ? await namedJob(await kvs.get(storageKey(id))) : null, sequence, waits: s ? sequenceView(s) : null };
 });
 
 resolver.define('saveJob', async ({ payload, context }) => {
@@ -589,6 +596,10 @@ resolver.define('importRegister', async ({ payload, context }) => {
   const stores = created.map((issue, n) => (issue && records[n] ? () => kvs.set(storageKey(issue.id), records[n]) : null)).filter(Boolean);
   for (let i = 0; i < stores.length; i += 8) await Promise.all(stores.slice(i, i + 8).map((store) => store()));
 
+  // Show the "Location & constraints" panel on each new work item, which Jira otherwise hides until someone adds
+  // it with the Apps button. Best effort and after the create, so the import never depends on it.
+  await showPanelOn(created.filter(Boolean).map((issue) => issue.id));
+
   // "Waits for" becomes a Blocks link: the predecessor blocks the row that waits.
   const keyOf = new Map(items.map((item, n) => [item.ref, created[n]?.key]));
   const linkResults = batched ? [] : await addLinks(items, keyOf);
@@ -604,6 +615,27 @@ resolver.define('importRegister', async ({ payload, context }) => {
     linksFailed: linkResults.filter((ok) => !ok).length,
   };
 });
+
+const PANEL_MODULE = 'geo-issue-panel';
+async function showPanelOn(issueIds) {
+  let app;
+  try {
+    app = (ForgeApi.getAppContext ?? ForgeApi.default?.getAppContext)();
+  } catch {
+    return;
+  }
+  // Nothing here may throw into the import: every failure only leaves the panel to be added by hand.
+  const put = async (id) => {
+    try {
+      const panel = panelProperty({ appId: app?.appAri?.appId, environmentId: app?.environmentAri?.environmentId, moduleKey: PANEL_MODULE });
+      const path = panel && panelPropertyPath(id, panel.key);
+      if (path) await jira(assumeTrustedRoute(path), { method: 'PUT', body: JSON.stringify(panel.value) });
+    } catch {
+      // ignored on purpose
+    }
+  };
+  for (let i = 0; i < issueIds.length; i += 10) await Promise.all(issueIds.slice(i, i + 10).map(put));
+}
 
 const addLinks = (items, keyOf) =>
   Promise.all(
@@ -698,11 +730,14 @@ resolver.define('listJobs', async ({ context }) => {
   // Jobs with a shape, and register rows still waiting for one (they carry the register property but no job yet):
   // those come back with no geojson and status "unplaced", so the table can say a location is needed.
   const jql = `project = ${Number(project.id)} AND (geoStatus is not EMPTY OR geoRisk is not EMPTY) ORDER BY key ASC`;
-  const found = await searchIssues({ jql, fields: 'summary,status,duedate,labels', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, MAX_LISTED_JOBS);
+  const found = await searchIssues({ jql, fields: 'summary,status,duedate,labels,issuelinks', properties: `${JOB_PROPERTY_KEY},${REGISTER_PROPERTY_KEY}` }, MAX_LISTED_JOBS);
   if (!found.ok) throw new Error(`Jira could not list the jobs (HTTP ${found.status}).`);
   const origin = await siteOrigin({ context: { jira: {} } });
   const issues = found.issues.filter((i) => i.properties?.[JOB_PROPERTY_KEY]?.geojson || i.properties?.[REGISTER_PROPERTY_KEY]);
   const names = await displayNames([...new Set(issues.flatMap((i) => signerIds(i.properties[JOB_PROPERTY_KEY]?.findings)))]);
+  // The order of work for each job's card, from the links read with the list. A loop is found among the listed
+  // jobs only; the dispatch gate reads the links afresh when the job is dispatched.
+  const graph = new Map(found.issues.map((i) => [i.key, blockersOf(i)]));
   return issues
     .map((i) => {
       const job = i.properties[JOB_PROPERTY_KEY]?.geojson ? i.properties[JOB_PROPERTY_KEY] : { status: 'unplaced', findingsTotal: 0, findings: [], geojson: null };
@@ -719,6 +754,7 @@ resolver.define('listJobs', async ({ context }) => {
         risk: i.properties[REGISTER_PROPERTY_KEY]?.risk ?? null,
         ref: i.properties[REGISTER_PROPERTY_KEY]?.ref ?? null,
         geojson: job.geojson,
+        sequence: sequenceView({ ...sequenceOf(i.key, graph), done: graph.get(i.key).filter((b) => b.done) }),
       };
     });
 });
@@ -772,7 +808,9 @@ export async function validate({ issue }) {
   try {
     // Decided on the layers as they are now, not as they were when the job was saved.
     const record = issue?.id ? await kvs.get(storageKey(issue.id)) : null;
-    const spatial = gateDecision(record?.geometry ? recheckRecord(record, await allIndexed()).next : record);
+    const indexed = await allIndexed();
+    const clearableIds = new Set(indexed.filter(({ layer }) => layer.clearable).map(({ layer }) => layer.id));
+    const spatial = gateDecision(record?.geometry ? recheckRecord(record, indexed).next : record, (f) => clearableIds.has(f.layerId));
     if (!spatial.result) return spatial;
     // The place is clear. Then the order: held while a work item this one waits for is not done.
     return sequenceDecision(await sequenceFor(issue.id, asAppJira));

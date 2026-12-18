@@ -1,6 +1,6 @@
 # Codegeist 2026: spatial checks for field work in Jira
 
-The app is named **SetBack** (decided by the user on 2026-12-02), with the line "Checks before a crew is sent." The
+The app is named **SetBack** (decided by the user on 2026-12-02), with the line "Know the ground before you send the crew." (changed by the user on 2026-12-18; was "Checks before a crew is sent.") The
 Rovo agent keeps the name "Field constraints". The panel is "Location & constraints" and the project page "Field map".
 The registered Forge app name is changed in Atlassian's developer console, not in this repo.
 
@@ -55,7 +55,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/job-record.js   job validation and the geo-job entity property value
   src/geo/gate.js         decisions for the two workflow validators: the dispatch gate and crew evidence
   src/geo/sequence.js     work items a job waits for ("is blocked by" links): the hold, and loops; pure, unit-tested
-  src/geo/dispatch.js     the agent's dispatch answer and what can be dispatched next; pure, unit-tested
+  src/geo/dispatch.js     the agent's dispatch answer, what can be dispatched next, and the "To dispatch" checklist of
+                          the panel and job card (one line per hold with its way out); pure, unit-tested
   src/geo/clearance.js    clearing a block on evidence: which findings, what is recorded; pure, unit-tested
   src/geo/photos.js       field photos: record validation, EXIF position reader, the photo layer; pure, unit-tested
   src/geo/personal-data.js  account ids the app keeps: the weekly report to Atlassian, erasing closed accounts; pure, unit-tested
@@ -64,7 +65,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
   src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
   demo/exercise-damage-photos.geojson  sample photo-point layer for Map data upload (tools/make-sample-photos.mjs)
-  demo/exercise-photo-culvert.jpg  sample JPEG with a GPS tag in the working area, for "Add photo" (same tool)
+  demo/exercise-photo-tree.jpg  our own tree photo with an exercise GPS tag on the western track, for "Add photo"
+                          (tools/make-field-photo.mjs: strips the camera's metadata, labels it, writes the tag)
   demo/exercise-register.csv  synthetic 13-row register for the exercise (format of public RRAT registers)
   static/map/             Custom UI (Vite): Leaflet + geoman + pmtiles + protomaps-leaflet
     public/tiles/         bundled PMTiles (gitignored; rebuild with tools/fetch-tiles.sh)
@@ -73,7 +75,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   tools/check-bundle.mjs  Custom UI resource size check
   tools/build-places.mjs  rebuild static/map/public/places.json (search names) from the basemap tiles
   tools/third-party-notices.mjs  licence check and THIRD-PARTY-NOTICES.txt (npm run notices)
-  tools/make-sample-photos.mjs   rebuild the sample photo layer and JPEG in demo/ (uses exif-segment.mjs)
+  tools/make-sample-photos.mjs   rebuild the sample photo layer in demo/
+  tools/make-field-photo.mjs     turn one of our own photos into an exercise field photo (uses exif-segment.mjs)
   tools/fetch-act-layers.mjs  regenerate src/geo/layers/act-*.js from the ACT Government services
 tools/fetch-tiles.sh      rebuild basemap and relief tiles
 tools/opsec-scan.sh       pre-commit scan for text that must not be published (tools/hooks/)
@@ -87,7 +90,7 @@ npm test                                   # unit tests (node --test test/*.test
 npm run build:ui                           # licence notices, then build the Custom UI into static/map/dist
 set -a && . ./.env && set +a               # load FORGE_EMAIL / FORGE_API_TOKEN; never print them
 forge lint
-forge deploy -e development --non-interactive
+npm run deploy:dev                         # build, check the bundle has the basemap tiles, deploy to development
 forge install --site <dev site> --product jira -e development --non-interactive  # only after scope changes (add --upgrade)
 forge logs -e development --since 30m      # first stop when the UI shows nothing
 ```
@@ -173,7 +176,10 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   photos, then burnt area and regrowth monitoring, which start off), and Loaded data for what an administrator adds.
   Heritage is two entries (user, 13 Dec 2026): Historic heritage (the register's historic places) and Cultural heritage (the consult area), in one colour. Relief stays on and is not in the legend. No
   bushfire prone area. Assets on the map are points (gates, signs, bridges, toilets, water points); the tracks and
-  fences a register row is placed on are import shapes only. The legend starts folded. "Load the exercise" creates
+  fences a register row is placed on are import shapes only. Legend and Layer styles are one tab, and the Field map
+  opens on it (user, 18 Dec 2026): a table with a row per entry (tick box, swatch, name; job statuses show their
+  count in brackets, as "Blocked (5)"), and for a Jira administrator the layer rows carry the style controls, set at
+  desktop width. On the work item panel the legend starts folded. "Load the exercise" creates
   its work items in one click with no review (user, 13 Dec 2026); a register file still goes through the review.
   "Clear exercise data" in the Jobs tab deletes, as the user, only the work items carrying the exercise register's
   label (`EXERCISE_LABEL` in `src/import/create.js`, tested against the CSV) and their photo records. The bundled register has 13
@@ -192,7 +198,7 @@ npm run check:size               # Custom UI resource size against the 80 MB bud
   dark theme. The map tiles keep their own colours. (User, 13 Dec 2026.)
 - **Two devices:** field screens (adding a photo, looking at a job on the map) are designed for a phone first: one
   column, touch targets of at least 44 px, 16 px text in fields. Office screens (register import, tables, Map data,
-  Layer styles) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
+  layer styles in the legend) are designed for a desktop. Every screen must still work on the other. The UI check has a phone run.
   (Set by the user on 2026-12-02.)
 - **Shipped means wired:** a feature is described as shipped (in the description, write-up, video, agent prompt or
   these docs) only once a resolver or a UI path calls it in the deployed build. Code that exists but is not called,

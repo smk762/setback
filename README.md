@@ -1,6 +1,6 @@
 # SetBack
 
-**Checks before a crew is sent.**
+**Know the ground before you send the crew.**
 
 SetBack is an Atlassian Forge app for Jira. It puts field jobs on a map, checks each one against hazard, heritage
 and environmental layers, and holds dispatch until the check is clear. It is an entry in Codegeist 2026 (Apps for
@@ -26,8 +26,9 @@ Public page, with support and privacy: [dragonhound.dev/setback](https://dragonh
   withdrawn. Heritage consult areas and cordons are never clearable.
 - **Field map**, a project page. Import a risk register (CSV) as work items, see every job on one map with its
   verdict, and re-check every job when the layers change.
-- **Map data and Layer styles.** A Jira administrator adds layers from a catalogue of public ACT datasets or from a
-  GeoJSON file, and sets each layer's colours for the site.
+- **Map data and layer styles.** A Jira administrator adds layers from a catalogue of public ACT datasets or from a
+  GeoJSON file, and sets each layer's colours for the site in the Field map's legend, where everyone else ticks
+  layers and job statuses on and off.
 - **Field constraints agent** for Rovo, with the same tools over MCP. It answers why a job is held, what would clear
   it, and what can be dispatched next, quoting the app's findings.
 

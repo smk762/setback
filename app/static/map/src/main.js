@@ -8,11 +8,12 @@ import { leafletLayer as protomapsLayer } from 'protomaps-leaflet';
 import { KIND_LABEL, photoFeature, photoLayer } from '../../../src/geo/photos.js';
 import { describe } from '../../../src/geo/checks.js';
 import { dispatchVerdict } from '../../../src/geo/gate.js';
-import { clearanceLine, findingRef, withNames } from '../../../src/geo/clearance.js';
+import { dispatchChecklist, kindToClear } from '../../../src/geo/dispatch.js';
+import { clearanceLine, findingRef, photoClears, withNames } from '../../../src/geo/clearance.js';
 
 const localNamed = (findings) => withNames(findings, new Map([['local', 'Local Planner']])); // local runs have one stand-in planner
 import { measureShape, measureText } from '../../../src/geo/measure.js';
-import { sequenceNotes } from '../../../src/geo/sequence.js';
+import { sequenceNotes, sequenceOf } from '../../../src/geo/sequence.js';
 import './style.css';
 
 window.L = L; // pmtiles' leafletRasterLayer extends the global L
@@ -37,7 +38,10 @@ const status = document.getElementById('status');
 const appBox = document.getElementById('app');
 let fieldView = (() => {
   try { const saved = localStorage.getItem('geo-view'); if (saved) return saved === 'field'; } catch { /* not remembered */ }
-  return window.matchMedia('(max-width: 640px)').matches;
+  // By the device's screen (a phone's shorter side is at most about 430 px), not the frame: Jira can create the frame narrow for a moment (on coming back from the
+  // workflow editor, for one), and a desktop must never fall into field view because of it.
+  const screenSide = Math.min(window.screen?.width || Infinity, window.screen?.height || Infinity);
+  return Number.isFinite(screenSide) ? screenSide <= 500 : window.matchMedia('(max-width: 640px)').matches;
 })();
 appBox.classList.toggle('field', fieldView);
 const setStatus = () => {
@@ -107,7 +111,8 @@ async function api(name, payload) {
   }
   if (name === 'removePhoto') return localPhotos.write(localPhotos.read().filter((p) => p.attachmentId !== payload.attachmentId)), { removed: payload.attachmentId };
   // Local stand-ins for the site style settings: kept in localStorage, and anyone may edit.
-  if (name === 'getStyleSettings') return { canEdit: true, custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
+  // ?admin=no stands in for a person who is not a Jira administrator.
+  if (name === 'getStyleSettings') return { canEdit: new URLSearchParams(location.search).get('admin') !== 'no', custom: Object.keys(localStyles.read() ?? {}), defaults: Object.fromEntries(publicNow.map((l) => [l.id, l.style])) };
   if (name === 'saveStyles') {
     const styles = payload.styles == null ? null : local.styles.cleanStyles(payload.styles, publicNow.map((l) => l.id));
     localStyles.write(styles);
@@ -120,7 +125,8 @@ async function api(name, payload) {
     // ?waits=LOCAL-5 stands in for an open "is blocked by" link, so the panel's sequence line can be seen locally.
     const waits = new URLSearchParams(location.search).get('waits');
     const job = localJob.read();
-    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: job && { ...job, findings: localNamed(job.findings) }, sequence: waits ? sequenceNotes('LOCAL-ISSUE', { waitsFor: [{ key: waits, status: 'To Do' }] }) : [] };
+    const s = { waitsFor: waits ? [{ key: waits, status: 'To Do' }] : [], loop: [], done: [] };
+    return { onIssue: true, issueKey: 'LOCAL-ISSUE', job: job && { ...job, findings: localNamed(job.findings) }, sequence: sequenceNotes('LOCAL-ISSUE', s), waits: s };
   }
   if (name === 'getPhotos') return local.photos.photoLayer(localPhotos.read()).features;
   // Local stand-in for re-checking saved jobs against the layers as they are now.
@@ -167,7 +173,12 @@ async function api(name, payload) {
     localJobs.write(localJobs.read().filter((j) => !gone.has(j.key)));
     return { deleted: gone.size, more: localJobs.read().some((j) => j.label === local.make.EXERCISE_LABEL) };
   }
-  if (name === 'listJobs') return localJobs.read().map((j) => ({ ...j, exercise: j.label === local.make.EXERCISE_LABEL, findings: localNamed(j.findings) }));
+  if (name === 'listJobs') {
+    // Local jobs keep the keys they wait for (from linkRegister); none is ever done here.
+    const jobs = localJobs.read();
+    const graph = new Map(jobs.map((j) => [j.key, (j.blockedBy ?? []).map((k) => ({ key: k, summary: jobs.find((o) => o.key === k)?.summary ?? '', status: 'To Do', done: false }))]));
+    return jobs.map((j) => ({ ...j, exercise: j.label === local.make.EXERCISE_LABEL, findings: localNamed(j.findings), sequence: { ...sequenceOf(j.key, graph), done: [] } }));
+  }
   if (name === 'deleteWorkItem') return localJobs.write(localJobs.read().filter((j) => j.key !== payload.key)), { deleted: payload.key };
   if (name === 'importRegister') {
     const all = readLocal(payload).items;
@@ -191,6 +202,12 @@ async function api(name, payload) {
   }
   if (name === 'linkRegister') {
     const links = readLocal(payload).items.flatMap((item) => item.waitsFor.map((ref) => [payload.keys[ref], payload.keys[item.ref]])).filter(([a, b]) => a && b);
+    const jobs = localJobs.read();
+    for (const [blocker, waiting] of links) {
+      const job = jobs.find((j) => j.key === waiting);
+      if (job) job.blockedBy = [...new Set([...(job.blockedBy ?? []), blocker])];
+    }
+    localJobs.write(jobs);
     return { links: links.length, linksFailed: 0 };
   }
   if (name === 'saveJob') {
@@ -288,6 +305,7 @@ basemap.addTo(map);
 // Relief overlay, toggleable. Both archives draw at full strength into one pane and the pane carries the
 // opacity, so the fine tiles replace the block tiles under them instead of darkening them.
 const overlays = {}; // everything the layer control can switch on and off
+spike.overlays = overlays; // the UI check switches a layer off as a remembered legend tick would
 if (RELIEF) {
   const pane = map.createPane('relief');
   pane.style.zIndex = 250; // above the basemap tiles (200), below shapes (400)
@@ -526,75 +544,88 @@ const rememberKey = (id, on) => {
 };
 const hiddenStatuses = new Set(['blocked', 'warn', 'clear'].filter((s) => legendMemory[`job:${s}`] === false)); // job statuses unticked in the legend
 let jobLabels = (() => { try { return localStorage.getItem('geo-job-labels') !== 'off'; } catch { return true; } })();
-const countLabels = []; // legend labels that show how many jobs have each status
+const countLabels = []; // legend rows that show how many jobs have each status
+let photoCount = () => {}; // the Field photos row shows how many field photos there are
 let drawJobs = () => {};
-let swatchFor = () => document.createElement('span');
+let swatchOf = () => document.createElement('span');
+const styleRows = []; // layer rows whose style a Jira administrator can set (style-ui.js): { row, layers, mark }
 
-// Legend under the map: what the job colours mean, then each layer drawn as it is on the map. Clicking a layer
-// shows or hides it. It is one of the tabs under the map.
+// Legend under the map: one table, in sections. Each row is an entry with a tick box that shows or hides it on the
+// map, its swatch and its name: the job colours, the job labels, then each layer drawn as it is on the map. For a
+// Jira administrator, a layer's row also carries its style controls (style-ui.js). It is one of the tabs under the map.
 {
-  const legend = document.getElementById('legend');
+  const table = document.getElementById('legend-table');
   const swatch = (stroke, fill) => {
     const svg = svgEl('svg', { width: 26, height: 16, viewBox: '0 0 26 16' });
     svg.append(svgEl('rect', { x: 2, y: 2, width: 22, height: 12, rx: 2, 'stroke-width': Math.min(stroke.weight, 3), stroke: stroke.color,
       'stroke-dasharray': stroke.dashArray ?? '', fill: fill.fill === false ? 'none' : fill.fillColor, 'fill-opacity': fill.fillOpacity ?? 1 }));
     return svg;
   };
-  // Each key is a tick box: untick it to take that layer, or jobs of that status, off the map.
-  const boxes = [];
-  const key = (svg, text, isOn, set) => {
-    const node = document.createElement('label');
-    node.className = 'key';
-    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: isOn() });
-    box.addEventListener('change', () => set(box.checked));
-    boxes.push({ box, isOn, set });
-    node.append(box, svg, Object.assign(document.createElement('span'), { textContent: text }));
+  const make = (tag, props = {}, children = []) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
     return node;
   };
-  // Legend swatches are also used by the style editor's preview.
-  swatchFor = (style) => swatch(strokeOf({ style }), fillOf({ style }));
-  const head = (text) => Object.assign(document.createElement('b'), { textContent: text });
+  // A section is a body of its own, headed by a row that spans the table.
+  let section;
+  const group = (text, buttons = []) => {
+    section = table.appendChild(document.createElement('tbody'));
+    const th = make('th', { scope: 'rowgroup', colSpan: 3 }, [text]);
+    if (buttons.length) th.append(' ', make('span', { className: 'all' }, buttons.flatMap((b, i) => (i ? [' ', b] : [b]))));
+    section.append(make('tr', { className: 'group' }, [th]));
+  };
+  // Each entry's tick box is labelled by its name: untick it to take that layer, or jobs of that status, off the map.
+  const boxes = [];
+  let count = 0;
+  const key = (svg, text, isOn, set) => {
+    const id = `legend-key-${count++}`;
+    const box = make('input', { type: 'checkbox', id, checked: isOn() });
+    box.addEventListener('change', () => set(box.checked));
+    boxes.push({ box, isOn, set });
+    const label = make('label', { htmlFor: id, textContent: text });
+    const mark = make('td', { className: 'swatch' }, [svg]);
+    const row = make('tr', { className: 'key' }, [make('td', { className: 'tick' }, [box]), mark, make('th', { scope: 'row' }, [label])]);
+    section.append(row);
+    return { row, box, label, mark };
+  };
   const job = (status, rule, text) => {
-    const node = key(
+    const { label } = key(
       swatch({ color: RULE_COLOR[rule], weight: 3 }, { fillColor: RULE_COLOR[rule], fillOpacity: 0.2 }), text,
       () => !hiddenStatuses.has(status),
       (on) => { hiddenStatuses[on ? 'delete' : 'add'](status); rememberKey(`job:${status}`, on); drawJobs(); },
     );
-    const count = Object.assign(document.createElement('span'), { className: 'count' });
-    node.append(count);
-    countLabels.push((jobs) => { count.textContent = String(jobs.filter((j) => j.status === status).length); });
-    return node;
+    countLabels.push((jobs) => { label.textContent = `${text} (${jobs.filter((j) => j.status === status).length})`; });
   };
   const overlay = (svg, name, title) => {
     const group = overlays[name];
     const kept = legendMemory[`layer:${name}`];
     if (kept === false && map.hasLayer(group)) map.removeLayer(group);
     else if (kept === true && !map.hasLayer(group)) map.addLayer(group);
-    const node = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
+    const entry = key(svg, name, () => map.hasLayer(group), (on) => { if (on) map.addLayer(group); else map.removeLayer(group); rememberKey(`layer:${name}`, on); });
     // The layer control on the map is the other place a person switches a layer.
     map.on('overlayadd overlayremove', (e) => { if (e.layer === group) rememberKey(`layer:${name}`, e.type === 'overlayadd'); });
-    node.title = title;
+    entry.row.title = title;
     // The layer control on the map switches the same layers; keep the tick in step with it.
-    map.on('layeradd layerremove', (e) => { if (e.layer === group) node.querySelector('input').checked = map.hasLayer(group); });
-    return node;
+    map.on('layeradd layerremove', (e) => { if (e.layer === group) entry.box.checked = map.hasLayer(group); });
+    return entry;
   };
   const all = (text, on) => {
-    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+    const button = make('button', { type: 'button', textContent: text });
     button.addEventListener('click', () => { for (const b of boxes) if (b.isOn() !== on) { b.set(on); b.box.checked = on; } });
     return button;
   };
-  const jobsHead = head('Jobs (thick outline) ');
-  jobsHead.append(all('Show everything', true), all('Hide everything', false));
+  group('Jobs (thick outline)', [all('Show everything', true), all('Hide everything', false)]);
+  job('blocked', 'block', 'Blocked');
+  job('warn', 'warn', 'Warnings');
+  job('clear', 'ok', 'Clear');
   // Work item keys written on the map beside the jobs that are shown.
-  const tag = Object.assign(document.createElement('span'), { className: 'label-swatch', textContent: 'A-1' });
-  const labelsKey = key(tag, 'Job labels', () => jobLabels, (on) => {
+  const tag = make('span', { className: 'label-swatch', textContent: 'A-1' });
+  key(tag, 'Job labels', () => jobLabels, (on) => {
     jobLabels = on;
     try { localStorage.setItem('geo-job-labels', on ? 'on' : 'off'); } catch { /* not remembered */ }
     drawJobs();
     labelOwnJob();
-  });
-  labelsKey.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
-  legend.append(jobsHead, job('blocked', 'block', 'Blocked'), job('warn', 'warn', 'Warnings'), job('clear', 'ok', 'Clear'), labelsKey);
+  }).row.title = 'Write each job\'s work item key on the map. Only jobs that are shown get a label.';
   // Sections: the access restrictions, the app's other layers, then data an administrator loaded (Map data).
   // Layers that share a name share one entry. Relief is not listed: it stays on, and the layer button switches it.
   const sectionOf = (layer) => (layer.origin ? 'Loaded data' : layer.group ?? 'Layers');
@@ -604,41 +635,47 @@ let swatchFor = () => document.createElement('span');
     return svg;
   };
   const cameraSwatch = (color) => {
-    const span = Object.assign(document.createElement('span'), { className: 'legend-pin', innerHTML: CAMERA });
+    const span = make('span', { className: 'legend-pin', innerHTML: CAMERA });
     if (/^#[0-9a-f]{6}$/i.test(color ?? '')) span.style.background = color;
     return span;
   };
   const isPoints = (layer) => layer.features.length > 0 && layer.features.every((f) => f.geometry?.type === 'Point');
-  for (const section of ['Access restrictions', 'Layers', 'Loaded data']) {
+  // A layer's swatch, drawn as it is on the map. The style editor redraws it from the style being edited.
+  swatchOf = (layer) => (layer.photos ? cameraSwatch(layer.style.color) : isPoints(layer) ? pointSwatch(layer.style.color) : swatch(strokeOf(layer), fillOf(layer)));
+  for (const name of ['Access restrictions', 'Layers', 'Loaded data']) {
     const seen = new Set();
-    const members = layers.filter((l) => sectionOf(l) === section && !seen.has(l.name) && seen.add(l.name));
+    const members = layers.filter((l) => sectionOf(l) === name && !seen.has(l.name) && seen.add(l.name));
     if (!members.length) continue;
-    legend.append(head(section));
+    group(name);
     for (const layer of members) {
       const same = layers.filter((l) => l.name === layer.name);
       const rules = [...new Set(same.map((l) => (l.consult ? 'consult first' : l.context ? 'shown only' : { block: 'blocks', warn: 'warns', info: 'notes' }[l.rule])))];
       const setback = Math.max(0, ...same.map((l) => l.bufferM ?? 0));
-      const svg = layer.photos ? cameraSwatch(layer.style.color) : isPoints(layer) ? pointSwatch(layer.style.color) : swatch(strokeOf(layer), fillOf(layer));
-      legend.append(overlay(svg, layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`));
+      const entry = overlay(swatchOf(layer), layer.name, `${layer.name}: ${rules.join(' or ')}${setback ? `, with a setback of up to ${setback} m (thin dashed outline)` : ''}.`);
+      // Field photos keep their own look; every other layer can be styled.
+      const styled = same.filter((l) => !l.photos);
+      if (styled.length) styleRows.push({ row: entry.row, layers: styled, mark: entry.mark });
+      if (layer.photos) photoCount = (n) => { entry.label.textContent = `${layer.name} (${n})`; };
     }
   }
 }
 
-// Under the map, a row of tabs: Legend, Jobs, Photos and Layer styles. One is open at a time; clicking the open tab
-// folds it, so the page can be just the map. A tab's own section still hides itself when it has nothing to show.
-// The open tab is remembered in this browser. Without a remembered one the legend stays folded; the project page
-// opens on its jobs table.
+// Under the map, a row of tabs: Legend, Jobs and Photos. One is open at a time; clicking the open tab folds it, so the
+// page can be just the map. A tab's own section still hides itself when it has nothing to show.
+// The open tab is remembered in this browser. Without a remembered one the work item panel's legend stays folded;
+// the project page opens on the legend.
 let selectTab = () => {};
 let preferTab = () => {};
 {
-  const tabs = ['legend-toggle', 'jobs-jump', 'photos-tab', 'styles-open'].map((id) => {
+  const tabs = ['legend-toggle', 'jobs-jump', 'photos-tab'].map((id) => {
     const button = document.getElementById(id);
     return { button, panel: document.getElementById(button.getAttribute('aria-controls')) };
   });
   let current = null;
-  // The tab to open once its button shows: some appear only after the page has asked the server (photos, styles).
+  // The tab to open once its button shows: some appear only after the page has asked the server (photos).
   let wanted = null;
   try { wanted = localStorage.getItem('geo-tab'); } catch { /* storage unavailable */ }
+  if (wanted === 'styles-open') wanted = 'legend-toggle'; // Layer styles was a tab of its own; it is part of the legend now
   const show = (tab) => {
     current = tab;
     for (const t of tabs) {
@@ -669,16 +706,79 @@ const normalCleared = (c) => ({ by: { name: c.by?.name ?? c.by }, at: c.at, evid
 // On a saved work item, in office view, a block carries its clearance controls: accept a field photo as
 // evidence, or withdraw. The same controls are on the job card of the project map.
 let shownFindings = null;
-// The order of work: what this work item waits for ("is blocked by" links), as the dispatch gate reads it.
-function showSequence(notes) {
-  const el = document.getElementById('sequence');
-  el.textContent = (notes ?? []).join(' ');
-  el.hidden = !el.textContent;
-  spike.sequence = el.textContent;
+// The order of work: what this work item waits for ("is blocked by" links), as the dispatch gate reads it. It is
+// shown in the "To dispatch" checklist at the top of the panel.
+let panelWaits = null;
+function showSequence(r) {
+  panelWaits = r?.waits ?? null;
+  spike.sequence = (r?.sequence ?? []).join(' ');
+  showPanelChecklist();
+}
+const layersById = () => new Map(layers.map((l) => [l.id, l]));
+const photosOf = (key) => photosLayer.features.filter((f) => f.properties.workItem === key).map((f) => ({ kind: f.properties.kind }));
+
+/**
+ * The "To dispatch" checklist (dispatch.js): one line per hold with its way out, ticked when it no longer holds.
+ * `clear(n)` opens the clearance of finding n where it is shown; `open(key)` opens a work item the job waits for.
+ */
+function checklistBox(checklist, { clear = null, open = null } = {}) {
+  const make = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? '', className: cls ?? '' });
+  const box = make('div', '', `dispatch-list ${checklist.holds ? 'held' : 'ready'}`);
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', 'To dispatch');
+  const head = make('p', '', 'summary');
+  head.append(make('b', 'To dispatch'), ` ${checklist.summary}`);
+  box.append(head);
+  const list = make('ul');
+  for (const item of checklist.items) {
+    const li = make('li', '', item.done === true ? 'done' : item.done === false ? 'open' : 'note');
+    // The mark is drawn by the stylesheet; screen readers get the word.
+    li.append(make('span', item.done === true ? 'Done:' : item.done === false ? 'To do:' : 'Note:', 'mark'));
+    const body = make('div');
+    if (item.key && open) {
+      const link = make('button', item.text, 'link');
+      link.type = 'button';
+      link.title = `Open ${item.key}`;
+      link.addEventListener('click', () => open(item.key));
+      body.append(link);
+    } else body.append(make('b', item.text));
+    if (item.way) body.append(make('div', item.way, 'way'));
+    if (item.action === 'clear' && clear) {
+      const go = make('button', 'Review the photo…');
+      go.type = 'button';
+      go.addEventListener('click', () => clear(item.finding));
+      body.append(go);
+    }
+    li.append(body);
+    list.append(li);
+  }
+  if (checklist.items.length) box.append(list);
+  return box;
+}
+// Open the clearance of finding n in a list of findings: its "Accept as cleared…" step, brought into view.
+function openClearance(listEl, n) {
+  const li = listEl.children[n];
+  const start = [...(li?.querySelectorAll('.clearance button') ?? [])].find((b) => /^Accept as cleared/.test(b.textContent));
+  start?.click();
+  (li?.querySelector('.clearance') ?? li)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  li?.querySelector('.clearance input[type=radio]:checked, .clearance button')?.focus({ preventScroll: true });
+}
+function showPanelChecklist() {
+  const el = document.getElementById('dispatch-list');
+  if (!onIssue) { el.replaceChildren(); spike.checklist = null; return; }
+  const checklist = dispatchChecklist({
+    located: shapes.size > 0, findings: shapes.size ? (shownFindings ?? []) : [], layers: layersById(), photos: photosOf(itemKey), sequence: panelWaits, key: itemKey ?? 'This work item',
+  });
+  const canClear = !fieldView && Boolean(itemKey);
+  el.replaceChildren(checklistBox(checklist, {
+    clear: canClear ? (n) => openClearance(list, n) : null,
+    open: IN_FORGE ? (key) => openWorkItem({ key, url: `/browse/${key}` }) : null,
+  }));
+  spike.checklist = el.innerText;
 }
 async function afterClearance() {
   const r = await api('getJob');
-  showSequence(r?.sequence);
+  showSequence(r);
   show(r?.job?.findings ?? []);
   spike.cleared = (r?.job?.findings ?? []).filter((f) => f.cleared).length;
 }
@@ -707,6 +807,7 @@ function render(findings) {
     else if (f.cleared) li.append(Object.assign(document.createElement('div'), { className: 'signed', textContent: clearanceLine(normalCleared(f.cleared), when) }));
     list.append(li);
   }
+  showPanelChecklist();
 }
 
 let photoPick = null; // while a photo is being placed, map clicks set its position
@@ -926,13 +1027,13 @@ map.addControl(new (L.Control.extend({
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
     // A button that replaced its own card is no longer on the page by now: that click was not on the map.
-    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, .photo-pin')) return; // a camera pin opens its own photo
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, .photo-pin')) return; // a camera pin opens its own photo
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
     if (photoPick) return; // field view: the position is the middle of the map, under the fixed pin
     if (infoOn) showInfo(at);
-    else if (fieldView) showInfo(at, { quietIfEmpty: true, skipBackground: true }); // field view: a tap on a thing says what it is
+    else if (fieldView && !toolInHand()) showInfo(at, { quietIfEmpty: true, skipBackground: true }); // field view: a tap on a thing says what it is
   });
 }
 // Enlarge the map. Real full screen is used where the browser and the page Jira puts the app in allow it.
@@ -969,6 +1070,24 @@ map.addControl(new (L.Control.extend({
     }
   };
   document.addEventListener('fullscreenchange', mark);
+  // The wheel over the map scrolls the page, as on most maps set in a page, so the page can be scrolled past it;
+  // Ctrl + wheel (⌘ on a Mac, and a trackpad pinch, which arrives as Ctrl + wheel) zooms. Leaflet listens for the
+  // wheel on the map's container; this listener runs before it, in the capture phase, and stops a plain wheel from
+  // reaching it without preventing the scroll. An enlarged map takes the whole wheel, as before.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform || navigator.platform || '');
+  const wheelHint = L.DomUtil.create('div', 'wheel-hint', mapBox);
+  wheelHint.textContent = `Use ${MAC ? '⌘' : 'Ctrl'} + scroll to zoom the map`;
+  wheelHint.setAttribute('aria-hidden', 'true');
+  let wheelTimer;
+  mapBox.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey || isBig()) return;
+    e.stopPropagation();
+    if (e.target.closest?.('.leaflet-control')) return; // a list in a control scrolls itself
+    wheelHint.classList.add('on');
+    spike.wheelHint = wheelHint.textContent;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => wheelHint.classList.remove('on'), 1500);
+  }, { capture: true, passive: true });
   map.addControl(new (L.Control.extend({
     options: { position: 'topright' }, // the left column is full on a phone
     onAdd() {
@@ -1041,6 +1160,8 @@ async function syncNow() {
   spike.job = geometry;
   if (!shapes.size) {
     list.replaceChildren();
+    shownFindings = [];
+    showPanelChecklist();
     labelOwnJob();
     spike.findings = [];
     hint.hidden = false;
@@ -1069,6 +1190,7 @@ async function syncNow() {
 
 function track(layer) {
   shapes.add(layer);
+  if (fieldView) layer.options.pmIgnore = true; // "Remove a measurement" must not remove the job's shape
   layer.on('pm:edit', sync);
   layer.on('pm:remove', () => {
     shapes.delete(layer);
@@ -1108,7 +1230,7 @@ function asMeasure(layer) {
   layer.on('pm:remove', () => { spike.measured = null; });
 }
 function startMeasureTools() {
-  if (fieldView) return; // field view is the map and its three buttons; measuring is an office task
+  if (measuring) return;
   measuring = true;
   map.pm.removeControls();
   map.pm.setPathOptions(MEASURE_STYLE);
@@ -1122,6 +1244,8 @@ function startMeasureTools() {
   const info = document.querySelector('.leaflet-control.info-tool'); // keep the info tool below the toolbar, as before
   info?.parentNode.append(info);
 }
+// Field view measures too, on a work item as on the Field map. It never draws or edits a job there.
+if (fieldView) startMeasureTools();
 
 map.on('pm:create', ({ layer }) => {
   if (measuring) return asMeasure(layer);
@@ -1205,6 +1329,7 @@ function listPhotosUnderMap() {
   document.getElementById('photos-empty').hidden = photoRows.length > 0;
   document.getElementById('photos-table').hidden = !photoRows.length;
   const field = photoRows.filter((r) => r.layer.photos).length;
+  photoCount(field);
   document.getElementById('photos-title').textContent = `Photos on the map (${photoRows.length}${field < photoRows.length ? `: ${field} field photo${field === 1 ? '' : 's'}, ${photoRows.length - field} from layers` : ''})`;
   const cell = (text) => Object.assign(document.createElement('td'), { textContent: text || '–' });
   const time = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -1409,10 +1534,10 @@ function showJobCard(job) {
   const title = make('h3');
   if (job.url) {
     const link = Object.assign(make('a', job.key), { href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
-    link.addEventListener('click', async (e) => {
+    link.addEventListener('click', (e) => {
       if (!IN_FORGE) return;
       e.preventDefault();
-      (await import('@forge/bridge')).router.open(job.url);
+      openWorkItem(job);
     });
     title.append(link, ` · ${job.summary ?? ''}`);
   } else title.textContent = `${job.key} · ${job.summary ?? ''}`;
@@ -1424,8 +1549,14 @@ function showJobCard(job) {
   // The same sentence the agent and the MCP tool give for this job.
   const counts = { blockCount: findings.filter((f) => f.rule === 'block' && !f.cleared).length, warnCount: findings.filter((f) => f.rule === 'warn').length, clearedCount: findings.filter((f) => f.cleared).length };
   card.append(close, title, badges, make('p', dispatchVerdict(job.status, counts), `verdict ${job.status}`));
+  // What holds it, one line each with its way out.
+  const list = make('ul', '', 'findings');
+  const checklist = dispatchChecklist({ located: Boolean(job.geojson), findings, layers: layersById(), photos: photosOf(job.key), sequence: job.sequence, key: job.key });
+  card.append(checklistBox(checklist, {
+    clear: (n) => openClearance(list, n),
+    open: (key) => { const other = projectJobs.find((j) => j.key === key) ?? unplacedJobs.find((j) => j.key === key); openWorkItem(other ?? { key, url: job.url ? job.url.replace(/[^/]+$/, key) : null }); },
+  }));
   if (findings.length) {
-    const list = make('ul', '', 'findings');
     for (const f of findings) {
       const li = make('li', '', f.cleared ? 'cleared' : f.rule);
       li.append(make('div', `${f.cleared ? 'cleared block' : f.rule} · ${f.layerName}`, 'rule'), make('div', describe(f)));
@@ -1447,10 +1578,36 @@ function showJobCard(job) {
   close.focus();
 }
 
-// Click a column heading to sort by it; click again to reverse. Work item order is the default.
+/**
+ * Open a work item over the page in Jira's own issue view, and bring what is shown up to date when it closes: the
+ * person may have changed it there. Should Jira not offer the modal, it opens the work item instead. Outside
+ * Jira the link opens in a new tab.
+ */
+async function openWorkItem(job) {
+  if (!IN_FORGE) {
+    if (job.url) window.open(job.url, '_blank', 'noopener');
+    return;
+  }
+  try {
+    const { ViewIssueModal } = await import('@forge/jira-bridge');
+    // On the Field map the job list is read again; on a work item only its own "To dispatch" checklist is, so the
+    // panel never draws the project's jobs or shows the jobs table.
+    const onClose = () => {
+      if (appBox.classList.contains('project')) showProjectJobs({ keepView: true }).catch(() => {});
+      else if (onIssue) api('getJob').then(showSequence).catch(() => {});
+    };
+    await new ViewIssueModal({ context: { issueKey: job.key }, onClose }).open();
+  } catch {
+    if (job.url) (await import('@forge/bridge')).router.open(job.url);
+  }
+}
+
+// Sort by the Sort list or by a column heading; a second click on the same heading, or Reverse, turns the
+// order round. Work item order is the default.
 const SORT_VALUE = {
   key: (j) => Number(String(j.key).split('-').pop()) || 0,
-  check: (j) => ({ blocked: 0, warn: 1, clear: 2 })[j.status] ?? 3, // worst first
+  // Worst first. A job with no location cannot be dispatched, so it comes before the blocked ones.
+  check: (j) => ({ unplaced: 0, blocked: 1, warn: 2, clear: 3 })[j.status] ?? 4,
   findings: (j) => -(j.findingsTotal ?? 0), // most first
   risk: (j) => ({ extreme: 0, high: 1, medium: 2, low: 3 })[String(j.risk).toLowerCase()] ?? 4, // highest first
   due: (j) => j.dueDate ?? '9999', // soonest first, undated last
@@ -1459,65 +1616,119 @@ const SORT_VALUE = {
   photos: (j) => -(photosByIssue.get(j.key) ?? 0), // most first
 };
 const jobSort = { by: 'key', reverse: false };
+const jobsSortList = document.getElementById('jobs-sort');
+const jobsReverse = document.getElementById('jobs-reverse');
+const sortJobs = (by, reverse) => {
+  Object.assign(jobSort, { by, reverse });
+  listJobsUnderMap();
+};
+jobsSortList.addEventListener('change', () => sortJobs(jobsSortList.value, false));
+jobsReverse.addEventListener('click', () => sortJobs(jobSort.by, !jobSort.reverse));
 for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
   th.tabIndex = 0;
   th.title = 'Sort by this column';
   const sortBy = (e) => {
     if (e.target.closest('.tip')) return; // the info tip is not a sort click
-    jobSort.reverse = jobSort.by === th.dataset.sort ? !jobSort.reverse : false;
-    jobSort.by = th.dataset.sort;
-    listJobsUnderMap();
+    sortJobs(th.dataset.sort, jobSort.by === th.dataset.sort ? !jobSort.reverse : false);
   };
   th.addEventListener('click', sortBy);
   th.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === th) sortBy(e); });
 }
+// The first photo of a job as a small picture, fetched only when its row scrolls into view.
+const thumbWatch = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) if (isIntersecting) { thumbWatch.unobserve(target); target.load(); }
+}, { rootMargin: '200px' }) : null;
+function jobPhotoCell(key) {
+  const td = document.createElement('td');
+  td.className = 'photo-cell';
+  const photos = photosLayer.features.filter((f) => f.properties.workItem === key);
+  td.dataset.count = String(photos.length);
+  if (!photos.length) { td.textContent = '–'; return td; }
+  const first = photos[0];
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'job-thumb', title: `Show ${first.properties.name} on the map` });
+  button.setAttribute('aria-label', `${photos.length} photo${photos.length === 1 ? '' : 's'}: show ${first.properties.name} on the map`);
+  const count = Object.assign(document.createElement('span'), { className: 'count', textContent: String(photos.length) });
+  button.append(count);
+  button.addEventListener('click', (e) => { e.stopPropagation(); showPhoto(first); });
+  // Until the picture arrives, or when it cannot be shown, the button carries the count.
+  let loading;
+  button.load = () => (loading ??= import('./photo-ui.js').then(({ loadPhoto }) => loadPhoto(first.properties.photo)).then((url) => {
+    const img = Object.assign(document.createElement('img'), { alt: '', src: url });
+    img.addEventListener('load', () => { button.classList.add('pictured'); count.hidden = photos.length < 2; }, { once: true });
+    button.prepend(img);
+    return img.decode().catch(() => {});
+  }).catch(() => {}));
+  td.append(button);
+  if (thumbWatch) thumbWatch.observe(button);
+  else button.load();
+  return td;
+}
+// The trash can on a row: an open bin with a lid, drawn for this app.
+const TRASH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1zM6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6"/></svg>';
 // The empty Jobs panel's buttons do what the bar's do; the exercise counts up on the bar's button.
 document.getElementById('jobs-exercise').addEventListener('click', () => document.getElementById('exercise-load').click());
 document.getElementById('jobs-import').addEventListener('click', () => document.getElementById('reg-open').click());
+// The filter box over the jobs table: rows whose key, summary, check, risk or workflow status contain the text.
+const jobsFilter = document.getElementById('jobs-filter');
+const filterText = () => jobsFilter.value.trim().toLowerCase();
+const matchesFilter = (j) => {
+  const q = filterText();
+  return !q || [j.key, j.summary, STATUS_WORD[j.status] ?? j.status, j.risk, j.workflowStatus].join(' ').toLowerCase().includes(q);
+};
+jobsFilter.addEventListener('input', () => listJobsUnderMap());
+spike.photoThumbs = () => [...document.querySelectorAll('#jobs-rows .job-thumb')].map((b) => b.load?.()); // for the UI check
 function listJobsUnderMap() {
   const section = document.getElementById('jobs');
   const value = SORT_VALUE[jobSort.by];
-  const shown = projectJobs
-    .filter((j) => !hiddenStatuses.has(j.status))
-    .sort((a, b) => {
-      const [x, y] = [value(a), value(b)];
-      return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
-    });
+  const visible = projectJobs.filter((j) => !hiddenStatuses.has(j.status));
+  const order = (a, b) => {
+    const [x, y] = [value(a), value(b)];
+    return (x < y ? -1 : x > y ? 1 : SORT_VALUE.key(a) - SORT_VALUE.key(b)) * (jobSort.reverse ? -1 : 1);
+  };
+  const shown = visible.filter(matchesFilter).sort(order);
   for (const th of document.querySelectorAll('#jobs th[data-sort]')) {
     th.setAttribute('aria-sort', th.dataset.sort !== jobSort.by ? 'none' : jobSort.reverse ? 'descending' : 'ascending');
   }
+  jobsSortList.value = jobSort.by;
+  jobsReverse.setAttribute('aria-pressed', String(jobSort.reverse));
   // With no jobs the tab stays: its panel says so and offers the same two ways in as the bar.
   section.hidden = false;
   const any = projectJobs.length + unplacedJobs.length > 0;
   document.getElementById('jobs-empty').hidden = any;
   document.getElementById('jobs-table').hidden = !any;
+  document.getElementById('jobs-tools').hidden = !any;
   for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
+  const unplacedShown = unplacedJobs.filter(matchesFilter);
+  const hiddenNote = visible.length < projectJobs.length ? '; the rest are unticked in the legend' : '';
   document.getElementById('jobs-title').textContent = !any ? 'Jobs on the map' :
-    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}; the rest are unticked in the legend` : ''})`
-    + (unplacedJobs.length ? `, ${unplacedJobs.length} without a location` : '');
+    `Jobs on the map (${shown.length}${shown.length < projectJobs.length ? ` of ${projectJobs.length}${filterText() ? ' match the filter' : ''}${hiddenNote}` : ''})`
+    + (unplacedJobs.length ? `, ${filterText() ? `${unplacedShown.length} of ` : ''}${unplacedJobs.length} without a location` : '');
   const cell = (text, cls) => Object.assign(document.createElement('td'), { textContent: text ?? '–', className: cls ?? '' });
-  // Work items with no location come first: they cannot be dispatched until one is drawn.
-  document.getElementById('jobs-rows').replaceChildren(...[...unplacedJobs, ...shown].map((job) => {
+  // In work item order, the ones with no location come first: they cannot be dispatched until one is drawn.
+  // Any other order places them with the rest.
+  const rows = jobSort.by === 'key' && !jobSort.reverse ? [...unplacedShown, ...shown] : [...unplacedShown, ...shown].sort(order);
+  document.getElementById('jobs-rows').replaceChildren(...rows.map((job) => {
     const row = document.createElement('tr');
     row.tabIndex = 0;
     row.title = 'Show this job on the map';
+    // The key, with the check result and the risk under it.
     const key = document.createElement('td');
+    key.className = 'item';
     if (job.url) {
-      const link = Object.assign(document.createElement('a'), { textContent: job.key, href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
-      link.addEventListener('click', async (e) => {
+      const link = Object.assign(document.createElement('a'), { className: 'key', textContent: job.key, href: job.url, target: '_blank', rel: 'noopener', title: 'Open the work item' });
+      link.addEventListener('click', (e) => {
         e.stopPropagation(); // the link opens the work item; the rest of the row moves the map
         if (!IN_FORGE) return;
         e.preventDefault();
-        (await import('@forge/bridge')).router.open(job.url);
+        openWorkItem(job);
       });
       key.append(link);
-    } else key.textContent = job.key;
-    const check = document.createElement('td');
-    check.append(Object.assign(document.createElement('span'), { className: `check ${job.status}`, textContent: STATUS_WORD[job.status] ?? job.status }));
-    const risk = document.createElement('td');
-    if (job.risk) risk.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk }));
-    else risk.textContent = '–';
-    const summary = cell(job.summary);
+    } else key.append(Object.assign(document.createElement('span'), { className: 'key', textContent: job.key }));
+    const pills = Object.assign(document.createElement('div'), { className: 'pills' });
+    pills.append(Object.assign(document.createElement('span'), { className: `check ${job.status}`, textContent: STATUS_WORD[job.status] ?? job.status }));
+    if (job.risk) pills.append(Object.assign(document.createElement('span'), { className: `risk ${job.risk.toLowerCase()}`, textContent: job.risk, title: `${job.risk} risk` }));
+    key.append(pills);
+    const summary = cell(job.summary, 'summary');
     if (!job.geojson) {
       row.classList.add('unplaced');
       // The summary leads with what is missing, and says where to add it.
@@ -1536,36 +1747,38 @@ function listJobsUnderMap() {
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
       return b;
     };
-    const offer = () => actions.replaceChildren(button('Delete', '', () => {
-      actions.replaceChildren(
-        button(`Delete ${job.key}`, 'danger', async (b) => {
-          b.disabled = true;
-          b.classList.add('busy');
-          const note = document.getElementById('jobs-msg');
-          try {
-            await api('deleteWorkItem', { key: job.key });
-            note.className = 'muted';
-            note.textContent = `${job.key} was deleted from Jira.`;
-            await showProjectJobs({ keepView: true });
-          } catch (e) {
-            note.className = 'bad';
-            note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
-            offer();
-          }
-        }),
-        button('Keep', '', offer),
-      );
-    }));
+    const offer = () => {
+      const bin = button('', 'trash', () => {
+        actions.replaceChildren(
+          button(`Delete ${job.key}`, 'danger', async (b) => {
+            b.disabled = true;
+            b.classList.add('busy');
+            const note = document.getElementById('jobs-msg');
+            try {
+              await api('deleteWorkItem', { key: job.key });
+              note.className = 'muted';
+              note.textContent = `${job.key} was deleted from Jira.`;
+              await showProjectJobs({ keepView: true });
+            } catch (e) {
+              note.className = 'bad';
+              note.textContent = `${job.key} was not deleted: ${e?.message ?? e}`;
+              offer();
+            }
+          }),
+          button('Keep', '', offer),
+        );
+        actions.querySelector('button.danger').focus();
+      });
+      bin.innerHTML = TRASH_SVG;
+      bin.title = `Delete ${job.key} from Jira`;
+      bin.setAttribute('aria-label', `Delete ${job.key} from Jira`);
+      actions.replaceChildren(bin);
+    };
     offer();
-    actions.title = 'Delete this work item from Jira';
-    row.append(key, check, cell(String(job.findingsTotal ?? 0)), risk, cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), cell(photosByIssue.get(job.key) ? String(photosByIssue.get(job.key)) : '–'), actions);
-    const go = async () => {
-      if (!job.geojson) {
-        // Nothing to show on the map: open the work item, where its location is drawn.
-        if (job.url && IN_FORGE) (await import('@forge/bridge')).router.open(job.url);
-        else if (job.url) window.open(job.url, '_blank', 'noopener');
-        return;
-      }
+    row.append(key, cell(String(job.findingsTotal ?? 0)), cell(shortDate(job.dueDate), 'nowrap'), summary, cell(job.workflowStatus), jobPhotoCell(job.key), actions);
+    const go = () => {
+      // Nothing to show on the map: open the work item, where its location is drawn.
+      if (!job.geojson) { openWorkItem(job); return; }
       if (job.offMap) return;
       goTo({ label: job.key, feature: job.geojson });
       document.getElementById('map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1676,7 +1889,7 @@ async function startProjectPage() {
   document.getElementById('app').classList.add('project');
   startMeasureTools();
   document.getElementById('jobs-jump').hidden = false;
-  preferTab('jobs-jump'); // the project page opens on its jobs table, unless another tab was left open
+  preferTab('legend-toggle'); // the project page opens on its legend, unless another tab was left open
   document.getElementById('map-jump').addEventListener('click', () => document.getElementById('bar').scrollIntoView({ block: 'start', behavior: 'smooth' }));
   const { setupImport } = await import('./import-ui.js');
   setupImport({ api, onImported: showProjectJobs });
@@ -1693,20 +1906,40 @@ async function startProjectPage() {
       setupMapData({ api, data, getView: view });
     })
     .catch(() => {});
-  // Layer styles: the button appears for Jira administrators only; the server checks again on save.
+  // Layer styles: the legend's layer rows get style controls for Jira administrators only; the server checks again on save.
   api('getStyleSettings')
     .then(async (settings) => {
       if (!settings?.canEdit) return;
       const { setupStyles } = await import('./style-ui.js');
-      setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor, selectTab }); // field photos keep their own look
+      setupStyles({ api, settings, rows: styleRows, swatchOf, selectTab });
     })
     .catch(() => {});
-  await showProjectJobs();
-  if (!projectJobs.length && !unplacedJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
+  // The first call after an install can take several seconds: say so, and say plainly if the list cannot be read.
+  const regMsg = document.getElementById('reg-msg');
+  regMsg.className = 'muted';
+  regMsg.textContent = 'Loading the jobs…';
+  try {
+    await showProjectJobs();
+    regMsg.textContent = projectJobs.length || unplacedJobs.length ? '' : 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
+  } catch (e) {
+    regMsg.className = 'bad';
+    regMsg.textContent = `The jobs could not be loaded: ${e?.message ?? e} Reload the page to try again.`;
+  }
   // After Map data changed the layers, the saved jobs are checked against the new set straight away.
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }
   if (due) recheckJobs();
+  // The list comes from Jira's search, which can trail a change made a moment ago (a transition, a clearance on
+  // the work item): read it again a few seconds after the page opens, and whenever the page is looked at again.
+  let lastRead = Date.now();
+  const readAgain = () => {
+    if (Date.now() - lastRead < 10_000) return;
+    lastRead = Date.now();
+    showProjectJobs({ keepView: true }).catch(() => {});
+  };
+  setTimeout(() => { lastRead = 0; readAgain(); }, 5_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) readAgain(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) readAgain(); });
 }
 
 // Restore the saved job. Runs after the draw tools are set up, so a failure here cannot block drawing.
@@ -1745,6 +1978,10 @@ async function startProjectPage() {
     iconButton(navigate, TURN, 'Directions');
     onMap('bottomleft', 'field-actions', [navigate, photoOpen]);
     onMap('topright', 'field-actions', [toggle]);
+    // The way back also in words, at the top right of the frame, for someone who did not mean to be here.
+    const back = Object.assign(document.createElement('button'), { type: 'button', id: 'office-link', textContent: 'Switch to office view' });
+    back.addEventListener('click', () => toggle.click());
+    appBox.prepend(back);
   }
   {
     // Work item keys crowd a small map: in field view, and on any narrow screen, they show from the zoom where
@@ -1765,6 +2002,13 @@ async function startProjectPage() {
 const mapNote = Object.assign(document.createElement('div'), { id: 'map-note', hidden: true });
 mapNote.setAttribute('role', 'status');
 map.getContainer().append(mapNote);
+// The bar that says how to place a photo, while the Add photo dialog is put away (photo-ui.js).
+{
+  const placing = document.getElementById('photo-placing');
+  map.getContainer().append(placing);
+  L.DomEvent.disableClickPropagation(placing);
+  L.DomEvent.disableScrollPropagation(placing);
+}
 let noteTimer;
 function noteOnMap(text, ms = 5000, onClick = null) {
   mapNote.textContent = text;
@@ -1812,25 +2056,62 @@ function followCentre() {
   if (movedByApp) { movedByApp = false; return; }
   if (photoPick && fieldView) photoPick(map.getCenter().lng, map.getCenter().lat);
 }
+// A photo this close to more than one job's shape could belong to any of them: the person chooses.
+const PHOTO_NEAR_M = 30;
+// Metres from a position to the nearest part of a job's shape; 0 inside an area. Display only (see CLAUDE.md).
+function metresFrom(geojson, lon, lat) {
+  const point = turf.point([lon, lat]);
+  let best = Infinity;
+  for (const part of turf.flatten(geojson).features) {
+    const type = part.geometry.type;
+    if (type === 'Polygon' && turf.booleanPointInPolygon(point, part)) return 0;
+    const lines = type === 'Polygon' ? turf.flatten(turf.polygonToLine(part)).features : type === 'LineString' ? [part] : [];
+    for (const line of lines) best = Math.min(best, turf.pointToLineDistance(point, line, { units: 'meters' }));
+    if (type === 'Point') best = Math.min(best, map.distance([lat, lon], [part.geometry.coordinates[1], part.geometry.coordinates[0]]));
+  }
+  return best;
+}
 function startAddPhoto(project = false) {
   import('./photo-ui.js').then(({ setupAddPhoto }) => setupAddPhoto({
     api,
-    // On the project page: the jobs to choose from, and the one nearest a position (by its bounding box centre).
+    // On the project page: the jobs to choose from, those whose shape is within PHOTO_NEAR_M of a position, and the
+    // nearest one. Distances here only choose a work item; nothing measured is reported.
     issues: project ? () => projectJobs : null,
-    nearestIssue: project ? (lon, lat) => {
-      let best = null;
-      for (const job of projectJobs) {
-        const [w, s, e, n] = turf.bbox(job.geojson);
-        const d = map.distance([lat, lon], [(s + n) / 2, (w + e) / 2]);
-        if (!best || d < best.d) best = { d, key: job.key };
-      }
-      return best?.key ?? null;
+    issuesNear: project ? (lon, lat) => {
+      const by = projectJobs.filter((j) => j.geojson).map((j) => ({ key: j.key, d: metresFrom(j.geojson, lon, lat) })).sort((a, b) => a.d - b.d);
+      return { near: by.filter((j) => j.d <= PHOTO_NEAR_M).map((j) => j.key), nearest: by[0]?.key ?? null };
     } : null,
+    // The kind of photo an open block of the work item needs, so a crew does not send a Damage photo where an
+    // Assessment one is the evidence.
+    kindHint: (key) => {
+      const hint = kindToClear(project ? projectJobs.find((j) => j.key === key)?.findings : shownFindings, layersById());
+      return hint && { ...hint, key: project ? key : itemKey ?? 'This work item' };
+    },
     // The server's record becomes a pin at once; the page does not reload.
     onAdded: (record) => {
       const feature = photoFeature(record);
       addFieldPhoto(feature);
-      noteOnMap(`Photo added to ${record.issueKey}.`, 6000);
+      // The person has just added this photo, so its pin shows even where Field photos was switched off in the
+      // legend (the field view has no legend to switch it back on). The choice is remembered, as a tick would be.
+      const photoGroup = overlays[photosLayer.name];
+      if (photoGroup && !map.hasLayer(photoGroup)) {
+        map.addLayer(photoGroup);
+        rememberKey(`layer:${photosLayer.name}`, true);
+      }
+      // The block a photo of this kind can clear stays until a person accepts it: the note says who and where.
+      const job = project ? projectJobs.find((j) => j.key === record.issueKey) : null;
+      const { ready, otherKind } = photoClears(project ? job?.findings : shownFindings, record.kind, new Map(layers.map((l) => [l.id, l])));
+      const names = (list) => list.map((l) => l.layerName).join(' and ');
+      const blocks = (list) => `${names(list)} block${list.length === 1 ? '' : 's'}`;
+      const where = !project ? `use "Accept as cleared…" on the block${fieldView ? ' in office view' : ' below'}`
+        : fieldView ? `in office view, select ${record.issueKey} on the map and use "Accept as cleared…" on its card`
+          : `press this note, or select ${record.issueKey} on the map, and use "Accept as cleared…" on its card`;
+      const next = ready.length ? ` A planner can now clear the ${blocks(ready)}: ${where}.`
+        : otherKind.length ? ` To clear the ${blocks(otherKind)}, the photo's kind must be ${[...new Set(otherKind.map((l) => KIND_LABEL[l.clearKind]))].join(' or ')}.` : '';
+      noteOnMap(`Photo added to ${record.issueKey}.${next}`, next ? 15000 : 6000, project && !fieldView && ready.length && job ? () => showJobCard(job) : null);
+      spike.photoNext = next;
+      // On the work item, the block now offers "Accept as cleared…" with this photo.
+      if (!project && ready.length) render(shownFindings);
       map.setView([record.lat, record.lon], Math.max(map.getZoom(), 16), { animate: false });
     },
     fieldView: () => fieldView,
@@ -1867,7 +2148,7 @@ api('getJob')
   .then((r) => {
     onIssue = Boolean(r?.onIssue);
     itemKey = r?.issueKey ?? null;
-    showSequence(r?.sequence);
+    showSequence(r);
     showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();

@@ -4,7 +4,7 @@ title: SetBack
 
 # SetBack
 
-Checks before a crew is sent. SetBack is an app for Jira that puts field jobs on a map, checks each one against hazard, heritage and environmental layers, and holds dispatch until the check is clear.
+Know the ground before you send the crew. SetBack is an app for Jira that puts field jobs on a map, checks each one against hazard, heritage and environmental layers, and holds dispatch until the check is clear.
 
 ## Contents
 {: .no_toc}

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@forge/bridge": "^7.4.0",
+    "@forge/jira-bridge": "^1.5.0",
     "@geoman-io/leaflet-geoman-free": "^2.20.8",
     "@turf/turf": "^7.4.0",
     "flatbush": "^4.9.0",

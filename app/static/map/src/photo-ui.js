@@ -2,7 +2,7 @@
 // exporting the photo layer as GeoJSON.
 // In Jira the picture is uploaded to the work item, and read back, as the signed-in user through the Forge
 // bridge. Local runs keep small copies in localStorage so the same screens can be exercised.
-import sampleUrl from '../../../demo/exercise-photo-culvert.jpg?url'; // a drawing with a GPS tag, for trying the app with no photo to hand
+import sampleUrl from '../../../demo/exercise-photo-tree.jpg?url'; // our own photo with an exercise GPS tag, for trying the app with no photo to hand
 import { readExif, KIND_LABEL, PHOTO_KINDS } from '../../../src/geo/photos.js';
 
 const IN_FORGE = typeof window.__bridge?.callBridge === 'function';
@@ -74,10 +74,16 @@ async function upload(blob, fileName, issueKey) {
 }
 
 /**
- * The "Add photo" form on a work item. `pickOnMap(handler)` asks the map to report the next clicks as positions
+ * The "Add photo" dialog. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
+ * The dialog covers the map, so the position is set in a step of its own: "Move on the map" puts the dialog away
+ * and a bar on the map says what to do; a click on the map (office view), or "Use this place" under the fixed pin
+ * (field view), brings the dialog back.
+ * `issuesNear(lon, lat)` gives { near: [keys], nearest } for a position: with one job near, it is chosen; with
+ * several, the person chooses. `kindHint(key)` gives the photo kind an open block of that work item needs
+ * ({ key, kind, layerName, needed }), or null.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, nearestIssue = null, fieldView = () => false, mapCentre = null }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, issuesNear = null, kindHint = null, fieldView = () => false, mapCentre = null }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -87,17 +93,49 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   const kind = document.getElementById('photo-kind');
   const save = document.getElementById('photo-save');
   const msg = document.getElementById('photo-msg');
+  let busy = false; // uploading
   // On the project page the form also asks which work item the photo belongs to, starting with the nearest job.
   const issueField = document.getElementById('photo-issue-field');
   const issue = document.getElementById('photo-issue');
+  // A dropdown cuts a long summary off at its own width: the chosen work item is also written out in full under it.
+  const issueText = document.getElementById('photo-issue-text');
+  const showIssue = () => {
+    const job = issues?.().find((j) => j.key === issue.value);
+    issueText.textContent = job ? `${job.key} · ${String(job.summary ?? '').trim()}` : '';
+  };
+  // Several jobs at the photo's position: none is picked for the person, and "Add to map" waits for their choice.
+  const ask = document.getElementById('photo-issue-ask');
   let issueChosenByHand = false;
-  issue.addEventListener('change', () => { issueChosenByHand = true; });
+  let ambiguous = false;
+  const updateSave = () => { save.disabled = busy || (ambiguous && !issueChosenByHand); };
+  const placeholder = (on) => {
+    const first = issue.options[0];
+    if (on && first?.value !== '') issue.prepend(Object.assign(document.createElement('option'), { value: '', textContent: 'Choose a work item', disabled: true }));
+    if (!on && first?.value === '') first.remove();
+  };
+  issue.addEventListener('change', () => { issueChosenByHand = true; placeholder(false); ask.hidden = true; showIssue(); hintKind(); updateSave(); });
   const listIssues = () => {
     if (!issues) return;
     issueField.hidden = false;
     const keep = issue.value;
-    issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').slice(0, 60)}` })));
+    issue.replaceChildren(...issues().map((j) => Object.assign(document.createElement('option'), { value: j.key, textContent: `${j.key} · ${String(j.summary ?? '').trim()}` })));
     if (keep) issue.value = keep;
+    showIssue();
+  };
+  // The work item at a position: the one job there, or the nearest when none is close. With several close by,
+  // the list starts on "Choose a work item" and says which jobs are there.
+  const chooseIssue = (lon, lat) => {
+    if (!issuesNear || issueChosenByHand) return;
+    const { near, nearest } = issuesNear(lon, lat);
+    ambiguous = near.length > 1;
+    placeholder(ambiguous);
+    if (ambiguous) {
+      issue.value = '';
+      const names = near.length > 3 ? `${near.slice(0, 3).join(', ')} and ${near.length - 3} more` : `${near.slice(0, -1).join(', ')} and ${near.at(-1)}`;
+      ask.textContent = `${near.length} jobs are here (${names}): choose one.`;
+    } else if (near[0] ?? nearest) issue.value = near[0] ?? nearest;
+    ask.hidden = !ambiguous;
+    updateSave();
   };
   open.hidden = false;
   // The kind is a dropdown in the office view and a row of big buttons in the field view; both set the same value.
@@ -107,11 +145,27 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     kind.append(Object.assign(document.createElement('option'), { value: k, textContent: KIND_LABEL[k] }));
     const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: KIND_LABEL[k] });
     chip.dataset.kind = k;
-    chip.addEventListener('click', () => { kind.value = k; markChip(); });
+    chip.addEventListener('click', () => { kind.value = k; kindFromHint = false; markChip(); });
     chips.append(chip);
   }
-  kind.addEventListener('change', markChip);
+  kind.addEventListener('change', () => { kindFromHint = false; markChip(); });
   markChip();
+  // The kind an open block of the chosen work item needs is chosen for the person, with the reason under it. It
+  // is chosen again when the work item changes; the person can still pick another.
+  const kindWhy = document.getElementById('photo-kind-why');
+  let kindFromHint = false;
+  let hintedFor;
+  function hintKind() {
+    const key = issues ? issue.value : null;
+    if (key === hintedFor) return;
+    hintedFor = key;
+    const hint = key === '' ? null : kindHint?.(key);
+    if (hint) { kind.value = hint.kind; kindFromHint = true; }
+    else if (kindFromHint) { kind.value = PHOTO_KINDS[0]; kindFromHint = false; }
+    markChip();
+    kindWhy.textContent = hint ? `${hint.key}'s ${hint.layerName} block needs ${hint.needed}.` : '';
+    kindWhy.hidden = !hint;
+  }
 
   // A picture this browser cannot draw (HEIC outside Safari, for one) is still uploaded; hide the broken preview.
   preview.addEventListener('error', () => preview.removeAttribute('src'));
@@ -124,19 +178,50 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   const setPosition = (lon, lat, from) => {
     position = { lon, lat, from };
     const how = from === 'photo' ? "from the photo's GPS tag" : 'placed on the map';
-    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}. ${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map to move it.'}`;
+    where.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)} · ${how}.`;
     where.className = 'muted';
+    move.hidden = false;
     showAt([lon, lat]);
-    if (nearestIssue && !issueChosenByHand) issue.value = nearestIssue(lon, lat) ?? issue.value;
+    chooseIssue(lon, lat);
+    showIssue();
+    hintKind();
   };
-  const close = () => {
+
+  // Placing the photo on the map: the dialog steps aside and the bar on the map says what to do.
+  const move = document.getElementById('photo-move');
+  const placing = document.getElementById('photo-placing');
+  const placingText = document.getElementById('photo-placing-text');
+  const placeDone = document.getElementById('photo-place-done');
+  const startPlacing = (why = '') => {
     form.hidden = true;
+    placing.hidden = false;
+    placeDone.hidden = !fieldView();
+    placingText.textContent = `${why}${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.'}`;
+    (fieldView() ? placeDone : document.getElementById('photo-place-back')).focus();
+  };
+  const stopPlacing = () => {
+    if (placing.hidden) return;
+    placing.hidden = true;
+    form.hidden = false;
+    move.focus();
+  };
+  move.addEventListener('click', () => startPlacing());
+  placeDone.addEventListener('click', stopPlacing);
+  document.getElementById('photo-place-back').addEventListener('click', stopPlacing);
+
+  let returnTo = open;
+  const close = () => {
+    const wasOpen = !form.hidden || !placing.hidden;
+    form.hidden = true;
+    placing.hidden = true;
+    move.hidden = true;
     pickOnMap(null);
     chosen = position = null;
     file.value = '';
     caption.value = '';
     preview.removeAttribute('src');
     showAt(null);
+    if (wasOpen && returnTo?.isConnected && returnTo.offsetParent !== null) returnTo.focus();
   };
 
   // A photo is always chosen from the device's files; there is no camera button. (A phone's own file chooser may
@@ -146,17 +231,33 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   document.getElementById('photo-choose').addEventListener('click', pick);
   // The device's own position, for a photo with no GPS tag. The browser, or the page Jira puts the app in, may refuse.
   open.addEventListener('click', () => {
-    if (!form.hidden) return close();
+    if (!form.hidden || !placing.hidden) return close();
+    returnTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : open;
     form.hidden = false;
     say('');
     listIssues();
     issueChosenByHand = false;
+    ambiguous = false;
+    placeholder(false);
+    ask.hidden = true;
+    hintedFor = undefined;
+    hintKind();
+    updateSave();
     where.textContent = 'Choose a photo first.';
-    // The file chooser opens straight away; on a phone the form is also brought into view for when it closes.
-    if (phone() || fieldView()) form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    where.className = 'muted';
+    document.getElementById('photo-choose').focus();
+    // The file chooser opens straight away; on a phone the dialog is also brought into view for when it closes.
+    if (phone() || fieldView()) form.querySelector('.card').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     pick();
   });
   document.getElementById('photo-cancel').addEventListener('click', close);
+  document.getElementById('photo-close').addEventListener('click', close);
+  // Escape closes the dialog; while the photo is being placed, it goes back to the dialog instead.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || busy) return;
+    if (!placing.hidden) stopPlacing();
+    else if (!form.hidden) close();
+  });
 
   const sample = document.getElementById('photo-sample');
   sample.addEventListener('click', async () => {
@@ -164,8 +265,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     try {
       const res = await fetch(sampleUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await usePhoto(new File([await res.blob()], 'exercise-photo-culvert.jpg', { type: 'image/jpeg' }));
-      if (!caption.value) caption.value = 'Exercise: culvert blocked by debris';
+      await usePhoto(new File([await res.blob()], 'exercise-photo-tree.jpg', { type: 'image/jpeg' }));
+      if (!caption.value) caption.value = 'Exercise: fire-damaged trees assessed along the western track';
     } catch (e) {
       say(`The sample photo could not be loaded: ${e?.message ?? e}`, true);
     } finally {
@@ -179,10 +280,14 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     chosen = { file: picked, exif };
     preview.src = URL.createObjectURL(picked);
     position = null;
+    move.hidden = true;
     pickOnMap((lon, lat) => {
+      // Only while placing: the dialog is put away and the map is the person's to move or click.
+      if (placing.hidden) return;
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
+      if (!fieldView()) stopPlacing(); // a click is the answer; under the fixed pin, "Use this place" is
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
@@ -192,10 +297,15 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       const [lon, lat] = mapCentre();
       setPosition(lon, lat, 'map');
     } else {
+      // No position to start from: straight to the map, which says why.
+      const why = exif.lon != null
+        ? "The photo's GPS position is outside the area this map covers. "
+        : 'This photo has no GPS position (phone browsers often remove it). ';
       where.className = 'bad';
-      where.textContent = exif.lon != null
-        ? "The photo's GPS position is outside the area this map covers. Tap the map where it was taken."
-        : 'This photo has no GPS position (phone browsers often remove it). Tap the map where it was taken.';
+      where.textContent = `${why}Use "Move on the map" to place it.`;
+      move.hidden = false;
+      say('');
+      return startPlacing(why);
     }
     say('');
     caption.focus();
@@ -203,26 +313,35 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
 
   save.addEventListener('click', async () => {
     if (!chosen) return say('Choose a photo first.', true);
-    if (!position) return say('Click the map where the photo was taken.', true);
+    if (!position) return say('Place the photo first: use "Move on the map".', true);
     if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
+    if (issues && ambiguous && !issue.value) return say('Choose the work item the photo belongs to.', true);
     if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);
     const issueKey = issues ? issue.value : undefined;
-    save.disabled = true;
+    // What is sent is read now: Cancel or × during the upload clears the form, and the upload must still finish
+    // with a photo record, not leave an attachment with none.
+    const { file: picked, exif } = chosen;
+    const at = position;
+    const text = caption.value;
+    const kindValue = kind.value;
+    busy = true;
+    updateSave();
     save.classList.add('busy');
     try {
       say('Uploading the photo to the work item…');
-      const blob = await shrink(chosen.file);
-      const fileName = chosen.file.name.replace(/\.[^.]+$/, '') + (blob === chosen.file ? chosen.file.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
+      const blob = await shrink(picked);
+      const fileName = picked.name.replace(/\.[^.]+$/, '') + (blob === picked ? picked.name.match(/\.[^.]+$/)?.[0] ?? '' : '.jpg');
       const attachmentId = await upload(blob, fileName, issueKey);
       say('Placing it on the map…');
-      const { photo } = await api('addPhoto', { issueKey, attachmentId, lon: position.lon, lat: position.lat, positionFrom: position.from, caption: caption.value, kind: kind.value, takenAt: chosen.exif.takenAt, fileName });
+      const { photo } = await api('addPhoto', { issueKey, attachmentId, lon: at.lon, lat: at.lat, positionFrom: at.from, caption: text, kind: kindValue, takenAt: exif.takenAt, fileName });
       // The pin goes on the map straight away, and the form closes ready for the next photo.
       close();
       onAdded(photo);
     } catch (e) {
       say(`Not added: ${e?.message ?? e}`, true);
     } finally {
-      save.disabled = false;
+      busy = false;
+      updateSave();
       save.classList.remove('busy');
     }
   });

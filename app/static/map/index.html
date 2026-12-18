@@ -8,7 +8,7 @@
   <body>
     <div id="app">
       <div id="bar">
-        <span id="brand" title="SetBack: checks before a crew is sent.">SetBack</span>
+        <span id="brand" title="SetBack: know the ground before you send the crew.">SetBack</span>
         <button type="button" id="navigate" title="Open directions to this job in the phone's maps app" hidden>Directions</button>
         <button type="button" id="reg-open" class="primary" hidden>Import risk register</button>
         <button type="button" id="exercise-load" title="Create 13 sample recovery jobs after a fictional bushfire, from the register that comes with the app. Each goes at its suggested place; you can move or delete them afterwards." hidden>Load the exercise</button>
@@ -18,25 +18,37 @@
         <button type="button" id="view-toggle" title="Field view is a simple map for crews on a phone. Office view has the tables, import, legend and drawing tools.">Office view</button>
         <span id="reg-msg" class="muted" role="status"></span>
       </div>
-      <section id="photo-form" hidden>
-        <input type="file" id="photo-file" accept="image/*" hidden />
-        <img id="photo-preview" alt="The chosen photo" />
-        <div class="fields">
+      <div id="photo-form" class="modal" role="dialog" aria-modal="true" aria-labelledby="photo-title" hidden>
+        <div class="card">
+          <button type="button" class="close" id="photo-close" aria-label="Close">×</button>
+          <h2 id="photo-title">Add a field photo</h2>
+          <input type="file" id="photo-file" accept="image/*" hidden />
+          <img id="photo-preview" alt="The chosen photo" />
           <div class="controls source">
             <button type="button" id="photo-choose">Choose a photo</button>
-            <button type="button" id="photo-sample" title="Use the drawing that comes with the app. Its GPS tag places it on the exercise culvert.">Use the sample photo</button>
+            <button type="button" id="photo-sample" title="Use the photo that comes with the app. Its exercise GPS tag places it on the western track, in a tree fall hazard zone.">Use the sample photo</button>
           </div>
           <p id="photo-where" class="muted" role="status"></p>
+          <button type="button" id="photo-move" hidden>Move on the map</button>
+          <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
+          <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The job at the photo's position is chosen for you; where several jobs are, you choose. Change it if the photo belongs to another.">i</span></span> <select id="photo-issue" aria-describedby="photo-issue-ask"></select> <span id="photo-issue-text"></span></label>
+          <p id="photo-issue-ask" role="status" hidden></p>
+          <label><span>Kind</span> <select id="photo-kind" aria-describedby="photo-kind-why"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
+          <p id="photo-kind-why" class="muted" hidden></p>
+          <p id="photo-msg" class="muted" role="status"></p>
           <div class="controls">
-            <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
-            <label><span>Kind</span> <select id="photo-kind"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
-            <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The nearest job to the photo is chosen for you; change it if the photo belongs to another.">i</span></span> <select id="photo-issue"></select></label>
             <button type="button" id="photo-save" class="primary">Add to map</button>
             <button type="button" id="photo-cancel">Cancel</button>
           </div>
-          <p id="photo-msg" class="muted" role="status"></p>
         </div>
-      </section>
+      </div>
+      <div id="photo-placing" hidden>
+        <span id="photo-placing-text"></span>
+        <span class="actions">
+          <button type="button" id="photo-place-done" class="primary">Use this place</button>
+          <button type="button" id="photo-place-back">Back to the photo</button>
+        </span>
+      </div>
       <div id="data" class="modal" role="dialog" aria-modal="true" aria-labelledby="data-title" hidden>
         <div class="card wide">
           <button type="button" class="close" id="data-close" aria-label="Close">×</button>
@@ -109,24 +121,21 @@
         <button type="button" role="tab" id="legend-toggle" aria-controls="legend" aria-selected="false">Legend</button>
         <button type="button" role="tab" id="jobs-jump" aria-controls="jobs" aria-selected="false" title="The table of jobs on this map" hidden>Jobs</button>
         <button type="button" role="tab" id="photos-tab" aria-controls="photos" aria-selected="false" title="The table of photos on this map" hidden>Photos</button>
-        <button type="button" role="tab" id="styles-open" aria-controls="styles" aria-selected="false" title="Set each layer's colour, outline and fill for everyone on this site. Jira administrators only." hidden>Layer styles</button>
       </div>
-      <div id="legend" role="tabpanel" aria-label="Map legend"></div>
-      <section id="styles" role="tabpanel" aria-labelledby="styles-title">
-        <div>
-          <h2 id="styles-title">Layer styles</h2>
-          <p class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best here. Styles change the drawing only, never a check.</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th></th><th>Layer</th><th>Colour</th><th>Outline</th><th>Width</th><th>Fill</th></tr></thead>
-              <tbody id="styles-rows"></tbody>
-            </table>
-          </div>
-          <p id="styles-msg" class="muted" role="status"></p>
+      <section id="legend" role="tabpanel" aria-label="Map legend">
+        <p id="styles-about" class="muted">How each layer is drawn on the map and in the legend, for everyone on this site. Red, amber and green show a job's check result, so other colours work best for layers. Styles change the drawing only, never a check.</p>
+        <p id="styles-narrow" class="muted">Layer styles can be changed on a wider screen.</p>
+        <div class="table-wrap">
+          <table id="legend-table">
+            <thead><tr><th scope="col">Show</th><th scope="col">Key</th><th scope="col">Entry</th></tr></thead>
+          </table>
+        </div>
+        <div id="styles-bar">
           <div class="controls">
-            <button type="button" id="styles-save" class="primary">Save for everyone</button>
+            <button type="button" id="styles-save" class="primary" disabled>Save for everyone</button>
             <button type="button" id="styles-reset">Defaults</button>
-            <button type="button" id="styles-cancel">Cancel</button>
+            <button type="button" id="styles-cancel" disabled>Cancel</button>
+            <span id="styles-msg" class="muted" role="status"></span>
           </div>
         </div>
       </section>
@@ -134,13 +143,27 @@
         <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button> <button type="button" id="jobs-recheck" title="Check every job again against the layers as they are now. Use it after a layer has been added, removed or changed. A clearance stays with a finding that is still there.">Re-check jobs</button> <button type="button" id="exercise-clear" title="Delete the work items the exercise created in this project, with their photos. Your own work items and Map data layers are kept." hidden>Clear exercise data</button> <button type="button" id="exercise-keep" hidden>Keep</button> <span id="recheck-msg" class="muted" role="status"></span></h2>
         <p id="jobs-msg" class="muted" role="status"></p>
         <p id="jobs-empty" class="empty" hidden>No jobs imported yet. <button type="button" id="jobs-exercise">Load the exercise</button> <button type="button" id="jobs-import">Import risk register</button></p>
+        <div id="jobs-tools" hidden>
+          <input type="search" id="jobs-filter" placeholder="Filter: key, summary, check, risk or status" aria-label="Filter the jobs" autocomplete="off" />
+          <label for="jobs-sort">Sort</label>
+          <select id="jobs-sort">
+            <option value="key">Work item</option>
+            <option value="check">Check: blocked first</option>
+            <option value="risk">Risk: highest first</option>
+            <option value="findings">Findings: most first</option>
+            <option value="due">Due: soonest first</option>
+            <option value="summary">Summary</option>
+            <option value="status">Status</option>
+            <option value="photos">Photos: most first</option>
+          </select>
+          <button type="button" id="jobs-reverse" aria-pressed="false" title="Reverse the order">Reverse</button>
+        </div>
         <div class="table-wrap" id="jobs-table">
           <table>
             <thead><tr>
-              <th data-sort="key">Work item</th>
-              <th data-sort="check">Check <span class="tip" tabindex="0" data-tip="The result of the constraint check on the job's location: blocked, warnings or clear. It can be searched in JQL as geoStatus.">i</span></th>
+              <th data-sort="key">Work item <span class="tip" tabindex="0" data-tip="Under the key: the result of the constraint check on the job's location (blocked, warnings or clear; it can be searched in JQL as geoStatus) and the risk from the register. Sort by either with the Sort list.">i</span></th>
               <th data-sort="findings">Findings <span class="tip" tabindex="0" data-tip="How many constraints the job meets. Open the work item, or use the info tool on the map, to read them.">i</span></th>
-              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th data-sort="photos">Photos</th><th></th>
+              <th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th data-sort="photos">Photos</th><th><span class="visually-hidden">Delete</span></th>
             </tr></thead>
             <tbody id="jobs-rows"></tbody>
           </table>
@@ -164,7 +187,7 @@
           <span id="status" class="muted"></span>
         </header>
         <p id="hint">Draw the job with the polygon, line or rectangle tool; a job can have several shapes. Double-click finishes a polygon or line, and the tool stays selected for the next shape. Right-click cancels a drawing or puts the tool down.</p>
-        <p id="sequence" role="status" hidden></p>
+        <div id="dispatch-list"></div>
         <ul id="findings"></ul>
         <div id="item-photos" hidden></div>
         <p id="saved" class="muted" role="status" hidden></p>
