@@ -57,7 +57,7 @@
           <p id="data-msg" class="muted" role="status"></p>
           <h3>Add from the catalogue <span class="tip" tabindex="0" data-tip="Public datasets whose licence and credit have been checked. The app fetches the features that meet the area now on your map and keeps them on this site. Zoom or pan the map first to choose the area.">i</span></h3>
           <div class="table-wrap"><table><thead><tr><th>Dataset</th><th>Licence and credit</th><th></th></tr></thead><tbody id="data-catalogue"></tbody></table></div>
-          <h3>Upload a GeoJSON file <span class="tip" tabindex="0" data-tip="A FeatureCollection in longitude and latitude (GDA2020 or WGS 84). From QGIS: Export, Save Features As, GeoJSON, CRS EPSG:7844 or EPSG:4326.">i</span></h3>
+          <h3>Upload a GeoJSON file <span class="tip" tabindex="0" data-tip="A FeatureCollection in longitude and latitude (GDA2020 or WGS 84). From GIS software: export or save the layer as GeoJSON, in EPSG:7844 or EPSG:4326.">i</span></h3>
           <div class="controls upload">
             <label><span>File</span> <input type="file" id="up-file" accept=".geojson,.json,application/geo+json,application/json" /></label>
             <label><span>Layer name</span> <input type="text" id="up-name" maxlength="80" /></label>
@@ -157,7 +157,7 @@
             <option value="photos">Photos: most first</option>
           </select>
           <button type="button" id="jobs-reverse" aria-pressed="false" title="Reverse the order">Reverse</button>
-          <button type="button" id="jobs-export" title="Download every job with a location as a GeoJSON file, with its check, findings, risk and status. It opens in a GIS such as QGIS, or can be uploaded as a layer in Map data.">Export GeoJSON</button>
+          <button type="button" id="jobs-export" title="Download every job with a location as a GeoJSON file, with its check, findings, risk and status. It opens in GIS software, or can be uploaded as a layer in Map data.">Export GeoJSON</button>
         </div>
         <div class="table-wrap" id="jobs-table">
           <table>

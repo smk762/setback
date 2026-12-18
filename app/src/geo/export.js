@@ -1,4 +1,4 @@
-// The jobs of a project as one GeoJSON file, for a GIS such as QGIS or for Map data in another site.
+// The jobs of a project as one GeoJSON file, for GIS software or for Map data in another site.
 // Pure: it takes the job list the Field map already has.
 import { describe } from './checks.js';
 
