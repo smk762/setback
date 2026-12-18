@@ -1,6 +1,6 @@
 # SetBack
 
-**Checks before a crew is sent.**
+**Know the ground before you send the crew.**
 
 SetBack is an Atlassian Forge app for Jira. It puts field jobs on a map, checks each one against hazard, heritage
 and environmental layers, and holds dispatch until the check is clear. It is an entry in Codegeist 2026 (Apps for

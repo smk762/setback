@@ -1,6 +1,6 @@
 # Codegeist 2026: spatial checks for field work in Jira
 
-The app is named **SetBack** (decided by the user on 2026-12-02), with the line "Checks before a crew is sent." The
+The app is named **SetBack** (decided by the user on 2026-12-02), with the line "Know the ground before you send the crew." (changed by the user on 2026-12-18; was "Checks before a crew is sent.") The
 Rovo agent keeps the name "Field constraints". The panel is "Location & constraints" and the project page "Field map".
 The registered Forge app name is changed in Atlassian's developer console, not in this repo.
 
