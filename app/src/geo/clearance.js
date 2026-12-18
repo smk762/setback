@@ -117,6 +117,25 @@ export function howToClear(finding, layer) {
   return `A planner can clear it on evidence. Needed: ${layer.clearBy ?? 'a field photo from this work item.'}${kind} Then use "Accept as cleared" on the work item.`;
 }
 
+/**
+ * What a new field photo of `kind` means for a job's open blocks, for the note shown after it is added. `ready` are
+ * the clearable layers a planner can now clear on this photo; `otherKind` are clearable layers that need a photo of
+ * another kind. One entry per layer, in the order the findings name them.
+ * @param layersById  Map of layer id → layer
+ * @returns {{ ready: { layerName: string }[], otherKind: { layerName: string, clearKind: string }[] }}
+ */
+export function photoClears(findings, kind, layersById) {
+  const ready = new Map();
+  const otherKind = new Map();
+  for (const f of openBlocks(findings)) {
+    const layer = layersById.get(f.layerId);
+    if (!layer?.clearable) continue;
+    if (!layer.clearKind || layer.clearKind === kind) ready.set(f.layerId, { layerName: f.layerName });
+    else otherKind.set(f.layerId, { layerName: f.layerName, clearKind: layer.clearKind });
+  }
+  return { ready: [...ready.values()], otherKind: [...otherKind.values()] };
+}
+
 /** The account that signed a clearance, in the app's record ({ by: { accountId } }) or the property ({ accountId }). */
 export const accountIdOf = (cleared) => String(cleared?.by?.accountId ?? cleared?.accountId ?? '');
 
