@@ -1701,8 +1701,17 @@ async function startProjectPage() {
       setupStyles({ api, layers: layers.filter((l) => !l.photos), settings, swatchFor, selectTab }); // field photos keep their own look
     })
     .catch(() => {});
-  await showProjectJobs();
-  if (!projectJobs.length && !unplacedJobs.length) document.getElementById('reg-msg').textContent = 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
+  // The first call after an install can take several seconds: say so, and say plainly if the list cannot be read.
+  const regMsg = document.getElementById('reg-msg');
+  regMsg.className = 'muted';
+  regMsg.textContent = 'Loading the jobs…';
+  try {
+    await showProjectJobs();
+    regMsg.textContent = projectJobs.length || unplacedJobs.length ? '' : 'No jobs here yet. Load the exercise to try 13 sample jobs, or import your own register.';
+  } catch (e) {
+    regMsg.className = 'bad';
+    regMsg.textContent = `The jobs could not be loaded: ${e?.message ?? e} Reload the page to try again.`;
+  }
   // After Map data changed the layers, the saved jobs are checked against the new set straight away.
   let due = false;
   try { due = sessionStorage.getItem('geo-recheck') === '1'; sessionStorage.removeItem('geo-recheck'); } catch { /* not available */ }
