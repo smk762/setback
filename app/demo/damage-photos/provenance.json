@@ -1,0 +1,97 @@
+{
+ "model": "flux/flux1-schnell-fp8-e4m3fn.safetensors",
+ "licence": "Apache-2.0 (FLUX.1 [schnell])",
+ "generator": "argus-darkroom",
+ "sampling": {
+  "sampler": "euler",
+  "scheduler": "simple",
+  "steps": 4,
+  "cfg": 1,
+  "guidance": 3.5,
+  "width": 1024,
+  "height": 640
+ },
+ "setting": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours.",
+ "pictures": {
+  "01-western-boundary-fence.jpg": {
+   "seed": 261200,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A rural wire boundary fence: four timber posts burnt to charcoal stumps and about sixty metres of slack wire lying on the ground.",
+   "darkroomRecord": "9615ea81adb549d1a82417b3e9d82029",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 50
+  },
+  "02-eastern-boundary-fence.jpg": {
+   "seed": 261201,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A timber fence strainer post burnt through at ground level and leaning over, the fence wires hanging slack on both sides of it.",
+   "darkroomRecord": "df078d16664d4ae79a0d37245cca6d28",
+   "outcome": "passed",
+   "size": "512x320",
+   "quality": 58
+  },
+  "03-trailhead-signs.jpg": {
+   "seed": 261902,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A blank timber board on two timber posts beside a walking track, the board charred black and blistered all over, its face completely bare.",
+   "darkroomRecord": "8d7eff5deef543d4b0f37bd36f2b94c7",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 58
+  },
+  "04-gully-creek-crossing.jpg": {
+   "seed": 261203,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A concrete pipe culvert under a gravel track where it crosses a small dry creek, the culvert inlet half blocked with ash, sand and burnt branches.",
+   "darkroomRecord": "7e3c55f00459472d946232161de37b1b",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 50
+  },
+  "05-ridge-water-tank.jpg": {
+   "seed": 261204,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A green plastic rainwater tank on a ridge, the outlet tap at its base melted and drooping, the tank wall warped by heat near the ground.",
+   "darkroomRecord": "0073ba103ed84372857b0ae3d1fdb7fc",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 74
+  },
+  "06-summit-road.jpg": {
+   "seed": 261505,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. The shoulder of a sealed mountain road: a steel guardrail sagging to the ground where its timber posts have burnt away to black stumps, and loose rocks fallen onto the shoulder.",
+   "darkroomRecord": "75eb0cb427244ea8a5ae4fc0795a894f",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 58
+  },
+  "07-saddle-fire-trail.jpg": {
+   "seed": 261206,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A large fire-killed eucalyptus tree fallen right across a dirt fire trail, blocking it.",
+   "darkroomRecord": "acd67c9eb96c4000a5b4cb9a34289589",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 58
+  },
+  "08-northern-containment-line.jpg": {
+   "seed": 261207,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. A bulldozed fire break: a wide strip of bare scraped soil running straight down a moderate slope, with windrows of pushed soil and logs along its edges.",
+   "darkroomRecord": "e9314cf4aaf34d1086b825ecc8f31600",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 58
+  },
+  "09-western-walking-track.jpg": {
+   "seed": 261208,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. Timber steps on a bush walking track burnt and collapsed, the timber handrail charred, a small sign lying face down on the ground beside them.",
+   "darkroomRecord": "3847f1da8a664833b52850bfe3e5822e",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 50
+  },
+  "10-summit-lookout.jpg": {
+   "seed": 261209,
+   "prompt": "Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland several weeks after a bushfire: blackened trunks, brown scorched canopy, grey ash on the ground, a few green epicormic shoots. No people, no vehicles, no writing, natural colours. The edge of a gravel lookout car park with a timber barrier rail charred black along its length, looking out over a burnt valley.",
+   "darkroomRecord": "330921d9c8294aec85ca274e5721f278",
+   "outcome": "passed",
+   "size": "576x360",
+   "quality": 58
+  }
+ }
+}

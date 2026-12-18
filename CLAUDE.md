@@ -66,6 +66,8 @@ app/                      Forge app (manifest.yml, package.json, .env)
   src/geo/layers/         demo constraint layers: act-*.js (generated from ACTmapi), exercise.js (synthetic)
   src/import/register.js  risk register (RRAT) import core: CSV → proposed work items; pure, unit-tested
   demo/exercise-damage-photos.geojson  sample photo-point layer for Map data upload (tools/make-sample-photos.mjs)
+  demo/damage-photos/     its pictures: generated with FLUX.1 [schnell] through argus-darkroom, labelled; provenance.json
+                          (tools/generate-damage-photos.mjs, DARKROOM_URL)
   demo/exercise-photo-tree.jpg  our own tree photo with an exercise GPS tag on the western track, for "Add photo"
                           (tools/make-field-photo.mjs: strips the camera's metadata, labels it, writes the tag)
   demo/exercise-register.csv  synthetic 13-row register for the exercise (format of public RRAT registers)
