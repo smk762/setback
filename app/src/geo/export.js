@@ -41,6 +41,8 @@ export function jobsCollection(jobs) {
           register_ref: job.ref ?? null,
           part: i + 1,
           parts: parts.length,
+          // The shape comes from the work item's property, which simplifies a large shape to fit (to this many metres).
+          simplified_m: job.geometryToleranceM ?? null,
           url: job.url ?? null,
         },
       });

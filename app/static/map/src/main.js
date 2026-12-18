@@ -1679,8 +1679,8 @@ const matchesFilter = (j) => {
 jobsFilter.addEventListener('input', () => listJobsUnderMap());
 // Export: every job with a location as GeoJSON, one feature per part, for a GIS or for Map data elsewhere.
 document.getElementById('jobs-export').addEventListener('click', () => {
-  const { collection, jobs } = jobsCollection(projectJobs);
-  const left = unplacedJobs.length; // projectJobs holds only the jobs with a location
+  const { collection, jobs, left: noShape } = jobsCollection(projectJobs);
+  const left = unplacedJobs.length + noShape; // the unplaced jobs, and any whose stored shape has no geometry
   spike.jobsExport = collection; // for the UI check
   const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(collection, null, 1)], { type: 'application/geo+json' })), download: 'setback-jobs.geojson' });
   document.body.append(link);
@@ -1712,7 +1712,7 @@ function listJobsUnderMap() {
   document.getElementById('jobs-empty').hidden = any;
   document.getElementById('jobs-table').hidden = !any;
   document.getElementById('jobs-tools').hidden = !any;
-  for (const id of ['jobs-recheck', 'map-jump']) document.getElementById(id).hidden = !projectJobs.length;
+  for (const id of ['jobs-recheck', 'map-jump', 'jobs-export']) document.getElementById(id).hidden = !projectJobs.length;
   const unplacedShown = unplacedJobs.filter(matchesFilter);
   const hiddenNote = visible.length < projectJobs.length ? '; the rest are unticked in the legend' : '';
   document.getElementById('jobs-title').textContent = !any ? 'Jobs on the map' :
