@@ -221,6 +221,13 @@ await dp.waitForTimeout(200);
 directions.opened = await dp.evaluate(() => window.__opened);
 directions.note = await dp.locator('#map-note').textContent();
 await dirContext.close();
+// A desktop whose frame is narrow for a moment (Jira does this on coming back from the workflow editor) stays in office view.
+const narrowContext = await browser.newContext({ viewport: { width: 500, height: 800 }, screen: { width: 1920, height: 1080 }, locale: 'en-AU' });
+const np = await narrowContext.newPage();
+await np.goto(url);
+await np.waitForFunction(() => window.__spike && typeof window.__spike.fieldView === 'boolean', null, { timeout: 8000 }).catch(() => {});
+const narrowDesktop = await np.evaluate(() => window.__spike?.fieldView);
+await narrowContext.close();
 // A phone opens in field view: the job's findings, the map, and one button to add a photo. Nothing for the office.
 const shownOn = (sels) => phone.evaluate((list) => Object.fromEntries(list.map((sel) => { const e = document.querySelector(sel); return [sel, Boolean(e && e.offsetParent !== null && getComputedStyle(e).display !== 'none')]; })), sels);
 const field = {
@@ -228,6 +235,7 @@ const field = {
   shown: await shownOn(['#photo-open', '#view-toggle', '#map-enlarge', '#map']),
   hidden: await shownOn(['#legend-toggle', '#legend', '.leaflet-pm-toolbar', '.geo-search', '#info-tool', '#data-open', '#status', '#jobs', '#photos']),
   open: await boxOf('#photo-open'), map: await boxOf('#map'), toggle: await boxOf('#view-toggle'), bar: await phone.locator('#bar').isVisible(),
+  link: await phone.locator('#office-link').textContent().catch(() => null), toggleBlue: await phone.evaluate(() => getComputedStyle(document.getElementById('view-toggle')).backgroundColor === getComputedStyle(document.getElementById('photo-open')).backgroundColor),
   labelsFar: await phone.evaluate(() => { const m = window.__spike.map; const z = m.getZoom(); m.setZoom(12, { animate: false }); const far = m.getContainer().classList.contains('labels-far'); m.setZoom(z, { animate: false }); return far; }),
   overflow: await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
 };
@@ -935,6 +943,8 @@ const checks = {
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
   'field view: the photo is saved, and a tap on its pin opens it without an info tool': field.pins === 1 && /^×\n1 thing here/.test(field.dialog) && /Leaning tree over the track/.test(field.dialog) && /Hazard/.test(field.dialog),
   'field view: Office view switches the page over': field.officeAfterSwitch === true,
+  'field view: the way back is a highlighted button on the map and the words "Switch to office view" above it': field.toggleBlue === true && field.link === 'Switch to office view',
+  'office view: a desktop screen stays in office view even when the frame starts narrow': narrowDesktop === false,
   'phone: Add photo is a full-width button at least 44 px tall, above a map that fits the screen': mobile.open?.width >= 350 && mobile.open.height >= 44 && mobile.open.y < mobile.map.y && mobile.map.width <= 390 && mobile.overflow <= 0,
   'phone: the legend starts folded, and the photo form sits under the map': mobile.legendFolded === true && mobile.formUnderMap === true,
   'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,

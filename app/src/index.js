@@ -772,7 +772,9 @@ export async function validate({ issue }) {
   try {
     // Decided on the layers as they are now, not as they were when the job was saved.
     const record = issue?.id ? await kvs.get(storageKey(issue.id)) : null;
-    const spatial = gateDecision(record?.geometry ? recheckRecord(record, await allIndexed()).next : record);
+    const indexed = await allIndexed();
+    const clearableIds = new Set(indexed.filter(({ layer }) => layer.clearable).map(({ layer }) => layer.id));
+    const spatial = gateDecision(record?.geometry ? recheckRecord(record, indexed).next : record, (f) => clearableIds.has(f.layerId));
     if (!spatial.result) return spatial;
     // The place is clear. Then the order: held while a work item this one waits for is not done.
     return sequenceDecision(await sequenceFor(issue.id, asAppJira));

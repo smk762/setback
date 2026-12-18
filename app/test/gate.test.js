@@ -28,6 +28,20 @@ test('a blocking finding fails the gate and the message cites layer, feature and
   );
 });
 
+test('a block from a clearable layer says it can be cleared on evidence; a mix says which way for each', () => {
+  const trees = { ...block, layerId: 'trees', layerName: 'Tree fall hazard', featureName: 'Fire-damaged trees' };
+  const clearable = (f) => f.layerId === 'trees';
+  assert.equal(
+    gateDecision({ geometry, findings: [trees] }, clearable).errorMessage,
+    'Blocked by Tree fall hazard: 212 m² inside Fire-damaged trees. A planner can clear it on evidence with "Accept as cleared" in "Location & constraints".',
+  );
+  assert.match(gateDecision({ geometry, findings: [trees, { ...trees, featureName: 'Other trees' }] }, clearable).errorMessage, /can clear these on evidence/);
+  assert.match(
+    gateDecision({ geometry, findings: [block, trees] }, clearable).errorMessage,
+    /and 1 more\. Change the job area in "Location & constraints"; 1 of these can be cleared on evidence there, the rest cannot\.$/,
+  );
+});
+
 test('several blocking findings are counted', () => {
   const d = gateDecision({ geometry, findings: [block, { ...block, featureName: 'Site B' }, { ...block, featureName: 'Site C' }] });
   assert.match(d.errorMessage, /212 m² inside Site A and 2 more\./);
