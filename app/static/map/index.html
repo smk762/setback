@@ -131,14 +131,27 @@
         <h2><span id="jobs-title">Jobs on the map</span> <button type="button" id="map-jump" title="Scroll back up to the map">Map ↑</button> <button type="button" id="jobs-recheck" title="Check every job again against the layers as they are now. Use it after a layer has been added, removed or changed. A clearance stays with a finding that is still there.">Re-check jobs</button> <button type="button" id="exercise-clear" title="Delete the work items the exercise created in this project, with their photos. Your own work items and Map data layers are kept." hidden>Clear exercise data</button> <button type="button" id="exercise-keep" hidden>Keep</button> <span id="recheck-msg" class="muted" role="status"></span></h2>
         <p id="jobs-msg" class="muted" role="status"></p>
         <p id="jobs-empty" class="empty" hidden>No jobs imported yet. <button type="button" id="jobs-exercise">Load the exercise</button> <button type="button" id="jobs-import">Import risk register</button></p>
-        <input type="search" id="jobs-filter" placeholder="Filter: key, summary, check, risk or status" aria-label="Filter the jobs" autocomplete="off" hidden />
+        <div id="jobs-tools" hidden>
+          <input type="search" id="jobs-filter" placeholder="Filter: key, summary, check, risk or status" aria-label="Filter the jobs" autocomplete="off" />
+          <label for="jobs-sort">Sort</label>
+          <select id="jobs-sort">
+            <option value="key">Work item</option>
+            <option value="check">Check: blocked first</option>
+            <option value="risk">Risk: highest first</option>
+            <option value="findings">Findings: most first</option>
+            <option value="due">Due: soonest first</option>
+            <option value="summary">Summary</option>
+            <option value="status">Status</option>
+            <option value="photos">Photos: most first</option>
+          </select>
+          <button type="button" id="jobs-reverse" aria-pressed="false" title="Reverse the order">Reverse</button>
+        </div>
         <div class="table-wrap" id="jobs-table">
           <table>
             <thead><tr>
-              <th data-sort="key">Work item</th>
-              <th data-sort="check">Check <span class="tip" tabindex="0" data-tip="The result of the constraint check on the job's location: blocked, warnings or clear. It can be searched in JQL as geoStatus.">i</span></th>
+              <th data-sort="key">Work item <span class="tip" tabindex="0" data-tip="Under the key: the result of the constraint check on the job's location (blocked, warnings or clear; it can be searched in JQL as geoStatus) and the risk from the register. Sort by either with the Sort list.">i</span></th>
               <th data-sort="findings">Findings <span class="tip" tabindex="0" data-tip="How many constraints the job meets. Open the work item, or use the info tool on the map, to read them.">i</span></th>
-              <th data-sort="risk">Risk</th><th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th data-sort="photos">Photos</th><th></th>
+              <th data-sort="due">Due</th><th data-sort="summary">Summary</th><th data-sort="status">Status</th><th data-sort="photos">Photos</th><th><span class="visually-hidden">Delete</span></th>
             </tr></thead>
             <tbody id="jobs-rows"></tbody>
           </table>

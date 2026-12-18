@@ -212,13 +212,37 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Jobs table under the map: a row click moves the map to the job. */
 #jobs { padding: 8px 14px; }
 #jobs h2 { font-size: 13px; margin: 0 0 6px; }
-#jobs .table-wrap { max-height: 300px; }
-#app #jobs-filter { display: block; width: min(360px, 100%); box-sizing: border-box; margin: 0 0 8px; padding: 5px 8px; }
-#app #jobs-filter[hidden] { display: none; }
-@media (max-width: 640px) { #app #jobs-filter { width: 100%; min-height: 44px; font-size: 16px; } }
+#jobs .table-wrap { max-height: 420px; }
+/* Filter and sort over the table. */
+#jobs-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; font-size: 12px; }
+#app #jobs-filter { width: min(360px, 100%); box-sizing: border-box; padding: 5px 8px; margin-right: 8px; }
+#jobs-tools label { color: var(--muted); }
+#jobs-tools select, #jobs-tools button { padding: 4px 6px; font-size: 12px !important; }
+#jobs-reverse[aria-pressed='true'] { background: var(--hover) !important; border-color: var(--fg) !important; }
+@media (max-width: 640px) {
+  #app #jobs-filter { width: 100%; min-height: 44px; font-size: 16px; margin-right: 0; }
+  #jobs-tools select { flex: 1 1 auto; min-height: 44px; font-size: 16px !important; }
+  #jobs-tools button { min-height: 44px; font-size: 15px !important; }
+}
 #jobs tbody tr { cursor: pointer; }
 #jobs tbody tr:hover, #jobs tbody tr:focus { background: var(--hover); outline: none; }
-#jobs td.nowrap, #jobs td:first-child { white-space: nowrap; }
+#jobs td.nowrap, #jobs td.item { white-space: nowrap; }
+/* The work item cell: the key on top, the check and the risk under it. */
+#jobs td.item .key { font-weight: 600; }
+#jobs td.summary { min-width: 16em; } /* a narrow summary makes every row tall */
+#jobs td.item .pills { display: flex; gap: 4px; margin-top: 4px; }
+@media (max-width: 640px) { #jobs td.item .pills { flex-direction: column; align-items: flex-start; } }
+/* The first photo of a job, with the number of photos on it when there is more than one. */
+#app #jobs td button.job-thumb { position: relative; width: 40px; height: 40px; padding: 0 !important; border-radius: 6px; overflow: visible; display: inline-flex; align-items: center; justify-content: center; font-size: 12px !important; }
+#jobs .job-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; display: block; }
+#app #jobs td button.job-thumb:not(.pictured) { background: var(--surface-2) !important; color: var(--muted); }
+#jobs .job-thumb.pictured { border-color: transparent !important; background: none !important; }
+#jobs .job-thumb.pictured .count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+  background: var(--fg); color: var(--bg); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+/* The trash can that starts deleting a work item. */
+#app #jobs td button.trash { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0 !important; color: var(--block) !important; background: none !important; border-color: transparent !important; }
+#app #jobs td button.trash:hover, #app #jobs td button.trash:focus-visible { background: var(--hover) !important; border-color: var(--block) !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .check { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--on-primary); background: var(--ok); }
 .check.blocked { background: var(--block); }
 .check.warn { background: var(--warn); }
@@ -319,6 +343,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #info-dialog .close { font-size: 28px !important; padding: 6px 12px !important; }
   #info-dialog section button { min-height: 44px; font-size: 15px !important; padding: 6px 12px !important; }
   #photos td button, #jobs td button { min-height: 40px; font-size: 14px !important; }
+  #app #jobs td button.trash, #app #jobs td button.job-thumb { width: 44px; height: 44px; min-height: 44px; }
   .leaflet-touch .leaflet-bar a, .leaflet-pm-toolbar .leaflet-buttons-control-button { width: 34px !important; height: 34px !important; line-height: 34px !important; }
   .leaflet-top .leaflet-control { margin-top: 8px; }
   .geo-search { width: 170px; }
