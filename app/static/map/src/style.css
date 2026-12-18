@@ -213,6 +213,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #jobs { padding: 8px 14px; }
 #jobs h2 { font-size: 13px; margin: 0 0 6px; }
 #jobs .table-wrap { max-height: 300px; }
+#app #jobs-filter { display: block; width: min(360px, 100%); box-sizing: border-box; margin: 0 0 8px; padding: 5px 8px; }
+#app #jobs-filter[hidden] { display: none; }
+@media (max-width: 640px) { #app #jobs-filter { width: 100%; min-height: 44px; font-size: 16px; } }
 #jobs tbody tr { cursor: pointer; }
 #jobs tbody tr:hover, #jobs tbody tr:focus { background: var(--hover); outline: none; }
 #jobs td.nowrap, #jobs td:first-child { white-space: nowrap; }

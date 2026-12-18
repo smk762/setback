@@ -529,6 +529,11 @@ await pp.click('#jobs th[data-sort="findings"]');
 imp.sort.reversed = await pp.locator('#jobs-rows tr:not(.unplaced) td:nth-child(3)').first().textContent();
 await pp.click('#jobs th[data-sort="key"]');
 imp.sort.back = await firstKey();
+// The filter box keeps the rows that contain its text, says so in the heading, and clearing it brings them back.
+await pp.fill('#jobs-filter', 'summit road');
+imp.filter = { rows: await pp.locator('#jobs-rows tr').count(), first: await firstKey(), title: await pp.locator('#jobs-title').textContent() };
+await pp.fill('#jobs-filter', '');
+imp.filter.cleared = await pp.locator('#jobs-rows tr:not(.unplaced)').count();
 await pp.locator('#jobs-rows tr', { hasText: 'LOCAL-3' }).first().click();
 await pp.waitForTimeout(600);
 imp.jobsTable.wentTo = await pp.evaluate(() => ({ label: window.__spike.searchedFor, zoom: window.__spike.map.getZoom() }));
@@ -984,6 +989,7 @@ const checks = {
   'legend: each job status shows its count in brackets': JSON.stringify(imp.jobsTable?.legend) === JSON.stringify(['Blocked (5)', 'Warnings (18)', 'Clear (1)']),
   'jobs table: lists the 24 jobs, and a row click moves the map to that job': imp.jobsTable?.rows === 24 && /\(24\)/.test(imp.jobsTable.title) && imp.jobsTable.wentTo?.label === 'LOCAL-3' && imp.jobsTable.wentTo.zoom >= 13,
   'styles: an edit in the legend is saved and drawn after reload, on the map and in its swatch, and Defaults puts it back': imp.styles?.rows === 10 && imp.styles.applied?.pattern && imp.styles.applied.onMap > 0 && imp.styles.applied.legendOpen && imp.styles.applied.swatch === '#0055aa' && imp.styles.afterReset === 0,
+  'jobs table: the filter box keeps the matching rows, says so, and clearing it shows them all again': imp.filter?.rows >= 1 && imp.filter.rows < 24 && imp.filter.first === 'LOCAL-3' && /match the filter/.test(imp.filter.title ?? '') && imp.filter.cleared === 24,
   'jobs table: a heading click sorts by that column, and a second click reverses it': imp.sort?.byKey === 'LOCAL-1' && Number(imp.sort.byFindings) >= 4 && imp.sort.reversed === '0' && imp.sort.back === 'LOCAL-1',
   'map data: the catalogue lists 5 datasets and the dialog lists the built-in layers': imp.data?.catalogue === 5 && imp.data.bundled === 10,
   'map data: an upload without a source, credit and licence tick is refused, and the reason shows under the Upload button': /credited|licence/.test(imp.data?.refused ?? '') && imp.data.refusedBelowButton === true,
