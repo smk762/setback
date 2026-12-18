@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readRegister } from '../src/import/register.js';
-import { EXERCISE_LABEL, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, registerLabel } from '../src/import/create.js';
+import { EXERCISE_LABEL, REGISTER_PROPERTY_KEY, buildIssue, chooseGeometry, describeItem, fieldsToLeaveOut, panelProperty, registerLabel } from '../src/import/create.js';
 import { assetIndex, registerAssets } from '../src/geo/layers/exercise-assets.js';
 import { isJqlReserved } from '../src/jql-reserved.js';
 
@@ -81,4 +81,16 @@ test('a field the work type does not have is left out, so Jira does not refuse t
   assert.equal('duedate' in fields, false);
   assert.equal(fields.summary, buildIssue(by.R08, ctx).fields.summary);
   assert.ok(buildIssue(by.R08, ctx).fields.duedate);
+});
+
+test('panelProperty keys the panel by its extension ARI and refuses ids that are not ids', () => {
+  const appId = 'd2eea4a6-20d8-4618-a09b-01afe0000000';
+  const environmentId = '0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0';
+  assert.deepEqual(panelProperty({ appId, environmentId, moduleKey: 'geo-issue-panel', now: 1, id: 'abcd1234' }), {
+    key: `ari:cloud:ecosystem::extension/${appId}/${environmentId}/static/geo-issue-panel`,
+    value: [{ added: 1, id: 'abcd1234', collapsed: false }],
+  });
+  assert.match(panelProperty({ appId, environmentId, moduleKey: 'geo-issue-panel' }).value[0].id, /^[0-9a-f]{8}$/);
+  assert.equal(panelProperty({ appId: '../x', environmentId, moduleKey: 'geo-issue-panel' }), null);
+  assert.equal(panelProperty({ appId, environmentId: undefined, moduleKey: 'geo-issue-panel' }), null);
 });

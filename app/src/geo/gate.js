@@ -22,7 +22,7 @@ export function gateDecision(job, clearable = () => false) {
   const way = onEvidence === 0
     ? `Change the job area in ${PANEL} to clear it.`
     : onEvidence === blocks.length
-      ? `A planner can clear ${blocks.length > 1 ? 'these' : 'it'} on evidence with "Accept as cleared" in ${PANEL}.`
+      ? `A planner can clear ${blocks.length > 1 ? 'these' : 'it'} on evidence with "Accept as cleared…" on the job's card on the Field map, or in ${PANEL}.`
       : `Change the job area in ${PANEL}; ${onEvidence} of these can be cleared on evidence there, the rest cannot.`;
   return { result: false, errorMessage: `Blocked by ${first.layerName}: ${describe(first)}${more}. ${way}` };
 }
