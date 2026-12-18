@@ -89,19 +89,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #bar #reg-msg { order: 1; flex: 1 1 100%; text-align: right; }
 /* Empty, it takes no line, but stays rendered: a role="status" region hidden with display: none may not be read out. */
 #bar #reg-msg:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* Under the map: tabs for the legend, the jobs and photos tables and the style editor. One section shows at a time. */
+/* Under the map: tabs for the legend (with the layer styles) and the jobs and photos tables. One section shows at a time. */
 #map-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); }
 #map-bar:not(:has(button:not([hidden]))) { display: none; }
 #app #map-bar button[role='tab'] { margin-bottom: -1px; border-radius: 4px 4px 0 0; border-color: transparent; background: none; color: var(--muted); }
 #app #map-bar button[role='tab']:hover { color: var(--fg); background: var(--surface-2); }
 #app #map-bar button[aria-selected='true'] { border-color: var(--line) var(--line) var(--surface); background: var(--surface); color: var(--fg); font-weight: 600; }
 #app .tab-off { display: none !important; }
-#styles { padding: 8px 14px 10px; }
-#styles > div { display: grid; gap: 10px; }
-#styles h2 { display: none; } /* the tab names it */
-#styles p { margin: 0; }
-#styles p:empty { display: none; }
-#styles .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: 4px; }
 #app button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 #app button.with-icon svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 /* Register import: the form is a dialog over the page; the review table sits directly under the map. */
@@ -158,20 +152,37 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .tip.end::after { left: auto; right: -8px; }
 .tip:hover::after, .tip:focus::after { display: block; }
 
-/* Legend: a grid of keys under the map; the Legend button folds it away. */
-#legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px 16px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--fg); }
-#legend:empty { display: none; }
-#legend b { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-#legend b:not(:first-child) { margin-top: 4px; }
-#legend .key { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
-#legend .key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#legend .key input { margin: 0; padding: 0 !important; flex: none; }
-#legend .key:has(input:not(:checked)) span { color: var(--muted); }
-#legend .key .count { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; background: var(--line); color: var(--fg); font-size: 11px; text-align: center; }
-#legend .key .legend-pin { flex: none; display: grid; place-items: center; width: 18px; height: 16px; margin: 0 4px; border-radius: 4px; background: #0b5cad; }
-#legend .key .legend-pin svg { width: 11px; height: 11px; fill: #fff; }
-#legend b button { margin-left: 8px; padding: 0 6px !important; font-size: 11px !important; text-transform: none; letter-spacing: 0; }
-#legend svg { flex: none; }
+/* Legend: one table under the map, a row per entry in sections; the Legend button folds it away. For a Jira
+   administrator the layer rows also carry their style controls (style-ui.js); everyone else sees the first three columns. */
+#legend { display: grid; gap: 8px; padding: 8px 14px 10px; border-bottom: 1px solid var(--line); color: var(--fg); }
+#legend p { margin: 0; }
+#legend .table-wrap { overflow-x: auto; }
+#app #legend table { width: auto; min-width: 320px; font-size: 13px; }
+#app #legend th, #app #legend td { padding: 2px 8px; vertical-align: middle; }
+#app #legend thead th { position: static; }
+#legend thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* read out, not shown */
+#legend.can-style thead { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+#app #legend tr.group th { position: static; padding: 10px 8px 3px; background: none; font-size: 11px; font-weight: 700; white-space: normal; }
+#app #legend tbody:first-of-type tr.group th { padding-top: 2px; }
+#legend tr.group button { margin-left: 8px; padding: 0 6px !important; font-size: 11px !important; text-transform: none; letter-spacing: 0; }
+#app #legend tr.key th { position: static; z-index: auto; background: none; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--fg); white-space: nowrap; }
+#legend tr.key label { display: block; padding: 3px 0; cursor: pointer; }
+#legend tr.key:hover { background: var(--hover); }
+#legend tr.key:has(td.tick input:not(:checked)) label { color: var(--muted); }
+#app #legend td.tick { width: 18px; padding-right: 0; }
+#legend td.tick input { display: block; margin: 0; padding: 0 !important; }
+#legend td.swatch { width: 26px; line-height: 0; }
+#legend td.swatch > * { display: inline-block; }
+#legend .legend-pin { display: inline-grid !important; place-items: center; width: 18px; height: 16px; margin: 0 4px; border-radius: 4px; background: #0b5cad; }
+#legend .legend-pin svg { width: 11px; height: 11px; fill: #fff; }
+#legend .style-col, #styles-about, #styles-bar, #styles-narrow { display: none; }
+#legend.can-style .style-col, #legend.can-style #styles-about, #legend.can-style #styles-bar { display: revert; }
+#legend.can-style #styles-bar { display: block; }
+#legend input[type='color'] { display: block; width: 44px; height: 26px; padding: 1px !important; }
+#legend input[type='number'] { width: 4.5em; }
+#styles-bar .controls { align-items: center; }
+#legend #styles-msg.bad { color: var(--block); }
+#legend #styles-msg:empty { display: none; }
 
 /* Search box on the map. */
 .geo-search { position: relative; width: 230px; }
@@ -209,11 +220,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .check.blocked { background: var(--block); }
 .check.warn { background: var(--warn); }
 .check.unplaced { background: var(--muted); }
-/* Layer style editor */
-#styles .table-wrap { max-height: 360px; }
-#styles td { vertical-align: middle; }
-#styles input[type='color'] { width: 44px; height: 28px; padding: 1px !important; }
-#styles input[type='number'] { width: 4.5em; }
 #jobs th[data-sort] { cursor: pointer; user-select: none; }
 #jobs th[data-sort]:hover { color: var(--fg); }
 #jobs th[aria-sort='ascending']::after { content: ' ▲'; }
@@ -286,7 +292,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   #photo-form, #reg-review { order: 2; }
   #map-bar { order: 3; padding: 8px 12px 0; }
   #map-bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; }
-  #legend, #styles, #jobs, #photos { order: 4; }
+  #legend, #jobs, #photos { order: 4; }
   #panel { order: 5; }
   #bar button { min-height: 44px; font-size: 15px !important; flex: 1 1 auto; justify-content: center; }
   #bar #photo-open { order: -1; flex: 1 1 100%; justify-content: center; min-height: 52px; font-size: 17px !important; font-weight: 600; background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
@@ -314,8 +320,16 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   .leaflet-top .leaflet-control { margin-top: 8px; }
   .geo-search { width: 170px; }
   .geo-search input { font-size: 16px !important; min-height: 40px; }
-  #legend { grid-template-columns: 1fr; font-size: 14px; }
-  #legend .key { min-height: 32px; }
+  /* A phone shows each entry's tick box, swatch and name, at a size for a finger; styles are set on a wider screen. */
+  #app #legend table { width: 100%; min-width: 0; }
+  #app #legend tr.key th { font-size: 15px; white-space: normal; }
+  #legend tr.key label { min-height: 44px; display: flex; align-items: center; padding: 0; }
+  #legend td.tick input { width: 22px; height: 22px; }
+  #legend.can-style .style-col, #legend.can-style #styles-about, #legend.can-style #styles-bar { display: none; }
+  #legend.can-style thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #legend.can-style #styles-narrow { display: block; }
+  #legend tr.group .all { display: flex; gap: 8px; margin: 6px 0 2px; }
+  #legend tr.group button { flex: 1; min-height: 44px; margin: 0; font-size: 14px !important; }
 }
 
 /* Enlarged map: full screen where the browser allows it, otherwise a tall map that fills the screen's height. */
@@ -328,7 +342,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    For a crew on a phone, in the order they need things: what is wrong with this job, the map, one button
    to add a photo. Everything for planning and administration is left to the office view. */
 #view-toggle { font-size: 12px !important; padding: 3px 8px !important; color: var(--muted) !important; }
-#app.field #legend, #app.field #styles, #app.field #legend-toggle, #app.field #data-open, #app.field #styles-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
+#app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .geo-search, #app.field .info-tool,
 #app.field.project #panel { display: none !important; }
@@ -454,5 +468,5 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #app.field #sequence { font-size: 16px; }
 /* Layer colours are chosen for the light map, so in the dark theme their swatches sit on a chip of the map's colour:
    a dark outline (unexploded ordnance, burnt area) stays visible and reads as it does on the map. */
-html[data-color-mode='dark'] #legend .key > svg, html[data-color-mode='dark'] #styles td svg { background: #e8eef2; border-radius: 3px; }
+html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; border-radius: 3px; }
 #app .empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }
