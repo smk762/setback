@@ -11,14 +11,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values } = parseArgs({ options: { only: { type: 'string' } } });
-const BASE = process.env.DARKROOM_URL;
-if (!BASE) {
+if (!process.env.DARKROOM_URL) {
   console.error('Set DARKROOM_URL to the argus-darkroom service.');
   process.exit(2);
 }
+// With a trailing slash, so a service under a path (https://host/darkroom) keeps it when the endpoints are added.
+const BASE = process.env.DARKROOM_URL.replace(/\/*$/, '/');
 const MODEL = 'flux/flux1-schnell-fp8-e4m3fn.safetensors';
 const SAMPLING = { sampler: 'euler', scheduler: 'simple', steps: 4, cfg: 1, guidance: 3.5, width: 1024, height: 640 };
 const SETTING = 'Documentary photograph taken on a phone at eye level, overcast light, dry Australian eucalypt woodland '
@@ -43,7 +45,7 @@ const MAX_JPEG = 44_000; // base64 of this stays under the 60,000 characters isP
 
 async function generate(prompt, seed) {
   // No Origin header: darkroom refuses a cross-site write, and a script is not a site.
-  const res = await fetch(new URL('/generate/stream', BASE), {
+  const res = await fetch(new URL('generate/stream', BASE), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify({ user_prompt: prompt, seed, checkpoint: MODEL, sampling: SAMPLING, enforcing_policy: 'default' }),
@@ -53,13 +55,14 @@ async function generate(prompt, seed) {
   let event = null;
   let record = null;
   for (const line of text.split('\n')) {
-    if (line.startsWith('event:')) event = line.slice(6).trim();
+    if (!line.trim()) event = null; // a blank line ends an event: the next one is 'message' unless it names itself
+    else if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:') && event === 'error') throw new Error(`darkroom: ${line.slice(5).trim()}`);
     else if (line.startsWith('data:') && event === 'complete') record = JSON.parse(line.slice(5)).record ?? JSON.parse(line.slice(5));
   }
   if (!record) throw new Error('darkroom sent no record');
   if (record.outcome !== 'passed') throw new Error(`darkroom did not release the image: ${record.outcome} (${record.outcome_reason ?? 'no reason given'})`);
-  const image = await fetch(new URL(`/image/${record.id}`, BASE));
+  const image = await fetch(new URL(`image/${record.id}`, BASE));
   if (!image.ok) throw new Error(`darkroom image ${record.id}: HTTP ${image.status}`);
   return { record, png: Buffer.from(await image.arrayBuffer()) };
 }
@@ -69,7 +72,7 @@ async function generate(prompt, seed) {
 function label(png, n, file) {
   const tmp = join(tmpdir(), `setback-label-${process.pid}.png`);
   writeFileSync(tmp, png);
-  const out = new URL(file, OUT).pathname;
+  const out = fileURLToPath(new URL(file, OUT));
   try {
     for (const [w, h] of [[576, 360], [512, 320], [448, 280]]) {
       for (const quality of [82, 74, 66, 58, 50]) {
@@ -93,7 +96,7 @@ function label(png, n, file) {
 // A render is kept outside the repo, so labelling again (or a run that failed after it) costs no new render.
 const CACHE = join(tmpdir(), 'setback-darkroom');
 async function render(prompt, seed, n) {
-  const key = join(CACHE, `${n}-${createHash('sha256').update(`${MODEL}|${seed}|${prompt}`).digest('hex').slice(0, 16)}`);
+  const key = join(CACHE, `${n}-${createHash('sha256').update(`${MODEL}|${JSON.stringify(SAMPLING)}|${seed}|${prompt}`).digest('hex').slice(0, 16)}`);
   if (existsSync(`${key}.png`)) return { record: JSON.parse(readFileSync(`${key}.json`, 'utf8')), png: readFileSync(`${key}.png`) };
   const result = await generate(prompt, seed);
   mkdirSync(CACHE, { recursive: true });
@@ -104,8 +107,18 @@ async function render(prompt, seed, n) {
 
 mkdirSync(OUT, { recursive: true });
 const provenanceFile = new URL('provenance.json', OUT);
-const provenance = existsSync(provenanceFile) ? JSON.parse(readFileSync(provenanceFile, 'utf8')) : { model: MODEL, licence: 'Apache-2.0 (FLUX.1 [schnell])', generator: 'argus-darkroom', sampling: SAMPLING, setting: SETTING, pictures: {} };
-const only = values.only ? new Set(values.only.split(',').map((s) => s.padStart(2, '0'))) : null;
+const fresh = { model: MODEL, licence: 'Apache-2.0 (FLUX.1 [schnell])', generator: 'argus-darkroom', sampling: SAMPLING, setting: SETTING, pictures: {} };
+const only = values.only ? new Set(values.only.split(',').map((s) => s.trim().padStart(2, '0'))) : null;
+let provenance = existsSync(provenanceFile) ? JSON.parse(readFileSync(provenanceFile, 'utf8')) : fresh;
+// The model, sampling and setting at the top are true of every picture: if they have changed, all are made again.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+if (!same(provenance.model, MODEL) || !same(provenance.sampling, SAMPLING) || provenance.setting !== SETTING) {
+  if (only) {
+    console.error('The model, sampling or setting differs from provenance.json: run without --only to make every picture again.');
+    process.exit(2);
+  }
+  provenance = fresh;
+}
 for (const [i, [id, subject, reseed = 0]] of SCENES.entries()) {
   const n = String(i + 1).padStart(2, '0');
   if (only && !only.has(n)) continue;
