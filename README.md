@@ -121,7 +121,6 @@ app/demo/               synthetic register, sample photo layer and geotagged JPE
 app/test/               unit tests
 app/tools/              build, notices, UI check and data tools
 skills/setback/         skill file for MCP clients
-docs/                   public page, support and privacy
 ```
 
 ## Data and licences

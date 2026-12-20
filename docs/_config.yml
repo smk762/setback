@@ -1,7 +1,0 @@
-title: SetBack
-description: Know the ground before you send the crew. A Forge app for Jira.
-theme: jekyll-theme-primer
-markdown: kramdown
-kramdown:
-  input: GFM
-  toc_levels: 2..3
