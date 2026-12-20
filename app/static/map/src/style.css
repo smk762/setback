@@ -356,6 +356,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    to add a photo. Everything for planning and administration is left to the office view. */
 #view-toggle { display: inline-flex; align-items: center; gap: 6px; }
 #view-toggle svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+#app.field #view-toggle { min-height: 44px; } /* a touch target at any frame width: a phone on its side is wider than 640 px */
 #app.field #legend, #app.field #legend-toggle, #app.field #data-open, #app.field #reg-open, #app.field #exercise-load, #app.field #reg-msg,
 #app.field #photo-export, #app.field #jobs-jump, #app.field #jobs, #app.field #photos, #app.field #reg-review,
 #app.field #status, #app.field #hint, #app.field #saved, #app.field .info-tool,
