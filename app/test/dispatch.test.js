@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dispatchAnswer, dispatchPlan } from '../src/geo/dispatch.js';
+import { dispatchAnswer, dispatchPlan, projectSummary } from '../src/geo/dispatch.js';
 
 const clear = { status: 'clear', blockCount: 0, warnCount: 0 };
 const warn = { status: 'warn', blockCount: 0, warnCount: 1 };
@@ -30,4 +30,21 @@ test('the plan orders ready jobs by due date, then risk, then key', () => {
   ]);
   assert.deepEqual(plan.ready.map((j) => j.key), ['W-3', 'W-2', 'W-9', 'W-10', 'W-1']);
   assert.deepEqual(plan.held.map((j) => j.key), ['W-4', 'W-5']);
+});
+
+test('project list: one row per project, jobs counted by check status, matched by part of the name or key', () => {
+  const jobs = [
+    { projectKey: 'WORKS', projectName: 'Post-Incident Clean Up', status: 'blocked' },
+    { projectKey: 'WORKS', projectName: 'Post-Incident Clean Up', status: 'warn' },
+    { projectKey: 'WORKS', projectName: 'Post-Incident Clean Up', status: 'blocked' },
+    { projectKey: 'ROADS', projectName: 'Road repairs', status: 'clear' },
+    { projectKey: undefined, projectName: 'no project', status: 'clear' },
+  ];
+  assert.deepEqual(projectSummary(jobs), [
+    { projectKey: 'ROADS', projectName: 'Road repairs', jobs: 1, blocked: 0, warn: 0, clear: 1 },
+    { projectKey: 'WORKS', projectName: 'Post-Incident Clean Up', jobs: 3, blocked: 2, warn: 1, clear: 0 },
+  ]);
+  assert.deepEqual(projectSummary(jobs, 'clean up').map((r) => r.projectKey), ['WORKS']);
+  assert.deepEqual(projectSummary(jobs, 'works').map((r) => r.projectKey), ['WORKS']);
+  assert.deepEqual(projectSummary(jobs, 'bridges'), []);
 });

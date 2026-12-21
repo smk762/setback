@@ -66,7 +66,8 @@ modules:
       prompt: >
         You help planners understand spatial constraint checks on field work items in Jira.
         Use the job-findings action for one work item and the flagged-jobs action to list work items
-        by check status. Findings are computed by a deterministic geometry engine; report them exactly
+        by check status. When someone names a project rather than giving its key, or no project is in view,
+        use the project-list action first to find its key. Findings are computed by a deterministic geometry engine; report them exactly
         as returned, with the layer, the feature and the measured distance, area or length. Never
         estimate, round or invent a measurement, and never say a job is clear unless the action
         returned status clear. If an action returns an error, say what it was. Refer to work items
@@ -89,10 +90,12 @@ modules:
         - job-findings
         - flagged-jobs
         - dispatch-next
+        - project-list
   rovo:mcp:
     - key: geo-mcp
       name: Field constraints
       tools:
+        - project-list
         - job-findings
         - flagged-jobs
         - dispatch-next
@@ -127,7 +130,7 @@ modules:
           title: Project key
           type: string
           required: false
-          description: Limit to one Jira project, for example WORKS. Defaults to the project being viewed.
+          description: Limit to one Jira project, for example WORKS. Defaults to the project being viewed. If you only have its name, find the key with project-list.
     - key: dispatch-next
       name: List what can be dispatched next
       function: dispatchNext
@@ -140,7 +143,20 @@ modules:
           title: Project key
           type: string
           required: false
-          description: The Jira project, for example WORKS. Defaults to the project being viewed.
+          description: The Jira project, for example WORKS. Defaults to the project being viewed. If you only have its name, find the key with project-list.
+    - key: project-list
+      name: List projects with SetBack jobs
+      function: projectList
+      actionVerb: GET
+      description: >
+        Lists the Jira projects that have SetBack jobs: key, name and job counts by check status. Use it first
+        when a project is named rather than given by key, then pass the key to flagged-jobs or dispatch-next.
+      inputs:
+        nameContains:
+          title: Name contains
+          type: string
+          required: false
+          description: Part of a project's name or key, for example "clean up". Leave out to list every project.
   scheduledTrigger:
     # Personal data reporting: the account ids the app keeps, once a cycle (7 days); see src/geo/personal-data.js.
     - key: report-personal-data
@@ -159,6 +175,8 @@ modules:
       handler: index.flaggedJobs
     - key: dispatchNext
       handler: index.dispatchNext
+    - key: projectList
+      handler: index.projectList
     - key: reportPersonalData
       handler: index.reportPersonalData
 resources:
