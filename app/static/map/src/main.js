@@ -383,6 +383,10 @@ for (const id of ['photo-open', 'photo-export', 'photos-add']) {
   button.innerHTML = `<span>${button.textContent}</span>${CAMERA}`;
   button.classList.add('with-icon');
 }
+// A point is drawn as a dot. Leaflet's default marker is an image file the bundle does not carry, so a point drawn on
+// a job, the draw tool's preview and a saved point read back from the work item all showed a broken image.
+const POINT_ICON = L.divIcon({ className: 'job-point', iconSize: [18, 18], iconAnchor: [9, 9], tooltipAnchor: [0, 0] });
+L.Marker.prototype.options.icon = POINT_ICON;
 const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: PIN, iconAnchor: [PIN[0] / 2, PIN[1] / 2] });
 
 // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
@@ -1162,6 +1166,8 @@ function show(findings) {
   [...shapes].forEach((layer, i) => {
     const worst = findings.find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule ?? 'ok'; // a cleared block no longer holds the job
     layer.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
+    const dot = layer.getElement?.(); // a point is a dot (POINT_ICON), coloured like the other shapes
+    if (dot?.classList.contains('job-point')) dot.style.background = RULE_COLOR[worst] ?? '#555';
   });
   render(findings);
   labelOwnJob();
@@ -1220,7 +1226,7 @@ function track(layer) {
 // Double-click places the last vertex and finishes a polygon or line; clicking the first vertex still works.
 // The draw tool stays selected after a shape is finished, so several shapes can be drawn in a row.
 // Global options are set first because they overwrite the per-shape ones.
-map.pm.setGlobalOptions({ continueDrawing: true });
+map.pm.setGlobalOptions({ continueDrawing: true, markerStyle: { draggable: true, icon: POINT_ICON } }); // geoman sets its own image icon otherwise
 map.pm.Draw.Polygon.setOptions({ finishOn: 'dblclick' });
 map.pm.Draw.Line.setOptions({ finishOn: 'dblclick' });
 

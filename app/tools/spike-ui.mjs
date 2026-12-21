@@ -1179,7 +1179,23 @@ imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map i
 imp.errors = ppErrors.filter((e) => (NO_TILES ? !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e) : e !== 'TypeError: Failed to fetch'));
 imp.tileErrors = await pp.evaluate(() => window.__spike.tileErrors);
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog };
+// A point drawn on a work item is a dot, not Leaflet's default marker image (which the bundle does not carry).
+const points = {};
+{
+  const ptp = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  if (NO_TILES) await ptp.route('**/*.pmtiles', (r) => r.abort());
+  await ptp.goto(url, { waitUntil: 'networkidle' });
+  const mb = await ptp.locator('#map').boundingBox();
+  await ptp.locator('.leaflet-pm-icon-marker').click();
+  await ptp.mouse.click(mb.x + mb.width * 0.45, mb.y + mb.height * 0.5);
+  await ptp.waitForTimeout(400);
+  await ptp.mouse.click(mb.x + mb.width * 0.2, mb.y + 40, { button: 'right' }); // put the tool down
+  await ptp.waitForTimeout(300);
+  Object.assign(points, await ptp.evaluate(() => ({ dots: document.querySelectorAll('.leaflet-marker-pane .job-point').length, images: document.querySelectorAll('img.leaflet-marker-icon').length })));
+  await ptp.close();
+}
+
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1341,6 +1357,7 @@ const checks = {
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
   'measure: the eraser removes a measurement from a click 6 px beside its line': imp.measure?.erasedNear === true,
   'measure: the × on a measurement label removes it': imp.measure?.closedByX === true,
+  'draw: a point drawn on a work item is a dot, with no marker image': points.dots >= 1 && points.images === 0,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Ridge Water Tank/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
