@@ -407,6 +407,7 @@ const featureLabel = (layer, f) => escapeHtml(f.properties?.name ? `${layer.name
 // line gets a wide transparent copy on top that carries its label and its click. The label follows the pointer, so
 // Leaflet puts it on the side with room, and it wraps (the "wrap" class) instead of running off the map's edge.
 const HIT_WEIGHT = 18;
+map.createPane('points').style.zIndex = 450; // above the overlay pane (400) where lines and their hit strips are
 const geojsonFeatures = (g) => (g?.type === 'FeatureCollection' ? g.features : g?.type === 'Feature' ? [g] : g ? [{ type: 'Feature', properties: {}, geometry: g }] : []);
 const isLine = (f) => /LineString$/.test(f?.geometry?.type ?? '');
 const lineHit = (features, label, opts = {}) => L.geoJSON({ type: 'FeatureCollection', features: features.filter(isLine) }, {
@@ -418,11 +419,17 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
-    style: { ...strokeOf(layer), ...fillOf(layer) },
+    // A point keeps a fill even when its layer has "No fill" (transparent then): the whole dot answers the pointer,
+    // not just its 2 px ring.
+    style: (f) => {
+      const fill = fillOf(layer);
+      return { ...strokeOf(layer), ...(/Point$/.test(f?.geometry?.type ?? '') && fill.fill === false ? { fill: true, fillColor: color, fillOpacity: 0 } : fill) };
+    },
     interactive: !isArea(layer),
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
-    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
+    // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
