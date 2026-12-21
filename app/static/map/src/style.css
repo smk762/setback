@@ -470,6 +470,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* Work item keys on the map, one per place, edged in the worst status of the jobs there. */
 .leaflet-tooltip.job-label { padding: 1px 6px; border: 1.5px solid #216e4e; border-radius: 3px; background: rgba(255, 255, 255, .92); color: #172b4d; font: 600 11px/1.4 system-ui, sans-serif; box-shadow: none; white-space: nowrap; }
+.leaflet-tooltip.wrap { white-space: normal; width: max-content; max-width: min(260px, 60vw); overflow-wrap: anywhere; }
 .leaflet-tooltip.job-label::before { display: none; }
 .leaflet-tooltip.job-label.measure { border-color: #172b4d; border-style: dashed; }
 /* Measure tools on the Field map: our own icons (a ruler, a dashed plot), not geoman's drawing icons. */
