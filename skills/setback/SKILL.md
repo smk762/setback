@@ -12,7 +12,7 @@ The findings come from a deterministic geometry engine. Your job is to report th
 
 ## Connect
 
-1. A site administrator installs SetBack, then turns on its tools in [Atlassian Administration](https://admin.atlassian.com/): **Apps → Sites → *your site* → Connected apps → SetBack**. The tools are off by default, for each site.
+1. A site administrator installs SetBack, then turns on its tools in [Atlassian Administration](https://admin.atlassian.com/): **Apps → Sites → *your site* → Connected apps → SetBack → Details**, then **Enable tools** under **Tools** at the bottom ("Expose tools to MCP-compatible apps"). The tools are off by default, for each site.
 2. Add this remote MCP server to your client:
 
    ```

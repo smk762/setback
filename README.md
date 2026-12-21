@@ -82,7 +82,8 @@ exposed.
 ## Use it from your own AI agent
 
 A Jira administrator turns on SetBack's tools in Atlassian Administration: **Apps → Sites → *your site* →
-Connected apps → SetBack**. Any MCP client can then connect to:
+Connected apps → SetBack → Details**, then under **Tools** at the bottom, **Enable tools** beside "Expose tools to
+MCP-compatible apps". Any MCP client can then connect to:
 
 ```
 https://mcp.atlassian.com/forge/d2eea4a6-20d8-4618-a09b-01afe62ddd85
