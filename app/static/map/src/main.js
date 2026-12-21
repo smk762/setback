@@ -383,6 +383,10 @@ for (const id of ['photo-open', 'photo-export', 'photos-add']) {
   button.innerHTML = `<span>${button.textContent}</span>${CAMERA}`;
   button.classList.add('with-icon');
 }
+// A point is drawn as a dot. Leaflet's default marker is an image file the bundle does not carry, so a point drawn on
+// a job, the draw tool's preview and a saved point read back from the work item all showed a broken image.
+const POINT_ICON = L.divIcon({ className: 'job-point', iconSize: [18, 18], iconAnchor: [9, 9], tooltipAnchor: [0, 0] });
+L.Marker.prototype.options.icon = POINT_ICON;
 const photoIcon = (extra = '', color = '') => L.divIcon({ className: '', html: `<div class="photo-pin ${extra}"${/^#[0-9a-f]{6}$/i.test(color) ? ` style="background:${color}"` : ''}>${CAMERA}</div>`, iconSize: PIN, iconAnchor: [PIN[0] / 2, PIN[1] / 2] });
 
 // A feature with a picture gets a camera pin; clicking it opens the picture without the info tool.
@@ -396,6 +400,20 @@ function photoPin(feature, latlng, color, extra = '') {
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
+// Leaflet writes a string tooltip as HTML: names from uploaded layers and work item summaries are escaped first.
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const featureLabel = (layer, f) => escapeHtml(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name);
+// A line is only as wide as its stroke, 2 to 4 px, which is hard to land on with a mouse and harder with a finger. Each
+// line gets a wide transparent copy on top that carries its label and its click. The label follows the pointer, so
+// Leaflet puts it on the side with room, and it wraps (the "wrap" class) instead of running off the map's edge.
+const HIT_WEIGHT = 18;
+const geojsonFeatures = (g) => (g?.type === 'FeatureCollection' ? g.features : g?.type === 'Feature' ? [g] : g ? [{ type: 'Feature', properties: {}, geometry: g }] : []);
+const isLine = (f) => /LineString$/.test(f?.geometry?.type ?? '');
+const lineHit = (features, label, opts = {}) => L.geoJSON({ type: 'FeatureCollection', features: features.filter(isLine) }, {
+  pmIgnore: true, snapIgnore: true,
+  style: { weight: HIT_WEIGHT, opacity: 0, fill: false, lineCap: 'round' },
+  onEachFeature: (f, l) => l.bindTooltip(label(f), { sticky: true, className: 'wrap', ...opts }),
+});
 for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
@@ -405,8 +423,9 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
-    onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
+    onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
+  if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
       style: { color, weight: 1, dashArray: '3 4', fill: false },
@@ -524,6 +543,11 @@ map.addControl(new SearchControl());
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 // Drawing tools are for the office: a crew in the field looks at the job, and should not reshape it by accident.
+// The buttons say what they do to the job; geoman's edit icon (an arrow on a node) was not read as "edit".
+map.pm.setLang('jobs', { buttonTitles: {
+  drawMarkerButton: 'Draw a point', drawPolyButton: 'Draw an area', drawLineButton: 'Draw a line', drawRectButton: 'Draw a rectangle',
+  editButton: "Edit the job's shape: drag a corner, then choose Finish", deleteButton: 'Remove a shape: choose the eraser, then the shape',
+} }, 'en');
 if (!fieldView) map.pm.addControls({
   position: 'topleft',
   drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: true,
@@ -1144,6 +1168,8 @@ function show(findings) {
   [...shapes].forEach((layer, i) => {
     const worst = findings.find((f) => (f.part ?? 1) === i + 1 && !f.cleared)?.rule ?? 'ok'; // a cleared block no longer holds the job
     layer.setStyle?.({ color: RULE_COLOR[worst] ?? '#555', weight: 3 });
+    const dot = layer.getElement?.(); // a point is a dot (POINT_ICON), coloured like the other shapes
+    if (dot?.classList.contains('job-point')) dot.style.background = RULE_COLOR[worst] ?? '#555';
   });
   render(findings);
   labelOwnJob();
@@ -1202,7 +1228,7 @@ function track(layer) {
 // Double-click places the last vertex and finishes a polygon or line; clicking the first vertex still works.
 // The draw tool stays selected after a shape is finished, so several shapes can be drawn in a row.
 // Global options are set first because they overwrite the per-shape ones.
-map.pm.setGlobalOptions({ continueDrawing: true });
+map.pm.setGlobalOptions({ continueDrawing: true, markerStyle: { draggable: true, icon: POINT_ICON } }); // geoman sets its own image icon otherwise
 map.pm.Draw.Polygon.setOptions({ finishOn: 'dblclick' });
 map.pm.Draw.Line.setOptions({ finishOn: 'dblclick' });
 
@@ -1226,9 +1252,22 @@ const MEASURE_STYLE = { color: '#172b4d', weight: 2, dashArray: '6 4', fillOpaci
 function asMeasure(layer) {
   layer.setStyle?.(MEASURE_STYLE);
   const m = measureShape(layer.toGeoJSON());
-  if (m) layer.bindTooltip(measureText(m), { permanent: true, direction: 'center', className: 'job-label measure', interactive: false });
+  // The label carries a ×: a click on it removes the measurement, which is easier to hit than a 2 px line.
+  if (m) {
+    layer.bindTooltip(`${measureText(m)} <span class="measure-x" title="Remove this measurement">×</span>`, { permanent: true, direction: 'center', className: 'job-label measure', interactive: true });
+    // stopPropagation on the Leaflet event marks it stopped, so the map does not also take the click (a measure tool in
+    // hand would add a vertex there). Stopping the DOM event alone does not stop Leaflet's own dispatch.
+    layer.getTooltip().on('click', (e) => { L.DomEvent.stopPropagation(e); layer.remove(); spike.measured = null; });
+  }
   spike.measured = m ? { ...m, text: measureText(m) } : null;
   layer.on('pm:remove', () => { spike.measured = null; });
+  // The eraser forgives a miss: a line measurement gets the same wide transparent strip as the map's lines.
+  if (isLine(layer.toGeoJSON())) {
+    const strip = L.polyline(layer.getLatLngs(), { pmIgnore: true, snapIgnore: true, weight: HIT_WEIGHT, opacity: 0, lineCap: 'round' })
+      .on('click', () => { if (map.pm.globalRemovalModeEnabled()) { layer.remove(); spike.measured = null; } })
+      .addTo(map);
+    layer.on('remove', () => strip.remove());
+  }
 }
 function startMeasureTools() {
   if (measuring) return;
@@ -1292,15 +1331,17 @@ drawJobs = () => {
       style: { color: '#fff', weight: 8, opacity: 0.9, fill: false },
       pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 9, color: '#fff', weight: 3, fill: false }),
     }).addTo(jobsOnMap);
+    const jobTip = escapeHtml(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140));
     const drawn = L.geoJSON(job.geojson, {
       pmIgnore: true, // shown, not edited: a job is changed from its own work item
       style: { color, weight: 4, fillOpacity: 0.2 },
       pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 7, color, weight: 3, fillOpacity: 0.6 }),
     })
-      .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
+      .bindTooltip(jobTip, { sticky: true, className: 'wrap' })
       .addTo(jobsOnMap);
+    const hit = lineHit(geojsonFeatures(job.geojson), () => jobTip).addTo(jobsOnMap);
     // A click on a job opens its card: the check result and the reason, with no tool to switch on.
-    drawn.on('click', () => { if (!infoOn && !fieldView && !photoPick && !toolInHand()) showJobCard(job); });
+    for (const target of [drawn, hit]) target.on('click', () => { if (!infoOn && !fieldView && !photoPick && !toolInHand()) showJobCard(job); });
     // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
     job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
@@ -1901,7 +1942,8 @@ async function showProjectJobs({ keepView = false } = {}) {
   return projectJobs;
 }
 async function startProjectPage() {
-  document.getElementById('app').classList.add('project');
+  appBox.classList.add('project');
+  appBox.classList.remove('starting');
   startMeasureTools();
   document.getElementById('jobs-jump').hidden = false;
   preferTab('legend-toggle'); // the project page opens on its legend, unless another tab was left open
@@ -2177,6 +2219,7 @@ api('getJob')
     showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();
+    appBox.classList.remove('starting');
     const job = r?.job;
     if (!job?.geometry || shapes.size) return;
     const restored = L.geoJSON(job.geometry).getLayers(); // a FeatureCollection, or one Feature in older records
@@ -2208,6 +2251,7 @@ api('getJob')
     offerDirections(bounds);
   })
   .catch((e) => {
+    appBox.classList.remove('starting');
     spike.jobError = String(e?.message ?? e);
     setSaved(`Could not load the saved job: ${e?.message ?? e}`);
   });

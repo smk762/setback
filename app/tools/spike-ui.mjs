@@ -1150,9 +1150,28 @@ await pp.waitForTimeout(600);
   await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y); // a click on the last vertex finishes the line
   await pp.waitForFunction(() => window.__spike.measured, null, { timeout: 3000 }).catch(() => {});
   imp.measure.got = await pp.evaluate(() => window.__spike.measured);
-  imp.measure.label = await pp.locator('.job-label.measure').textContent().catch(() => null);
+  imp.measure.label = (await pp.locator('.job-label.measure').textContent().catch(() => null))?.replace('×', '').trim();
   await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
   await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
+  // The eraser forgives a miss: a click 6 px beside the line, in removal mode, removes the measurement. The click is a
+  // quarter of the way along, clear of the label at the middle, which removes the measurement on its own.
+  const mid = { x: mb.x + at[0].x + (at[1].x - at[0].x) / 4, y: mb.y + at[0].y + (at[1].y - at[0].y) / 4 };
+  const dx = at[1].x - at[0].x, dy = at[1].y - at[0].y, len = Math.hypot(dx, dy);
+  await pp.locator('.leaflet-pm-icon-delete').click();
+  await pp.mouse.click(mid.x - (dy / len) * 6, mid.y + (dx / len) * 6);
+  await pp.waitForTimeout(300);
+  imp.measure.erasedNear = await pp.locator('.job-label.measure').count() === 0;
+  await pp.locator('.leaflet-pm-icon-delete').click(); // put the eraser down
+  // The × on a measurement's label removes it in one click, with no tool in hand.
+  await pp.locator('.leaflet-pm-icon-polyline').click();
+  await pp.mouse.click(mb.x + at[0].x, mb.y + at[0].y);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.waitForTimeout(300);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' });
+  await pp.locator('.job-label.measure .measure-x').click().catch(() => {});
+  await pp.waitForTimeout(300);
+  imp.measure.closedByX = await pp.locator('.job-label.measure').count() === 0;
 }
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 // This run reloads the page several times. A tile request cut off by a reload is logged by the map library as
@@ -1161,7 +1180,23 @@ imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map i
 imp.errors = ppErrors.filter((e) => (NO_TILES ? !/pmtiles|ERR_FAILED|Failed to (load|fetch)|NetworkError/i.test(e) : e !== 'TypeError: Failed to fetch'));
 imp.tileErrors = await pp.evaluate(() => window.__spike.tileErrors);
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog };
+// A point drawn on a work item is a dot, not Leaflet's default marker image (which the bundle does not carry).
+const points = {};
+{
+  const ptp = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  if (NO_TILES) await ptp.route('**/*.pmtiles', (r) => r.abort());
+  await ptp.goto(url, { waitUntil: 'networkidle' });
+  const mb = await ptp.locator('#map').boundingBox();
+  await ptp.locator('.leaflet-pm-icon-marker').click();
+  await ptp.mouse.click(mb.x + mb.width * 0.45, mb.y + mb.height * 0.5);
+  await ptp.waitForTimeout(400);
+  await ptp.mouse.click(mb.x + mb.width * 0.2, mb.y + 40, { button: 'right' }); // put the tool down
+  await ptp.waitForTimeout(300);
+  Object.assign(points, await ptp.evaluate(() => ({ dots: document.querySelectorAll('.leaflet-marker-pane .job-point').length, images: document.querySelectorAll('img.leaflet-marker-icon').length })));
+  await ptp.close();
+}
+
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1321,6 +1356,9 @@ const checks = {
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
   'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
+  'measure: the eraser removes a measurement from a click 6 px beside its line': imp.measure?.erasedNear === true,
+  'measure: the × on a measurement label removes it': imp.measure?.closedByX === true,
+  'draw: a point drawn on a work item is a dot, with no marker image': points.dots >= 1 && points.images === 0,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Ridge Water Tank/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
