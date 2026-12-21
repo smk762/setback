@@ -400,7 +400,9 @@ function photoPin(feature, latlng, color, extra = '') {
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
-const featureLabel = (layer, f) => (f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name);
+// Leaflet writes a string tooltip as HTML: names from uploaded layers and work item summaries are escaped first.
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const featureLabel = (layer, f) => escapeHtml(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name);
 // A line is only as wide as its stroke, 2 to 4 px, which is hard to land on with a mouse and harder with a finger. Each
 // line gets a wide transparent copy on top that carries its label and its click. The label follows the pointer, so
 // Leaflet puts it on the side with room, and it wraps (the "wrap" class) instead of running off the map's edge.
@@ -1253,7 +1255,9 @@ function asMeasure(layer) {
   // The label carries a ×: a click on it removes the measurement, which is easier to hit than a 2 px line.
   if (m) {
     layer.bindTooltip(`${measureText(m)} <span class="measure-x" title="Remove this measurement">×</span>`, { permanent: true, direction: 'center', className: 'job-label measure', interactive: true });
-    layer.getTooltip().on('click', (e) => { L.DomEvent.stop(e.originalEvent ?? e); layer.remove(); spike.measured = null; });
+    // stopPropagation on the Leaflet event marks it stopped, so the map does not also take the click (a measure tool in
+    // hand would add a vertex there). Stopping the DOM event alone does not stop Leaflet's own dispatch.
+    layer.getTooltip().on('click', (e) => { L.DomEvent.stopPropagation(e); layer.remove(); spike.measured = null; });
   }
   spike.measured = m ? { ...m, text: measureText(m) } : null;
   layer.on('pm:remove', () => { spike.measured = null; });
@@ -1327,7 +1331,7 @@ drawJobs = () => {
       style: { color: '#fff', weight: 8, opacity: 0.9, fill: false },
       pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 9, color: '#fff', weight: 3, fill: false }),
     }).addTo(jobsOnMap);
-    const jobTip = `${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140);
+    const jobTip = escapeHtml(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140));
     const drawn = L.geoJSON(job.geojson, {
       pmIgnore: true, // shown, not edited: a job is changed from its own work item
       style: { color, weight: 4, fillOpacity: 0.2 },
