@@ -47,8 +47,8 @@ From [`app/manifest.yml`](app/manifest.yml):
 | `jira:workflowValidator` | `geo-dispatch-gate`, `geo-evidence-gate` | Constraint check cleared; Field evidence attached |
 | `jira:entityProperty` | `geo-job-property`, `geo-register-property` | JQL fields: `geoStatus`, `geoBlocks`, `geoWarnings`, `geoCheckedAt`, `geoRisk`, `geoRegisterRef`, `geoPriority` |
 | `rovo:agent` | `geo-agent` | Field constraints agent |
-| `rovo:mcp` | `geo-mcp` | The same three tools over MCP |
-| `action` | `job-findings`, `flagged-jobs`, `dispatch-next` | The agent's and MCP server's tools |
+| `rovo:mcp` | `geo-mcp` | The same four tools over MCP |
+| `action` | `project-list`, `job-findings`, `flagged-jobs`, `dispatch-next` | The agent's and MCP server's tools |
 | `scheduledTrigger` | `report-personal-data` | Weekly personal-data report to Atlassian |
 
 The app has no servers of its own and keeps its data in the Jira site (entity properties and Forge storage). Its
