@@ -138,6 +138,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .risk.medium { background: #946f00; }
 .risk.low { background: #216e4e; }
 /* On the project page the panel holds only the status line, so it goes last and stays small. */
+/* Until the page knows whether it is the work item panel or the project page, hide what differs between them. */
+#app.starting #view-toggle, #app.starting #panel header, #app.starting #hint { visibility: hidden; }
 #app.project #panel { order: 9; padding-block: 4px; }
 #app.project #panel h2, #app.project #hint { display: none; }
 #app.project #panel header { justify-content: flex-end; }

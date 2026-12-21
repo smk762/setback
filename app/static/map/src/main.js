@@ -1901,7 +1901,8 @@ async function showProjectJobs({ keepView = false } = {}) {
   return projectJobs;
 }
 async function startProjectPage() {
-  document.getElementById('app').classList.add('project');
+  appBox.classList.add('project');
+  appBox.classList.remove('starting');
   startMeasureTools();
   document.getElementById('jobs-jump').hidden = false;
   preferTab('legend-toggle'); // the project page opens on its legend, unless another tab was left open
@@ -2177,6 +2178,7 @@ api('getJob')
     showItemPhotos();
     if (onIssue) startAddPhoto();
     if (r?.onProject) return startProjectPage();
+    appBox.classList.remove('starting');
     const job = r?.job;
     if (!job?.geometry || shapes.size) return;
     const restored = L.geoJSON(job.geometry).getLayers(); // a FeatureCollection, or one Feature in older records
@@ -2208,6 +2210,7 @@ api('getJob')
     offerDirections(bounds);
   })
   .catch((e) => {
+    appBox.classList.remove('starting');
     spike.jobError = String(e?.message ?? e);
     setSaved(`Could not load the saved job: ${e?.message ?? e}`);
   });
