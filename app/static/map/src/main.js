@@ -537,6 +537,11 @@ map.addControl(new SearchControl());
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 // Drawing tools are for the office: a crew in the field looks at the job, and should not reshape it by accident.
+// The buttons say what they do to the job; geoman's edit icon (an arrow on a node) was not read as "edit".
+map.pm.setLang('jobs', { buttonTitles: {
+  drawMarkerButton: 'Draw a point', drawPolyButton: 'Draw an area', drawLineButton: 'Draw a line', drawRectButton: 'Draw a rectangle',
+  editButton: "Edit the job's shape: drag a corner, then choose Finish", deleteButton: 'Remove a shape: choose the eraser, then the shape',
+} }, 'en');
 if (!fieldView) map.pm.addControls({
   position: 'topleft',
   drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: true,
@@ -1239,9 +1244,20 @@ const MEASURE_STYLE = { color: '#172b4d', weight: 2, dashArray: '6 4', fillOpaci
 function asMeasure(layer) {
   layer.setStyle?.(MEASURE_STYLE);
   const m = measureShape(layer.toGeoJSON());
-  if (m) layer.bindTooltip(measureText(m), { permanent: true, direction: 'center', className: 'job-label measure', interactive: false });
+  // The label carries a ×: a click on it removes the measurement, which is easier to hit than a 2 px line.
+  if (m) {
+    layer.bindTooltip(`${measureText(m)} <span class="measure-x" title="Remove this measurement">×</span>`, { permanent: true, direction: 'center', className: 'job-label measure', interactive: true });
+    layer.getTooltip().on('click', (e) => { L.DomEvent.stop(e.originalEvent ?? e); layer.remove(); spike.measured = null; });
+  }
   spike.measured = m ? { ...m, text: measureText(m) } : null;
   layer.on('pm:remove', () => { spike.measured = null; });
+  // The eraser forgives a miss: a line measurement gets the same wide transparent strip as the map's lines.
+  if (isLine(layer.toGeoJSON())) {
+    const strip = L.polyline(layer.getLatLngs(), { pmIgnore: true, snapIgnore: true, weight: HIT_WEIGHT, opacity: 0, lineCap: 'round' })
+      .on('click', () => { if (map.pm.globalRemovalModeEnabled()) { layer.remove(); spike.measured = null; } })
+      .addTo(map);
+    layer.on('remove', () => strip.remove());
+  }
 }
 function startMeasureTools() {
   if (measuring) return;

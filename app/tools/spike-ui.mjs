@@ -1150,9 +1150,27 @@ await pp.waitForTimeout(600);
   await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y); // a click on the last vertex finishes the line
   await pp.waitForFunction(() => window.__spike.measured, null, { timeout: 3000 }).catch(() => {});
   imp.measure.got = await pp.evaluate(() => window.__spike.measured);
-  imp.measure.label = await pp.locator('.job-label.measure').textContent().catch(() => null);
+  imp.measure.label = (await pp.locator('.job-label.measure').textContent().catch(() => null))?.replace('×', '').trim();
   await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
   await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
+  // The eraser forgives a miss: a click 6 px beside the line, in removal mode, removes the measurement.
+  const mid = { x: mb.x + (at[0].x + at[1].x) / 2, y: mb.y + (at[0].y + at[1].y) / 2 };
+  const dx = at[1].x - at[0].x, dy = at[1].y - at[0].y, len = Math.hypot(dx, dy);
+  await pp.locator('.leaflet-pm-icon-delete').click();
+  await pp.mouse.click(mid.x - (dy / len) * 6, mid.y + (dx / len) * 6);
+  await pp.waitForTimeout(300);
+  imp.measure.erasedNear = await pp.locator('.job-label.measure').count() === 0;
+  await pp.locator('.leaflet-pm-icon-delete').click(); // put the eraser down
+  // The × on a measurement's label removes it in one click, with no tool in hand.
+  await pp.locator('.leaflet-pm-icon-polyline').click();
+  await pp.mouse.click(mb.x + at[0].x, mb.y + at[0].y);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.waitForTimeout(300);
+  await pp.mouse.click(mb.x + at[1].x, mb.y + at[1].y);
+  await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' });
+  await pp.locator('.job-label.measure .measure-x').click().catch(() => {});
+  await pp.waitForTimeout(300);
+  imp.measure.closedByX = await pp.locator('.job-label.measure').count() === 0;
 }
 imp.brokenImages = await pp.evaluate(() => [...document.querySelectorAll('#map img')].filter((i) => i.complete && i.naturalWidth === 0 && i.style.display !== 'none').length);
 // This run reloads the page several times. A tile request cut off by a reload is logged by the map library as
@@ -1321,6 +1339,8 @@ const checks = {
   'measure: the Field map offers measure tools in place of the job-drawing tools': imp.measure?.tools.line && !imp.measure.tools.marker && !imp.measure.tools.rect && imp.measure.tools.title === 'Measure a distance',
   'measure: no edit tool, and the two measure tools carry their own icons': imp.measure?.tools.edit === false && imp.measure.tools.ownIcons === true,
   'measure: a 3-4-5 line reads 500 m on the grid, labelled on the map': Math.abs((imp.measure?.got?.lengthM ?? 0) - 500) < 6 && /^(49\d|50\d) m$/.test(imp.measure?.label ?? ''),
+  'measure: the eraser removes a measurement from a click 6 px beside its line': imp.measure?.erasedNear === true,
+  'measure: the × on a measurement label removes it': imp.measure?.closedByX === true,
   'import: the form is a dialog, closed until asked for and closed again once the register is read': imp.dialog.hiddenAtStart && imp.dialog.closedAfterRead,
   'search: finds a mapped asset by name and a job by its key': imp.searchHits >= 1 && /Ridge Water Tank/.test(imp.searchedFor ?? '') && /^LOCAL-3 /.test(imp.jobSearch ?? ''),
   'info tool: the job entry\'s button opens the job card and it stays open': imp.infoJob?.buttons > 0 && imp.infoJob.cardKept === true,
