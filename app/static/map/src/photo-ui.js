@@ -77,13 +77,14 @@ async function upload(blob, fileName, issueKey) {
  * The "Add photo" dialog. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
  * The dialog covers the map, so the position is set in a step of its own: "Move on the map" puts the dialog away
- * and a bar on the map says what to do; a click on the map (office view), or "Use this place" under the fixed pin
- * (field view), brings the dialog back.
+ * and a bar on the map says what to do; a click on the map (office view), or "Confirm position" under the fixed pin
+ * (field view), brings the dialog back. On an enlarged map `mapBig()` the pin comes first: a photo with a position
+ * goes straight to the bar, and "Confirm position" opens the dialog.
  * `issuesNear(lon, lat)` gives { near: [keys], nearest } for a position: with one job near, it is chosen; with
  * several, the person chooses. `kindHint(key)` gives the photo kind an open block of that work item needs
  * ({ key, kind, layerName, needed }), or null.
  */
-export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, issuesNear = null, kindHint = null, fieldView = () => false, mapCentre = null }) {
+export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issues = null, issuesNear = null, kindHint = null, fieldView = () => false, mapCentre = null, mapBig = () => false }) {
   const open = document.getElementById('photo-open');
   const form = document.getElementById('photo-form');
   const file = document.getElementById('photo-file');
@@ -192,26 +193,36 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   const placing = document.getElementById('photo-placing');
   const placingText = document.getElementById('photo-placing-text');
   const placeDone = document.getElementById('photo-place-done');
-  const startPlacing = (why = '') => {
+  const placeBack = document.getElementById('photo-place-back');
+  // On an enlarged map (full screen, or as tall as the screen) the dialog would cover the whole map, so a photo
+  // with a position goes first to the pin: the person checks or moves it, then "Confirm position" opens the form.
+  let confirming = false;
+  const startPlacing = (why = '', confirm = false) => {
+    confirming = confirm;
     form.hidden = true;
     placing.hidden = false;
-    placeDone.hidden = !fieldView();
-    placingText.textContent = `${why}${fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.'}`;
-    (fieldView() ? placeDone : document.getElementById('photo-place-back')).focus();
+    placeDone.hidden = !fieldView() && !confirm;
+    placeBack.textContent = confirm ? 'Cancel' : 'Back to the photo';
+    const how = fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.';
+    placingText.textContent = confirm ? `${why}Is the pin where the photo was taken? ${fieldView() ? 'Move the map to move it.' : 'Tap or click the map to move it.'}` : `${why}${how}`;
+    (placeDone.hidden ? placeBack : placeDone).focus();
   };
   const stopPlacing = () => {
     if (placing.hidden) return;
+    confirming = false;
     placing.hidden = true;
     form.hidden = false;
-    move.focus();
+    form.querySelector('.card').scrollIntoView({ block: 'nearest' });
+    (position && !caption.value ? caption : move).focus();
   };
   move.addEventListener('click', () => startPlacing());
   placeDone.addEventListener('click', stopPlacing);
-  document.getElementById('photo-place-back').addEventListener('click', stopPlacing);
+  placeBack.addEventListener('click', () => (confirming ? close() : stopPlacing()));
 
   let returnTo = open;
   const close = () => {
     const wasOpen = !form.hidden || !placing.hidden;
+    confirming = false;
     form.hidden = true;
     placing.hidden = true;
     move.hidden = true;
@@ -255,7 +266,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   // Escape closes the dialog; while the photo is being placed, it goes back to the dialog instead.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || busy) return;
-    if (!placing.hidden) stopPlacing();
+    if (!placing.hidden) (confirming ? close() : stopPlacing());
     else if (!form.hidden) close();
   });
 
@@ -287,7 +298,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
-      if (!fieldView()) stopPlacing(); // a click is the answer; under the fixed pin, "Use this place" is
+      if (!fieldView() && !confirming) stopPlacing(); // a click is the answer; under the fixed pin, "Confirm position" is
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
@@ -308,6 +319,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       return startPlacing(why);
     }
     say('');
+    if (mapBig()) return startPlacing('', true);
     caption.focus();
   }
 

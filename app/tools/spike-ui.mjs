@@ -178,6 +178,29 @@ await page.click('#photo-sample');
 await page.waitForFunction(() => /GPS tag/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 const samplePhoto = await page.locator('#photo-where').textContent();
 await page.click('#photo-cancel');
+// On a map in full screen only the map shows: a photo goes first to the pin, and "Confirm position" opens the
+// dialog inside the full-screen map. Leaving full screen puts the dialog back in the page.
+await page.click('#map-enlarge');
+await page.waitForFunction(() => window.__spike.mapBig, null, { timeout: 3000 }).catch(() => {});
+const bigPhoto = { full: await page.evaluate(() => document.fullscreenElement?.id ?? null) };
+// The file chooser a real click opens is left out: headless Chromium leaves full screen for it, a desktop does not.
+await page.evaluate(() => { const f = document.getElementById('photo-file'); f.click = () => {}; document.getElementById('photo-open').click(); }); // on the map in field view; in the bar here
+await page.click('#photo-sample');
+await page.waitForFunction(() => !document.getElementById('photo-placing').hidden, null, { timeout: 4000 }).catch(() => {});
+Object.assign(bigPhoto, await page.evaluate(() => ({ formHidden: document.getElementById('photo-form').hidden, bar: document.getElementById('photo-placing').checkVisibility(), text: document.getElementById('photo-placing').innerText })));
+await page.mouse.click(260, 420);
+bigPhoto.stillPlacing = await page.evaluate(() => !document.getElementById('photo-placing').hidden && /placed on the map/.test(document.getElementById('photo-where').textContent));
+await page.click('#photo-place-done');
+bigPhoto.form = await page.evaluate(() => {
+  const form = document.getElementById('photo-form');
+  const r = form.querySelector('.card').getBoundingClientRect();
+  return { shown: form.checkVisibility(), inMap: document.getElementById('map').contains(form), onScreen: r.top >= 0 && r.top < innerHeight };
+});
+await page.click('#photo-cancel');
+if (bigPhoto.full) await page.evaluate(() => document.exitFullscreen());
+else await page.click('#map-enlarge'); // the tall fallback, where full screen was refused, is undone by the button
+await page.waitForFunction(() => !window.__spike.mapBig, null, { timeout: 3000 }).catch(() => {});
+bigPhoto.home = await page.evaluate(() => !document.getElementById('map').contains(document.getElementById('photo-form')));
 // Field photo from a work item: the position comes from the photo's GPS tag, the photo gets a camera pin,
 // its picture opens from the pin, it exports as GeoJSON, and it can be taken off the map.
 const { jpegWithExif } = await import('./exif-segment.mjs');
@@ -335,7 +358,7 @@ field.startCentre = await phone.evaluate(() => { const c = window.__spike.map.ge
 field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
 field.dialog0 = await phone.evaluate(() => ({ shown: document.getElementById('photo-form').checkVisibility(), role: document.getElementById('photo-form').getAttribute('role') }));
 await phone.waitForTimeout(700); // let the map settle on the starting position
-// The dialog covers the map: "Move on the map" puts it away, and "Use this place" brings it back.
+// The dialog covers the map: "Move on the map" puts it away, and "Confirm position" brings it back.
 await phone.tap('#photo-move');
 field.placing = await phone.evaluate(() => ({ formHidden: document.getElementById('photo-form').hidden, bar: document.getElementById('photo-placing').checkVisibility(), text: document.getElementById('photo-placing').innerText }));
 await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
@@ -1196,7 +1219,7 @@ const points = {};
   await ptp.close();
 }
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1243,7 +1266,7 @@ const checks = {
   'field view: the switch to office view is a button of at least 44 px in a strip above the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y + field.toggle.height <= field.map.y && field.labelsFar === true,
   'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
   'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
-  'field view: Add photo is a dialog; "Move on the map" puts it away and "Use this place" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
+  'field view: Add photo is a dialog; "Move on the map" puts it away and "Confirm position" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
   'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
   'field view: a photo just added shows its pin even with Field photos switched off, and the layer is remembered on': field.ownPinShown === true,
@@ -1258,7 +1281,7 @@ const checks = {
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
   'phone: a photo without a GPS tag puts the dialog away, and a tap on the map places it and brings the dialog back': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? ''),
-  'phone: fields use 16 px text and are at least 44 px tall; Add to map spans the screen': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 340,
+  'phone: fields use 16 px text and are at least 44 px tall; Add to map shares a row with Cancel': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 140,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,
   'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
@@ -1279,6 +1302,7 @@ const checks = {
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
+  'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
   'import: the controls are above the map and the table starts within 12 px under the map\'s button row and legend': imp.order?.importAboveMap && imp.order.tableBelowMap && imp.order.gap < 12,
