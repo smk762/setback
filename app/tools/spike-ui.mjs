@@ -1153,8 +1153,9 @@ await pp.waitForTimeout(600);
   imp.measure.label = (await pp.locator('.job-label.measure').textContent().catch(() => null))?.replace('×', '').trim();
   await pp.mouse.click(mb.x + 500, mb.y + 60, { button: 'right' }); // put the tool down
   await pp.screenshot({ path: shot.replace(/\.png$/, '-measure.png') });
-  // The eraser forgives a miss: a click 6 px beside the line, in removal mode, removes the measurement.
-  const mid = { x: mb.x + (at[0].x + at[1].x) / 2, y: mb.y + (at[0].y + at[1].y) / 2 };
+  // The eraser forgives a miss: a click 6 px beside the line, in removal mode, removes the measurement. The click is a
+  // quarter of the way along, clear of the label at the middle, which removes the measurement on its own.
+  const mid = { x: mb.x + at[0].x + (at[1].x - at[0].x) / 4, y: mb.y + at[0].y + (at[1].y - at[0].y) / 4 };
   const dx = at[1].x - at[0].x, dy = at[1].y - at[0].y, len = Math.hypot(dx, dy);
   await pp.locator('.leaflet-pm-icon-delete').click();
   await pp.mouse.click(mid.x - (dy / len) * 6, mid.y + (dx / len) * 6);
