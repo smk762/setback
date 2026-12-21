@@ -1059,7 +1059,7 @@ map.addControl(new (L.Control.extend({
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
     // A button that replaced its own card is no longer on the page by now: that click was not on the map.
-    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, .photo-pin')) return; // a camera pin opens its own photo
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, #photo-form, .photo-pin')) return; // a camera pin opens its own photo; the photo dialog sits in a full-screen map
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
@@ -2073,6 +2073,16 @@ map.getContainer().append(mapNote);
   map.getContainer().append(placing);
   L.DomEvent.disableClickPropagation(placing);
   L.DomEvent.disableScrollPropagation(placing);
+  // In full screen only the map is shown, so the Add photo dialog goes into it, and back to the page after.
+  const form = document.getElementById('photo-form');
+  const home = form.parentElement;
+  const next = form.nextElementSibling;
+  L.DomEvent.disableClickPropagation(form);
+  L.DomEvent.disableScrollPropagation(form);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === map.getContainer()) map.getContainer().append(form);
+    else if (form.parentElement !== home) home.insertBefore(form, next);
+  });
 }
 let noteTimer;
 function noteOnMap(text, ms = 5000, onClick = null) {
@@ -2189,6 +2199,7 @@ function startAddPhoto(project = false) {
       map.setView([record.lat, record.lon], Math.max(map.getZoom(), 16), { animate: false });
     },
     fieldView: () => fieldView,
+    mapBig: () => Boolean(spike.mapBig),
     mapCentre: () => [map.getCenter().lng, map.getCenter().lat],
     pickOnMap: (handler) => {
       photoPick = handler;

@@ -389,10 +389,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #map.labels-far .leaflet-tooltip.job-label { display: none; }
 #app.field #photo-kind { display: none; }
 .chips { display: none; }
-/* Kind buttons in even rows of two; an odd one out takes the whole last row. */
-#app.field .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#app.field .chips button { min-height: 44px; }
-#app.field .chips button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* Kind buttons three to a row; one left over takes the whole last row. */
+#app.field .chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#app.field .chips button { min-height: 44px; padding: 4px 6px; }
+#app.field .chips button:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
 /* One primary button; Cancel is quiet. */
 #app.field #photo-cancel { border-color: transparent !important; background: none !important; color: var(--muted) !important; text-decoration: underline; }
 #app.field .chips button[aria-pressed='true'] { background: var(--primary) !important; border-color: var(--primary) !important; color: var(--on-primary) !important; }
@@ -518,9 +518,9 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
 #app .empty:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 10px; color: var(--muted); }
 
 /* Add photo: a dialog over the page. While the photo is placed it steps aside, and a bar on the map says what to
-   do. A field screen: on a phone, and in field view, one column with 48 px controls and 16 px text in fields. */
-#photo-form .card { width: min(480px, calc(100% - 32px)); margin-top: 24px; margin-bottom: 24px; }
-#photo-form img { display: block; width: 100%; height: 180px; object-fit: cover; border-radius: 4px; background: var(--empty); }
+   do. A field screen: on a phone, and in field view, controls at least 44 px high, side by side where they fit, and 16 px text in fields. */
+#photo-form .card { width: min(480px, calc(100% - 32px)); margin-top: 16px; margin-bottom: 16px; gap: 8px; }
+#photo-form img { display: block; width: 100%; height: 120px; object-fit: cover; border-radius: 4px; background: var(--empty); }
 #photo-form img:not([src]) { display: none; }
 #photo-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 #app #photo-form input[type='text'], #app #photo-form select { width: 100%; max-width: 100%; box-sizing: border-box; }
@@ -529,27 +529,29 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
 #photo-form p#photo-issue-ask { margin: 0; padding: 6px 10px; border-left: 4px solid var(--warn); background: var(--surface-2); color: var(--fg); font-size: 14px; font-weight: 600; }
 #photo-form p#photo-kind-why { margin: -4px 0 0; }
 #photo-form #photo-move { justify-self: start; }
+/* Side by side where there is room: the two ways to get a photo, and Add to map with Cancel. */
+#photo-form .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+#photo-form .controls > button { flex: 1 1 140px; }
 #photo-placing { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 960; box-sizing: border-box; width: min(420px, calc(100% - 140px)); display: grid; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 14px; box-shadow: 0 2px 10px rgba(9, 30, 66, .4); cursor: default; }
 #photo-placing .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 640px) {
-  #photo-form .card { width: calc(100% - 16px); margin: 8px auto; padding: 12px; }
-  #photo-form img { height: 160px; }
-  #photo-form .controls, #photo-form .source { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  #photo-form .card { width: calc(100% - 16px); margin: 8px auto; padding: 10px 12px; }
+  #photo-form img { height: 110px; }
   #photo-form label { font-size: 13px; }
   #app #photo-form input[type='text'], #app #photo-form select { min-height: 48px; font-size: 16px; padding: 8px 10px; }
-  #app #photo-form button:not(.close), #app #photo-placing button { min-height: 48px; font-size: 16px; }
+  #app #photo-form button:not(.close), #app #photo-placing button { min-height: 44px; font-size: 15px; padding: 6px 8px; }
   #app #photo-form #photo-move { justify-self: stretch; }
-  #app #photo-form #photo-save { min-height: 52px; font-weight: 600; }
+  #app #photo-form #photo-save { font-weight: 600; }
   #photo-form p { font-size: 14px; }
   #photo-placing { width: calc(100% - 130px); font-size: 15px; }
-  #photo-placing .actions { display: grid; }
+  #photo-placing .actions { display: grid; grid-template-columns: 1fr 1fr; }
 }
-#app.field #photo-form .card { width: min(480px, calc(100% - 16px)); margin: 8px auto; padding: 12px; }
-#app.field #photo-form .controls, #app.field #photo-form .source { display: grid; grid-template-columns: 1fr; gap: 10px; }
-#app.field #photo-form input[type='text'], #app.field #photo-form select { min-height: 48px; font-size: 16px; padding: 8px 10px; }
-#app.field #photo-form button:not(.close), #app.field #photo-placing button { min-height: 48px; font-size: 15px; }
+#app.field #photo-form .card { width: min(480px, calc(100% - 16px)); margin: 8px auto; padding: 10px 12px; gap: 8px; }
+#app.field #photo-form .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#app.field #photo-form input[type='text'], #app.field #photo-form select { min-height: 44px; font-size: 16px; padding: 8px 10px; }
+#app.field #photo-form button:not(.close), #app.field #photo-placing button { min-height: 44px; font-size: 15px; padding: 6px 8px; }
 #app.field #photo-form #photo-move { justify-self: stretch; }
-#app.field #photo-form #photo-save { min-height: 56px; font-size: 17px; font-weight: 600; }
+#app.field #photo-form #photo-save { font-size: 16px; font-weight: 600; }
 #app.field #photo-placing { width: calc(100% - 130px); max-width: 420px; font-size: 15px; }
-#app.field #photo-placing .actions { display: grid; }
+#app.field #photo-placing .actions { display: grid; grid-template-columns: 1fr 1fr; }
 @media (max-width: 640px) { #app #photo-form .close, #app.field #photo-form .close { font-size: 28px !important; padding: 6px 12px !important; min-width: 44px; min-height: 44px; } }
