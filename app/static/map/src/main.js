@@ -396,6 +396,18 @@ function photoPin(feature, latlng, color, extra = '') {
 // Area layers (context and consult areas) cover much of the map, so they go underneath and do not take clicks.
 // Setback rings are drawn for small layers only: they are a display aid, and the finding is measured exactly.
 const isArea = (layer) => Boolean(layer.context || layer.consult);
+const featureLabel = (layer, f) => (f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name);
+// A line is only as wide as its stroke, 2 to 4 px, which is hard to land on with a mouse and harder with a finger. Each
+// line gets a wide transparent copy on top that carries its label and its click. The label follows the pointer, so
+// Leaflet puts it on the side with room, and it wraps (the "wrap" class) instead of running off the map's edge.
+const HIT_WEIGHT = 18;
+const geojsonFeatures = (g) => (g?.type === 'FeatureCollection' ? g.features : g?.type === 'Feature' ? [g] : g ? [{ type: 'Feature', properties: {}, geometry: g }] : []);
+const isLine = (f) => /LineString$/.test(f?.geometry?.type ?? '');
+const lineHit = (features, label, opts = {}) => L.geoJSON({ type: 'FeatureCollection', features: features.filter(isLine) }, {
+  pmIgnore: true, snapIgnore: true,
+  style: { weight: HIT_WEIGHT, opacity: 0, fill: false, lineCap: 'round' },
+  onEachFeature: (f, l) => l.bindTooltip(label(f), { sticky: true, className: 'wrap', ...opts }),
+});
 for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
@@ -405,8 +417,9 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
-    onEachFeature: (f, l) => l.bindTooltip(f.properties?.name ? `${layer.name}: ${f.properties.name}` : layer.name),
+    onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
+  if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
       style: { color, weight: 1, dashArray: '3 4', fill: false },
@@ -1292,15 +1305,17 @@ drawJobs = () => {
       style: { color: '#fff', weight: 8, opacity: 0.9, fill: false },
       pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 9, color: '#fff', weight: 3, fill: false }),
     }).addTo(jobsOnMap);
+    const jobTip = `${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140);
     const drawn = L.geoJSON(job.geojson, {
       pmIgnore: true, // shown, not edited: a job is changed from its own work item
       style: { color, weight: 4, fillOpacity: 0.2 },
       pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 7, color, weight: 3, fillOpacity: 0.6 }),
     })
-      .bindTooltip(`${job.key}${job.risk ? ` · ${job.risk}` : ''} · ${job.summary ?? ''}`.slice(0, 140), { sticky: true })
+      .bindTooltip(jobTip, { sticky: true, className: 'wrap' })
       .addTo(jobsOnMap);
+    const hit = lineHit(geojsonFeatures(job.geojson), () => jobTip).addTo(jobsOnMap);
     // A click on a job opens its card: the check result and the reason, with no tool to switch on.
-    drawn.on('click', () => { if (!infoOn && !fieldView && !photoPick && !toolInHand()) showJobCard(job); });
+    for (const target of [drawn, hit]) target.on('click', () => { if (!infoOn && !fieldView && !photoPick && !toolInHand()) showJobCard(job); });
     // A job outside the basemap cannot be shown and must not drag the view out to it; the table says so.
     job.offMap = !BASEMAP_EXTENT.intersects(drawn.getBounds());
     if (BASEMAP_EXTENT.contains(drawn.getBounds())) bounds.extend(drawn.getBounds());
