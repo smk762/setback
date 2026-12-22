@@ -76,9 +76,9 @@ async function upload(blob, fileName, issueKey) {
 /**
  * The "Add photo" dialog. `pickOnMap(handler)` asks the map to report the next clicks as positions
  * (and `pickOnMap(null)` stops); `showAt([lon, lat])` moves the map there and marks it.
- * The dialog covers the map, so the position is set in a step of its own: "Move on the map" puts the dialog away
- * and a bar on the map says what to do; a click on the map (office view), or "Confirm position" under the fixed pin
- * (field view), brings the dialog back. On an enlarged map `mapBig()` the pin comes first: a photo with a position
+ * The dialog covers the map, so the position is set in a step of its own: "Move" puts the dialog away
+ * and a bar on the map says what to do; a click on the map moves the pin (office view), or the map moves under a fixed
+ * pin (field view), and "Confirm position" brings the dialog back. On an enlarged map `mapBig()` the pin comes first: a photo with a position
  * goes straight to the bar, and "Confirm position" opens the dialog.
  * `issuesNear(lon, lat)` gives { near: [keys], nearest } for a position: with one job near, it is chosen; with
  * several, the person chooses. `kindHint(key)` gives the photo kind an open block of that work item needs
@@ -98,11 +98,10 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
   // On the project page the form also asks which work item the photo belongs to, starting with the nearest job.
   const issueField = document.getElementById('photo-issue-field');
   const issue = document.getElementById('photo-issue');
-  // A dropdown cuts a long summary off at its own width: the chosen work item is also written out in full under it.
-  const issueText = document.getElementById('photo-issue-text');
+  // A dropdown cuts a long summary off at its own width: the chosen work item is given in full as its tooltip.
   const showIssue = () => {
     const job = issues?.().find((j) => j.key === issue.value);
-    issueText.textContent = job ? `${job.key} · ${String(job.summary ?? '').trim()}` : '';
+    issue.title = job ? `${job.key} · ${String(job.summary ?? '').trim()}` : '';
   };
   // Several jobs at the photo's position: none is picked for the person, and "Add to map" waits for their choice.
   const ask = document.getElementById('photo-issue-ask');
@@ -201,8 +200,11 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     confirming = confirm;
     form.hidden = true;
     placing.hidden = false;
-    placeDone.hidden = !fieldView() && !confirm;
-    placeBack.textContent = confirm ? 'Cancel' : 'Back to the photo';
+    // "Confirm position" is always there: a click on the map moves the pin and stays on the map until it is confirmed.
+    // One button: "Confirm position" once the photo has a position, and until then the way back to the form.
+    placeDone.hidden = !position;
+    placeBack.hidden = Boolean(position);
+    placeBack.textContent = 'Back to the photo';
     const how = fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.';
     placingText.textContent = confirm ? `${why}Is the pin where the photo was taken? ${fieldView() ? 'Move the map to move it.' : 'Tap or click the map to move it.'}` : `${why}${how}`;
     (placeDone.hidden ? placeBack : placeDone).focus();
@@ -298,7 +300,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
-      if (!fieldView() && !confirming) stopPlacing(); // a click is the answer; under the fixed pin, "Confirm position" is
+      placeDone.hidden = false; // the pin moves with each click; "Confirm position" is the answer
+      placeBack.hidden = true;
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
@@ -313,7 +316,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
         ? "The photo's GPS position is outside the area this map covers. "
         : 'This photo has no GPS position (phone browsers often remove it). ';
       where.className = 'bad';
-      where.textContent = `${why}Use "Move on the map" to place it.`;
+      where.textContent = `${why}Use "Move" to place it.`;
       move.hidden = false;
       say('');
       return startPlacing(why);
@@ -325,7 +328,7 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
 
   save.addEventListener('click', async () => {
     if (!chosen) return say('Choose a photo first.', true);
-    if (!position) return say('Place the photo first: use "Move on the map".', true);
+    if (!position) return say('Place the photo first: use "Move".', true);
     if (caption.value.trim().length < 3) return say('Say what the photo shows.', true);
     if (issues && ambiguous && !issue.value) return say('Choose the work item the photo belongs to.', true);
     if (issues && !issue.value) return say('This project has no jobs yet. Add the photo from a work item instead.', true);

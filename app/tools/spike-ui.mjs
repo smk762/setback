@@ -358,7 +358,7 @@ field.startCentre = await phone.evaluate(() => { const c = window.__spike.map.ge
 field.pinShown = await phone.evaluate(() => document.getElementById('map').classList.contains('placing') && getComputedStyle(document.getElementById('map'), '::after').content !== 'none');
 field.dialog0 = await phone.evaluate(() => ({ shown: document.getElementById('photo-form').checkVisibility(), role: document.getElementById('photo-form').getAttribute('role') }));
 await phone.waitForTimeout(700); // let the map settle on the starting position
-// The dialog covers the map: "Move on the map" puts it away, and "Confirm position" brings it back.
+// The dialog covers the map: "Move" puts it away, and "Confirm position" brings it back.
 await phone.tap('#photo-move');
 field.placing = await phone.evaluate(() => ({ formHidden: document.getElementById('photo-form').hidden, bar: document.getElementById('photo-placing').checkVisibility(), text: document.getElementById('photo-placing').innerText }));
 await phone.evaluate(() => window.__spike.map.panBy([120, -80], { animate: false }));
@@ -429,9 +429,11 @@ await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'imag
 await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 mobile.noGps = await phone.locator('#photo-where').textContent();
 mobile.placingAtOnce = await phone.evaluate(() => document.getElementById('photo-form').hidden && document.getElementById('photo-placing').checkVisibility());
-await phone.locator('#map').click({ position: { x: 200, y: 200 } }); // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
+{ const mb = await phone.locator('#map').boundingBox(); await phone.locator('#map').click({ position: { x: mb.width / 2, y: mb.height * 0.7 } }); } // below the placing bar // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
 await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
 mobile.where = await phone.locator('#photo-where').textContent();
+mobile.stillPlacing = await phone.evaluate(() => !document.getElementById('photo-placing').hidden); // a tap moves the pin; it does not end placing
+await phone.tap('#photo-place-done');
 await phone.fill('#photo-caption', 'Sign down at the trailhead');
 mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
 mobile.save = await boxOf('#photo-save');
@@ -857,10 +859,9 @@ imp.photo.fullText = await pp.evaluate(() => {
   const longest = [...select.options].sort((a, b) => b.textContent.length - a.textContent.length)[0];
   select.value = longest.value;
   select.dispatchEvent(new Event('change'));
-  const text = document.getElementById('photo-issue-text');
   const card = document.querySelector('#photo-form .card').getBoundingClientRect();
-  const box = text.getBoundingClientRect();
-  const out = { option: longest.textContent, text: text.textContent, visible: text.checkVisibility(), inside: box.left >= card.left && box.right <= card.right, unclipped: text.scrollWidth <= text.clientWidth + 1, lines: Math.round(box.height / parseFloat(getComputedStyle(text).lineHeight || '20')) };
+  const box = select.getBoundingClientRect();
+  const out = { option: longest.textContent, text: select.title, inside: box.left >= card.left && box.right <= card.right };
   select.value = was;
   select.dispatchEvent(new Event('change'));
   return out;
@@ -892,6 +893,8 @@ if (meeting) {
   await pp.evaluate(([lon, lat]) => window.__spike.map.setView([lat, lon], 17, { animate: false }), meeting.at);
   const box = await pp.locator('#map').boundingBox();
   await pp.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await pp.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 3000 }).catch(() => {});
+  await pp.click('#photo-place-done');
   await pp.waitForSelector('#photo-form:not([hidden])', { timeout: 3000 }).catch(() => {});
   Object.assign(imp.ambiguous, {
     ask: await pp.locator('#photo-issue-ask').isVisible() ? await pp.locator('#photo-issue-ask').textContent() : null,
@@ -1266,7 +1269,7 @@ const checks = {
   'field view: the switch to office view is a button of at least 44 px in a strip above the map; work item labels are hidden when zoomed out': field.toggle?.width >= 44 && field.toggle.height >= 44 && field.toggle.y + field.toggle.height <= field.map.y && field.labelsFar === true,
   'field view: Directions is a 44 px icon button that opens the route and says so on the map': (/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=-35\.\d+,149\.\d+$/.test(directions.opened ?? '') && /Opening directions/.test(directions.note ?? '') && directions.box?.width >= 44),
   'field view: a photo with no GPS tag starts under a fixed pin at the middle of the map': (field.atStart ?? '').startsWith(field.startCentre) && /placed on the map/.test(field.atStart) && field.pinShown === true,
-  'field view: Add photo is a dialog; "Move on the map" puts it away and "Confirm position" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
+  'field view: Add photo is a dialog; "Move" puts it away and "Confirm position" brings it back': field.dialog0?.shown && field.dialog0.role === 'dialog' && field.placing?.formHidden && field.placing.bar && /Move the map until the pin sits/.test(field.placing.text) && field.back?.form && field.back.bar,
   'field view: moving the map moves the photo to the middle of the map': /placed on the map/.test(field.afterMove ?? '') && (field.afterMove ?? '').startsWith(field.centre) && field.centre !== field.startCentre,
   'field view: the kind is chosen with buttons at least 44 px tall': field.kind === 'hazard' && field.chip?.height >= 44,
   'field view: a photo just added shows its pin even with Field photos switched off, and the layer is remembered on': field.ownPinShown === true,
@@ -1280,7 +1283,7 @@ const checks = {
   'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
-  'phone: a photo without a GPS tag puts the dialog away, and a tap on the map places it and brings the dialog back': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? ''),
+  'phone: a photo without a GPS tag puts the dialog away; a tap on the map places the pin and stays on the map until "Confirm position"': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? '') && mobile.stillPlacing === true,
   'phone: fields use 16 px text and are at least 44 px tall; Add to map shares a row with Cancel': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 140,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,
@@ -1332,7 +1335,7 @@ const checks = {
   'sample photos: the sample layer uploads, shows 10 camera pins, and a pin opens its drawing': /10 features/.test(imp.data?.photosAdded ?? '') && imp.data.photoPins === 10 && imp.data.photoDialog?.img === true && /EXERCISE|Culvert|culvert|Sample damage photos/.test(imp.data.photoDialog.text),
   'photo (project page): the sample JPEG is placed from its GPS tag; where two jobs meet the dialog asks, and one is chosen': /35\.25341, 149\.16814 · from the photo's GPS tag/.test(imp.photo?.where ?? '') && /2 jobs are here/.test(imp.photo.ask ?? '') && /^LOCAL-\d+$/.test(imp.photo.issue) && imp.photo.issues === 24,
   'photo (project page): Escape closes the dialog and returns focus to Add photo': imp.photo?.dialog?.shown && imp.photo.dialog.closed && imp.photo.dialog.focusBack === 'photo-open',
-  'photo (project page): the chosen work item is written out in full, wrapping inside the dialog': imp.photo?.fullText?.visible && imp.photo.fullText.text === imp.photo.fullText.option && imp.photo.fullText.option.length > 60 && imp.photo.fullText.inside && imp.photo.fullText.unclipped,
+  'photo (project page): the chosen work item is given in full as the dropdown\'s tooltip, and the dropdown stays inside the dialog': imp.photo?.fullText?.text === imp.photo.fullText.option && imp.photo.fullText.option.length > 60 && imp.photo.fullText.inside,
   'photo (project page): the picture shows from its pin, naming its work item': imp.photo?.pins === 1 && imp.photo.picture > 0 && imp.photo.text.includes(imp.photo.issue),
   'photo (project page): Delete photo asks again, then removes it': imp.photo?.asksAgain === 1 && imp.photo.pinsAfterDelete === 0,
   'photos table: lists the photo, a row click zooms to it and opens it, and the jobs table counts it': imp.photo?.table?.rows === 1 && /Hazard trees assessed along the track/.test(imp.photo.table.row) && /Field photo/.test(imp.photo.table.row) && imp.photo.table.went?.name === 'Hazard trees assessed along the track' && imp.photo.table.went.zoom >= 17 && imp.photo.table.jobCount === '1',
