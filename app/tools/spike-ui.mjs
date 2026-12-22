@@ -164,6 +164,8 @@ await page.click('#saved button');
 await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
 offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
+// The work item's drawing tools: draw and erase, and no edit mode (it stalled the page with the layers shown).
+const toolbar = await page.evaluate(() => ({ edit: Boolean(document.querySelector('.leaflet-pm-icon-edit')), erase: Boolean(document.querySelector('.leaflet-pm-icon-delete')), line: Boolean(document.querySelector('.leaflet-pm-icon-polyline')) }));
 // Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
 await page.click('#photo-open');
 const photoDialog = await page.evaluate(() => {
@@ -1223,7 +1225,7 @@ const points = {};
   await ptp.close();
 }
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto, toolbar };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1306,6 +1308,7 @@ const checks = {
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
+  'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),

@@ -550,15 +550,16 @@ map.addControl(new SearchControl());
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 // Drawing tools are for the office: a crew in the field looks at the job, and should not reshape it by accident.
-// The buttons say what they do to the job; geoman's edit icon (an arrow on a node) was not read as "edit".
+// There is no edit mode: it puts handles on every shape on the map at once, which stalls the page with the demo
+// layers shown. A shape is changed by erasing it and drawing it again.
 map.pm.setLang('jobs', { buttonTitles: {
   drawMarkerButton: 'Draw a point', drawPolyButton: 'Draw an area', drawLineButton: 'Draw a line', drawRectButton: 'Draw a rectangle',
-  editButton: "Edit the job's shape: drag a corner, then choose Finish", deleteButton: 'Remove a shape: choose the eraser, then the shape',
+  deleteButton: 'Remove a shape: choose the eraser, then the shape. To change a shape, remove it and draw it again.',
 } }, 'en');
 if (!fieldView) map.pm.addControls({
   position: 'topleft',
   drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: true,
-  cutPolygon: false, rotateMode: false, dragMode: false,
+  editMode: false, cutPolygon: false, rotateMode: false, dragMode: false,
 });
 
 // Tap or click the credit line to keep it expanded (hover does the same on a desktop).
