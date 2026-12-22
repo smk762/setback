@@ -962,7 +962,7 @@ export async function projectList(payload) {
   return {
     count: projects.length,
     projects,
-    note: `Projects with at least one SetBack job (a work item with a location and a saved check)${contains ? ` whose name or key contains "${contains}"` : ''}. Pass projectKey to flagged-jobs or dispatch-next.${found.more ? ` Only the first ${LIST_JOBS} jobs were read, so counts may be low.` : ''}`,
+    note: `Projects with at least one SetBack job (a work item with a location and a saved check)${contains ? ` whose name or key contains "${contains}"` : ''}. Pass projectKey to flagged-jobs or dispatch-next.${found.more ? ` Only the first ${LIST_JOBS} jobs in project key order were read: the last project listed may have more jobs, and projects whose keys come after it may be missing. If the project wanted is not listed, ask for its key.` : ''}`,
   };
 }
 
