@@ -166,6 +166,14 @@ offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
 // The work item's drawing tools: draw and erase, and no edit mode (it stalled the page with the layers shown).
 const toolbar = await page.evaluate(() => ({ edit: Boolean(document.querySelector('.leaflet-pm-icon-edit')), erase: Boolean(document.querySelector('.leaflet-pm-icon-delete')), line: Boolean(document.querySelector('.leaflet-pm-icon-polyline')) }));
+// The eraser removes only the job's own shapes and measurements: every feature of a layer is ignored by it.
+toolbar.layerLeaves = await page.evaluate(() => {
+  const leaves = [];
+  const walk = (l) => (l.eachLayer ? l.eachLayer(walk) : leaves.push(l));
+  for (const group of Object.values(window.__spike.overlays ?? {})) walk(group);
+  const shapes = leaves.filter((l) => l.getLatLng || l.getLatLngs); // features, not the relief's tile layers
+  return { total: shapes.length, erasable: shapes.filter((l) => !l.options.pmIgnore).length };
+});
 // Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
 await page.click('#photo-open');
 const photoDialog = await page.evaluate(() => {
@@ -1309,6 +1317,7 @@ const checks = {
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
+  'erase: no feature of a map layer can be removed with the eraser': toolbar.layerLeaves?.total > 50 && toolbar.layerLeaves.erasable === 0,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
