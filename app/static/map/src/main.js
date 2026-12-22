@@ -420,6 +420,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
     // Layer data is shown, never edited here: the eraser leaves it alone (it changes only in Map data).
+    // geoman also stops snapping to a pmIgnore layer unless snapIgnore is set, so each one below sets it.
     pmIgnore: true,
     // A point keeps a fill even when its layer has "No fill" (transparent then): the whole dot answers the pointer,
     // not just its 2 px ring.
@@ -431,8 +432,6 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
-    // A point takes none of the options above, so it names its own. geoman leaves a pmIgnore layer out of snapping
-    // unless snapIgnore is false: a drawn shape or a measurement still snaps to a gate or a water point.
     pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', pmIgnore: true, snapIgnore: false, radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
