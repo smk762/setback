@@ -201,11 +201,13 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
     form.hidden = true;
     placing.hidden = false;
     // "Confirm position" is always there: a click on the map moves the pin and stays on the map until it is confirmed.
-    placeDone.disabled = !position;
-    placeBack.textContent = confirm ? 'Cancel' : 'Back to the photo';
-    const how = fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken, then confirm.';
+    // One button: "Confirm position" once the photo has a position, and until then the way back to the form.
+    placeDone.hidden = !position;
+    placeBack.hidden = Boolean(position);
+    placeBack.textContent = 'Back to the photo';
+    const how = fieldView() ? 'Move the map until the pin sits where the photo was taken.' : 'Tap or click the map where the photo was taken.';
     placingText.textContent = confirm ? `${why}Is the pin where the photo was taken? ${fieldView() ? 'Move the map to move it.' : 'Tap or click the map to move it.'}` : `${why}${how}`;
-    (placeDone.disabled ? placeBack : placeDone).focus();
+    (placeDone.hidden ? placeBack : placeDone).focus();
   };
   const stopPlacing = () => {
     if (placing.hidden) return;
@@ -298,7 +300,8 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
-      placeDone.disabled = false; // the pin moves with each click; "Confirm position" is the answer
+      placeDone.hidden = false; // the pin moves with each click; "Confirm position" is the answer
+      placeBack.hidden = true;
     });
     if (exif.lon != null && inExtent(exif.lon, exif.lat)) setPosition(exif.lon, exif.lat, 'photo');
     else if (fieldView() && mapCentre) {
