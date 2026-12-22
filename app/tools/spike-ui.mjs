@@ -164,6 +164,22 @@ await page.click('#saved button');
 await page.waitForFunction(() => /removed/.test(document.getElementById('saved').textContent), null, { timeout: 5000 }).catch(() => {});
 offMap.after = await page.locator('#saved').textContent();
 offMap.stored = await page.evaluate(() => localStorage.getItem('geo-job-local'));
+// The work item's drawing tools: draw and erase, and no edit mode (it stalled the page with the layers shown).
+const toolbar = await page.evaluate(() => ({ edit: Boolean(document.querySelector('.leaflet-pm-icon-edit')), erase: Boolean(document.querySelector('.leaflet-pm-icon-delete')), line: Boolean(document.querySelector('.leaflet-pm-icon-polyline')) }));
+// The eraser removes only the job's own shapes and measurements: every feature of a layer is ignored by it.
+toolbar.layerLeaves = await page.evaluate(() => {
+  const leaves = [];
+  const walk = (l) => (l.eachLayer ? l.eachLayer(walk) : leaves.push(l));
+  for (const group of Object.values(window.__spike.overlays ?? {})) walk(group);
+  const shapes = leaves.filter((l) => l.getLatLng || l.getLatLngs); // features, not the relief's tile layers
+  // geoman leaves a pmIgnore layer out of snapping unless its snapIgnore is false. Points and setback rings are snapped to.
+  const points = shapes.filter((l) => l.options.pane === 'points');
+  const rings = shapes.filter((l) => l.options.dashArray === '3 4');
+  return {
+    total: shapes.length, erasable: shapes.filter((l) => !l.options.pmIgnore).length,
+    points: points.length, rings: rings.length, noSnap: [...points, ...rings].filter((l) => l.options.snapIgnore !== false).length,
+  };
+});
 // Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
 await page.click('#photo-open');
 const photoDialog = await page.evaluate(() => {
@@ -1222,8 +1238,39 @@ const points = {};
   Object.assign(points, await ptp.evaluate(() => ({ dots: document.querySelectorAll('.leaflet-marker-pane .job-point').length, images: document.querySelectorAll('img.leaflet-marker-icon').length })));
   await ptp.close();
 }
+// A job drawn inside a layer that starts off: its finding switches the layer on, above the job. The eraser must
+// still reach the job (the layer ignores the click), because removing a shape is the only way to change it.
+const eraseUnder = {};
+{
+  const ep = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  if (NO_TILES) await ep.route('**/*.pmtiles', (r) => r.abort());
+  await ep.goto(url, { waitUntil: 'networkidle' });
+  eraseUnder.layerOffAtStart = await ep.evaluate(() => {
+    const group = window.__spike.overlays['Regrowth monitoring'];
+    let plot;
+    const walk = (l) => (l.eachLayer ? l.eachLayer(walk) : (plot ??= l.options.interactive && l.getBounds ? l : undefined));
+    walk(group);
+    window.__spike.map.setView(plot.getBounds().getCenter(), 18, { animate: false });
+    return !window.__spike.map.hasLayer(group);
+  });
+  await ep.waitForTimeout(400);
+  const eb = await ep.locator('#map').boundingBox();
+  const [ex, ey] = [eb.x + eb.width / 2, eb.y + eb.height / 2];
+  await ep.locator('.leaflet-pm-icon-polygon').click();
+  for (const [dx, dy] of [[-30, -30], [30, -30], [30, 30]]) await ep.mouse.click(ex + dx, ey + dy);
+  await ep.mouse.dblclick(ex - 30, ey + 30);
+  await ep.waitForFunction(() => window.__spike.findings?.some((f) => f.layerName === 'Regrowth monitoring'), null, { timeout: 5000 }).catch(() => {});
+  await ep.mouse.click(ex + 300, ey + 300, { button: 'right' }); // put the tool down
+  await ep.waitForTimeout(300);
+  Object.assign(eraseUnder, await ep.evaluate(() => ({ drawn: window.__spike.job?.features.length ?? 0, layerOn: window.__spike.map.hasLayer(window.__spike.overlays['Regrowth monitoring']) })));
+  await ep.locator('.leaflet-pm-icon-delete').click();
+  await ep.mouse.click(ex, ey);
+  await ep.waitForFunction(() => !window.__spike.job?.features.length, null, { timeout: 3000 }).catch(() => {});
+  eraseUnder.left = await ep.evaluate(() => window.__spike.job?.features.length ?? 0);
+  await ep.close();
+}
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto, toolbar, eraseUnder };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1306,6 +1353,10 @@ const checks = {
   'photos: with none yet, the tab stays and its panel offers Add photo': imp.noPhotos.empty && !imp.noPhotos.table && imp.noPhotos.formOpen,
   'exercise: one click creates the 13 work items (11 placed) with no review, counting on the bar button, which then goes': imp.exerciseShown && /^Created 13 work items/.test(imp.exercise.msg) && imp.exercise.jobs === 11
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
+  'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
+  'erase: no feature of a map layer can be removed with the eraser': toolbar.layerLeaves?.total > 50 && toolbar.layerLeaves.erasable === 0,
+  "snap: a layer's points and setback rings are still snapped to, though the eraser ignores them": toolbar.layerLeaves?.points > 0 && toolbar.layerLeaves.rings > 0 && toolbar.layerLeaves.noSnap === 0,
+  'erase: a job under a layer that its finding switched on is still removed by the eraser': eraseUnder.layerOffAtStart && eraseUnder.drawn === 1 && eraseUnder.layerOn && eraseUnder.left === 0,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),

@@ -419,6 +419,8 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
+    // Layer data is shown, never edited here: the eraser leaves it alone (it changes only in Map data).
+    pmIgnore: true,
     // A point keeps a fill even when its layer has "No fill" (transparent then): the whole dot answers the pointer,
     // not just its 2 px ring.
     style: (f) => {
@@ -429,12 +431,15 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
-    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
+    // A point takes none of the options above, so it names its own. geoman leaves a pmIgnore layer out of snapping
+    // unless snapIgnore is false: a drawn shape or a measurement still snaps to a gate or a water point.
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', pmIgnore: true, snapIgnore: false, radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
+      pmIgnore: true, snapIgnore: false, // not erased, and still snapped to, as before
       style: { color, weight: 1, dashArray: '3 4', fill: false },
       interactive: false,
     }).addTo(group);
@@ -550,15 +555,16 @@ map.addControl(new SearchControl());
 if (Object.keys(overlays).length) L.control.layers(null, overlays, { position: 'topright', collapsed: true }).addTo(map);
 
 // Drawing tools are for the office: a crew in the field looks at the job, and should not reshape it by accident.
-// The buttons say what they do to the job; geoman's edit icon (an arrow on a node) was not read as "edit".
+// There is no edit mode: it puts handles on every shape on the map at once, which stalls the page with the demo
+// layers shown. A shape is changed by erasing it and drawing it again.
 map.pm.setLang('jobs', { buttonTitles: {
   drawMarkerButton: 'Draw a point', drawPolyButton: 'Draw an area', drawLineButton: 'Draw a line', drawRectButton: 'Draw a rectangle',
-  editButton: "Edit the job's shape: drag a corner, then choose Finish", deleteButton: 'Remove a shape: choose the eraser, then the shape',
+  deleteButton: 'Remove a shape: choose the eraser, then the shape. To change a shape, remove it and draw it again.',
 } }, 'en');
 if (!fieldView) map.pm.addControls({
   position: 'topleft',
   drawCircle: false, drawCircleMarker: false, drawText: false, drawRectangle: true,
-  cutPolygon: false, rotateMode: false, dragMode: false,
+  editMode: false, cutPolygon: false, rotateMode: false, dragMode: false,
 });
 
 // Tap or click the credit line to keep it expanded (hover does the same on a desktop).
@@ -1152,6 +1158,10 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
 let onIssue = false;
 const shapes = new Set();
 const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
+// The job's shapes stay on top. A layer switched on after a shape was drawn (a tick in the legend, or a layer that
+// starts off and comes on when a finding cites it) is added above the shape and takes the eraser's click, which
+// it ignores: the job under it could not be removed, and removing it is the only way to change it.
+map.on('layeradd', (e) => { if (shapes.size && Object.values(overlays).includes(e.layer)) for (const shape of shapes) shape.bringToFront?.(); });
 
 // Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
 // On a work item: its key written beside each of its shapes, as on the project map. The "Job labels" tick box
