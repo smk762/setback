@@ -419,6 +419,8 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
+    // Layer data is shown, never edited here: the eraser leaves it alone (it changes only in Map data).
+    pmIgnore: true,
     // A point keeps a fill even when its layer has "No fill" (transparent then): the whole dot answers the pointer,
     // not just its 2 px ring.
     style: (f) => {
@@ -429,12 +431,13 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
-    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', pmIgnore: true, radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
+      pmIgnore: true,
       style: { color, weight: 1, dashArray: '3 4', fill: false },
       interactive: false,
     }).addTo(group);
