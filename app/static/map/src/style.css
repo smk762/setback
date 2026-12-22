@@ -537,7 +537,8 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
 #photo-form .controls { display: flex; flex-wrap: wrap; gap: 8px; }
 #photo-form .controls > button { flex: 1 1 140px; }
 #photo-placing { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 960; box-sizing: border-box; width: min(420px, calc(100% - 140px)); display: grid; gap: 8px; padding: 10px 12px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: 14px; box-shadow: 0 2px 10px rgba(9, 30, 66, .4); cursor: default; }
-#photo-placing .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#photo-placing { text-align: center; }
+#photo-placing .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (max-width: 640px) {
   #photo-form .card { width: calc(100% - 16px); margin: 8px auto; padding: 10px 12px; }
   #photo-form img { height: 170px; }
@@ -548,7 +549,7 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
   #app #photo-form #photo-save { font-weight: 600; }
   #photo-form p { font-size: 14px; }
   #photo-placing { width: calc(100% - 130px); font-size: 15px; }
-  #photo-placing .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  #photo-placing .actions { display: grid; grid-template-columns: 1fr; }
 }
 #app.field #photo-form .card { width: min(480px, calc(100% - 16px)); margin: 8px auto; padding: 10px 12px; gap: 8px; }
 #app.field #photo-form .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
