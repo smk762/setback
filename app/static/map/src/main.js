@@ -431,13 +431,15 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
     // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
-    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', pmIgnore: true, radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
+    // A point takes none of the options above, so it names its own. geoman leaves a pmIgnore layer out of snapping
+    // unless snapIgnore is false: a drawn shape or a measurement still snaps to a gate or a water point.
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', pmIgnore: true, snapIgnore: false, radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
-      pmIgnore: true,
+      pmIgnore: true, snapIgnore: false, // not erased, and still snapped to, as before
       style: { color, weight: 1, dashArray: '3 4', fill: false },
       interactive: false,
     }).addTo(group);
@@ -1156,6 +1158,10 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
 let onIssue = false;
 const shapes = new Set();
 const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
+// The job's shapes stay on top. A layer switched on after a shape was drawn (a tick in the legend, or a layer that
+// starts off and comes on when a finding cites it) is added above the shape and takes the eraser's click, which
+// it ignores: the job under it could not be removed, and removing it is the only way to change it.
+map.on('layeradd', (e) => { if (shapes.size && Object.values(overlays).includes(e.layer)) for (const shape of shapes) shape.bringToFront?.(); });
 
 // Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
 // On a work item: its key written beside each of its shapes, as on the project map. The "Job labels" tick box
