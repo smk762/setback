@@ -172,7 +172,13 @@ toolbar.layerLeaves = await page.evaluate(() => {
   const walk = (l) => (l.eachLayer ? l.eachLayer(walk) : leaves.push(l));
   for (const group of Object.values(window.__spike.overlays ?? {})) walk(group);
   const shapes = leaves.filter((l) => l.getLatLng || l.getLatLngs); // features, not the relief's tile layers
-  return { total: shapes.length, erasable: shapes.filter((l) => !l.options.pmIgnore).length };
+  // geoman leaves a pmIgnore layer out of snapping unless its snapIgnore is false. Points and setback rings are snapped to.
+  const points = shapes.filter((l) => l.options.pane === 'points');
+  const rings = shapes.filter((l) => l.options.dashArray === '3 4');
+  return {
+    total: shapes.length, erasable: shapes.filter((l) => !l.options.pmIgnore).length,
+    points: points.length, rings: rings.length, noSnap: [...points, ...rings].filter((l) => l.options.snapIgnore !== false).length,
+  };
 });
 // Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
 await page.click('#photo-open');
@@ -1318,6 +1324,7 @@ const checks = {
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
   'erase: no feature of a map layer can be removed with the eraser': toolbar.layerLeaves?.total > 50 && toolbar.layerLeaves.erasable === 0,
+  "snap: a layer's points and setback rings are still snapped to, though the eraser ignores them": toolbar.layerLeaves?.points > 0 && toolbar.layerLeaves.rings > 0 && toolbar.layerLeaves.noSnap === 0,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
