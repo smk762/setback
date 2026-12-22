@@ -300,6 +300,9 @@ export function setupAddPhoto({ api, pickOnMap, showAt, inExtent, onAdded, issue
       // The map settling where the position already is (after the app moved it there) is not the user placing it.
       if (position && Math.abs(lon - position.lon) < 1e-5 && Math.abs(lat - position.lat) < 1e-5) return;
       setPosition(lon, lat, 'map');
+      // The first click puts the pin down. The bar then asks about the pin in place of the longer reason it opened
+      // with: on a phone that text made the bar tall enough to cover the pin at the middle of the map.
+      if (placeDone.hidden) placingText.textContent = 'Is the pin where the photo was taken? Tap or click the map to move it.';
       placeDone.hidden = false; // the pin moves with each click; "Confirm position" is the answer
       placeBack.hidden = true;
     });
