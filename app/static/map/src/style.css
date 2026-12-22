@@ -547,6 +547,7 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
   #app #photo-form input[type='text'], #app #photo-form select { min-height: 48px; font-size: 16px; padding: 8px 10px; }
   #app #photo-form button:not(.close), #app #photo-placing button { min-height: 44px; font-size: 15px; padding: 6px 8px; }
   #app #photo-form #photo-save { font-weight: 600; }
+  #photo-form .controls #photo-move { flex-basis: 100%; }
   #photo-form p { font-size: 14px; }
   #photo-placing { width: calc(100% - 130px); font-size: 15px; }
   #photo-placing .actions { display: grid; grid-template-columns: 1fr; }
@@ -561,5 +562,5 @@ html[data-color-mode='dark'] #legend td.swatch > svg { background: #e8eef2; bord
 #app.field #photo-form #photo-save { font-size: 16px; font-weight: 600; }
 #app.field #photo-placing { width: calc(100% - 130px); max-width: 420px; font-size: 15px; }
 #app.field #photo-placing .actions { display: flex; justify-content: center; }
-#app.field #photo-placing .actions button { min-width: 200px; }
+#app.field #photo-placing .actions button { min-width: min(200px, 100%); }
 @media (max-width: 640px) { #app #photo-form .close, #app.field #photo-form .close { font-size: 28px !important; padding: 6px 12px !important; min-width: 44px; min-height: 44px; } }

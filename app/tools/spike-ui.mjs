@@ -437,6 +437,7 @@ await phone.tap('#photo-place-done');
 await phone.fill('#photo-caption', 'Sign down at the trailhead');
 mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
 mobile.save = await boxOf('#photo-save');
+mobile.cancel = await boxOf('#photo-cancel');
 mobile.formDialog = await phone.evaluate(() => {
   const form = document.getElementById('photo-form');
   const card = form.querySelector('.card').getBoundingClientRect();
@@ -1284,7 +1285,7 @@ const checks = {
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
   'phone: a photo without a GPS tag puts the dialog away; a tap on the map places the pin and stays on the map until "Confirm position"': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? '') && mobile.stillPlacing === true,
-  'phone: fields use 16 px text and are at least 44 px tall; Add to map shares a row with Cancel': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 140,
+  'phone: fields use 16 px text and are at least 44 px tall; Add to map shares a row with Cancel': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 140 && Math.abs(mobile.save.y - mobile.cancel?.y) < 1,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,
   'import: the exercise register reads as 27 rows (9 extreme, 14 high, 4 medium)':
