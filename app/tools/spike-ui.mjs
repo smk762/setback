@@ -174,6 +174,24 @@ toolbar.layerLeaves = await page.evaluate(() => {
   const shapes = leaves.filter((l) => l.getLatLng || l.getLatLngs); // features, not the relief's tile layers
   return { total: shapes.length, erasable: shapes.filter((l) => !l.options.pmIgnore).length };
 });
+// Ignored by the eraser, but still a target to snap to: geoman drops a pmIgnore layer from snapping unless snapIgnore is set.
+toolbar.snap = await page.evaluate(() => {
+  const { map, overlays } = window.__spike;
+  const dots = [];
+  const outlines = []; // the dashed setback outlines
+  const walk = (l) => {
+    if (l.eachLayer) l.eachLayer(walk);
+    else if (!map.hasLayer(l)) return;
+    else if (l.options.pane === 'points' && l.getRadius) dots.push(l);
+    else if (l.options.dashArray === '3 4') outlines.push(l);
+  };
+  for (const group of Object.values(overlays ?? {})) walk(group);
+  const line = map.pm.Draw.Line;
+  line._createSnapList();
+  const targets = new Set(line._snapList);
+  const missed = (list) => list.filter((l) => !targets.has(l) && !targets.has(l.pm?._hiddenPolyCircle)).length;
+  return { dots: dots.length, dotsMissed: missed(dots), outlines: outlines.length, outlinesMissed: missed(outlines) };
+});
 // Add photo opens a dialog: focus moves into it, Escape closes it and focus goes back to the button.
 await page.click('#photo-open');
 const photoDialog = await page.evaluate(() => {
@@ -1318,6 +1336,7 @@ const checks = {
     && imp.exercise.seen.includes('Creating… 5 / 13') && imp.exercise.reviewHidden && imp.exercise.buttonHidden && imp.exerciseHiddenAfter,
   'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
   'erase: no feature of a map layer can be removed with the eraser': toolbar.layerLeaves?.total > 50 && toolbar.layerLeaves.erasable === 0,
+  'draw: a shape still snaps to the points and setback outlines of a map layer': toolbar.snap?.dots > 0 && toolbar.snap.outlines > 0 && toolbar.snap.dotsMissed === 0 && toolbar.snap.outlinesMissed === 0,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
