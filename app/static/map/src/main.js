@@ -438,7 +438,7 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
   if (layer.bufferM > 0 && layer.features.length <= 100) {
     L.geoJSON(turf.buffer({ type: 'FeatureCollection', features: layer.features }, layer.bufferM, { units: 'meters' }), {
-      pmIgnore: true, snapIgnore: false,
+      pmIgnore: true, snapIgnore: false, // not erased, and still snapped to, as before
       style: { color, weight: 1, dashArray: '3 4', fill: false },
       interactive: false,
     }).addTo(group);
@@ -1157,6 +1157,10 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medi
 let onIssue = false;
 const shapes = new Set();
 const jobGeoJSON = () => ({ type: 'FeatureCollection', features: [...shapes].map((l) => l.toGeoJSON()) });
+// The job's shapes stay on top. A layer switched on after a shape was drawn (a tick in the legend, or a layer that
+// starts off and comes on when a finding cites it) is added above the shape and takes the eraser's click, which
+// it ignores: the job under it could not be removed, and removing it is the only way to change it.
+map.on('layeradd', (e) => { if (shapes.size && Object.values(overlays).includes(e.layer)) for (const shape of shapes) shape.bringToFront?.(); });
 
 // Colour each shape by its own worst finding. Findings carry `part` only when there are several shapes.
 // On a work item: its key written beside each of its shapes, as on the project map. The "Job labels" tick box
