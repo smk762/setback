@@ -1238,8 +1238,39 @@ const points = {};
   Object.assign(points, await ptp.evaluate(() => ({ dots: document.querySelectorAll('.leaflet-marker-pane .job-point').length, images: document.querySelectorAll('img.leaflet-marker-icon').length })));
   await ptp.close();
 }
+// A job drawn inside a layer that starts off: its finding switches the layer on, above the job. The eraser must
+// still reach the job (the layer ignores the click), because removing a shape is the only way to change it.
+const eraseUnder = {};
+{
+  const ep = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  if (NO_TILES) await ep.route('**/*.pmtiles', (r) => r.abort());
+  await ep.goto(url, { waitUntil: 'networkidle' });
+  eraseUnder.layerOffAtStart = await ep.evaluate(() => {
+    const group = window.__spike.overlays['Regrowth monitoring'];
+    let plot;
+    const walk = (l) => (l.eachLayer ? l.eachLayer(walk) : (plot ??= l.options.interactive && l.getBounds ? l : undefined));
+    walk(group);
+    window.__spike.map.setView(plot.getBounds().getCenter(), 18, { animate: false });
+    return !window.__spike.map.hasLayer(group);
+  });
+  await ep.waitForTimeout(400);
+  const eb = await ep.locator('#map').boundingBox();
+  const [ex, ey] = [eb.x + eb.width / 2, eb.y + eb.height / 2];
+  await ep.locator('.leaflet-pm-icon-polygon').click();
+  for (const [dx, dy] of [[-30, -30], [30, -30], [30, 30]]) await ep.mouse.click(ex + dx, ey + dy);
+  await ep.mouse.dblclick(ex - 30, ey + 30);
+  await ep.waitForFunction(() => window.__spike.findings?.some((f) => f.layerName === 'Regrowth monitoring'), null, { timeout: 5000 }).catch(() => {});
+  await ep.mouse.click(ex + 300, ey + 300, { button: 'right' }); // put the tool down
+  await ep.waitForTimeout(300);
+  Object.assign(eraseUnder, await ep.evaluate(() => ({ drawn: window.__spike.job?.features.length ?? 0, layerOn: window.__spike.map.hasLayer(window.__spike.overlays['Regrowth monitoring']) })));
+  await ep.locator('.leaflet-pm-icon-delete').click();
+  await ep.mouse.click(ex, ey);
+  await ep.waitForFunction(() => !window.__spike.job?.features.length, null, { timeout: 3000 }).catch(() => {});
+  eraseUnder.left = await ep.evaluate(() => window.__spike.job?.features.length ?? 0);
+  await ep.close();
+}
 
-const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto, toolbar };
+const report = { cspHeaderPresent: !!csp, ...s, toolKept, actionsBox: actions, mapBox: box, drawn, savedText, property, ...restore, consoleErrors, photo, field, mobile, import: imp, labels, recheck, panelClear, photoDialog, points, bigPhoto, toolbar, eraseUnder };
 console.log(JSON.stringify(report, null, 2));
 await browser.close();
 
@@ -1325,6 +1356,7 @@ const checks = {
   'draw: the work item has draw and erase tools and no edit mode': toolbar.line && toolbar.erase && !toolbar.edit,
   'erase: no feature of a map layer can be removed with the eraser': toolbar.layerLeaves?.total > 50 && toolbar.layerLeaves.erasable === 0,
   "snap: a layer's points and setback rings are still snapped to, though the eraser ignores them": toolbar.layerLeaves?.points > 0 && toolbar.layerLeaves.rings > 0 && toolbar.layerLeaves.noSnap === 0,
+  'erase: a job under a layer that its finding switched on is still removed by the eraser': eraseUnder.layerOffAtStart && eraseUnder.drawn === 1 && eraseUnder.layerOn && eraseUnder.left === 0,
   'photo: on an enlarged map the pin comes first, a click moves it, and "Confirm position" opens the dialog in view': bigPhoto.formHidden && bigPhoto.bar && /Is the pin where the photo was taken/.test(bigPhoto.text) && bigPhoto.stillPlacing && bigPhoto.form?.shown && bigPhoto.form.onScreen && (!bigPhoto.full || bigPhoto.form.inMap) && bigPhoto.home,
   'exercise: the bundled sample photo is placed from its GPS tag': /from the photo's GPS tag/.test(samplePhoto),
   'import: Cancel backs out of the review and says nothing was created': imp.cancelled?.reviewHidden && /Nothing was created/.test(imp.cancelled.msg),
