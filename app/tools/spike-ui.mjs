@@ -429,9 +429,11 @@ await phone.setInputFiles('#photo-file', { name: 'IMG_0002.jpg', mimeType: 'imag
 await phone.waitForFunction(() => /no GPS position/.test(document.getElementById('photo-where').textContent), null, { timeout: 4000 }).catch(() => {});
 mobile.noGps = await phone.locator('#photo-where').textContent();
 mobile.placingAtOnce = await phone.evaluate(() => document.getElementById('photo-form').hidden && document.getElementById('photo-placing').checkVisibility());
-await phone.locator('#map').click({ position: { x: 200, y: 200 } }); // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
+{ const mb = await phone.locator('#map').boundingBox(); await phone.locator('#map').click({ position: { x: mb.width / 2, y: mb.height * 0.7 } }); } // below the placing bar // office view on a phone: a tap on the map places it (confirmed on a real phone; the emulated tap does not reach the map's click handler)
 await phone.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 5000 }).catch(() => {});
 mobile.where = await phone.locator('#photo-where').textContent();
+mobile.stillPlacing = await phone.evaluate(() => !document.getElementById('photo-placing').hidden); // a tap moves the pin; it does not end placing
+await phone.tap('#photo-place-done');
 await phone.fill('#photo-caption', 'Sign down at the trailhead');
 mobile.caption = { ...(await boxOf('#photo-caption')), font: await phone.locator('#photo-caption').evaluate((e) => getComputedStyle(e).fontSize) };
 mobile.save = await boxOf('#photo-save');
@@ -892,6 +894,8 @@ if (meeting) {
   await pp.evaluate(([lon, lat]) => window.__spike.map.setView([lat, lon], 17, { animate: false }), meeting.at);
   const box = await pp.locator('#map').boundingBox();
   await pp.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await pp.waitForFunction(() => /placed on the map/.test(document.getElementById('photo-where').textContent), null, { timeout: 3000 }).catch(() => {});
+  await pp.click('#photo-place-done');
   await pp.waitForSelector('#photo-form:not([hidden])', { timeout: 3000 }).catch(() => {});
   Object.assign(imp.ambiguous, {
     ask: await pp.locator('#photo-issue-ask').isVisible() ? await pp.locator('#photo-issue-ask').textContent() : null,
@@ -1280,7 +1284,7 @@ const checks = {
   'phone: the legend opens under its button, below the map': mobile.legend?.shown && mobile.legend.belowMap && mobile.legend.underButton,
   'phone: the enlarge button makes the map at least 600 px tall, and pressing it again puts it back': mobile.enlarge?.before === 400 && mobile.enlarge.big >= 600 && mobile.enlarge.flag === true && mobile.enlarge.after === 400 && mobile.toolsFit?.length === 0,
   'phone: one "Choose a photo" button of at least 44 px, no camera button and no forced camera': mobile.choose?.height >= 44 && mobile.choose.width > 100 && mobile.takeGone === true,
-  'phone: a photo without a GPS tag puts the dialog away, and a tap on the map places it and brings the dialog back': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? ''),
+  'phone: a photo without a GPS tag puts the dialog away; a tap on the map places the pin and stays on the map until "Confirm position"': /no GPS position/.test(mobile.noGps ?? '') && mobile.placingAtOnce === true && /placed on the map/.test(mobile.where ?? '') && mobile.stillPlacing === true,
   'phone: fields use 16 px text and are at least 44 px tall; Add to map shares a row with Cancel': mobile.caption?.font === '16px' && mobile.caption.height >= 44 && mobile.save?.height >= 44 && mobile.save.width >= 140,
   'phone: the camera pin is at least 32 px, and the photo dialog has 44 px buttons': mobile.pin?.width >= 32 && mobile.dialog?.button?.height >= 44 && /Sign down at the trailhead/.test(mobile.dialog.text) && /placed on the map/.test(mobile.dialog.text),
   'phone: no page errors': mobile.errors?.length === 0,

@@ -24,19 +24,21 @@
           <h2 id="photo-title">Add a field photo</h2>
           <input type="file" id="photo-file" accept="image/*" hidden />
           <img id="photo-preview" alt="The chosen photo" />
-          <div class="controls source">
-            <button type="button" id="photo-choose">Choose a photo</button>
-            <button type="button" id="photo-sample" title="Use the photo that comes with the app. Its exercise GPS tag places it on the western track, in a tree fall hazard zone.">Use the sample photo</button>
+          <div class="photo-top">
+            <div class="source">
+              <button type="button" id="photo-choose">Choose a photo</button>
+              <button type="button" id="photo-sample" class="link" title="Use the photo that comes with the app. Its exercise GPS tag places it on the western track, in a tree fall hazard zone.">Use the sample photo</button>
+            </div>
+            <label class="kind"><span>Kind</span> <select id="photo-kind" aria-describedby="photo-kind-why"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
           </div>
+          <p id="photo-kind-why" class="muted" hidden></p>
           <p id="photo-where" class="muted" role="status"></p>
-          <button type="button" id="photo-move" hidden>Move on the map</button>
           <label><span>What it shows</span> <input type="text" id="photo-caption" maxlength="140" placeholder="Burnt guardrail at the second bend" /></label>
           <label id="photo-issue-field" hidden><span>Work item <span class="tip" tabindex="0" data-tip="The picture is saved as an attachment on this work item. The job at the photo's position is chosen for you; where several jobs are, you choose. Change it if the photo belongs to another.">i</span></span> <select id="photo-issue" aria-describedby="photo-issue-ask"></select> <span id="photo-issue-text"></span></label>
           <p id="photo-issue-ask" role="status" hidden></p>
-          <label><span>Kind</span> <select id="photo-kind" aria-describedby="photo-kind-why"></select><span id="photo-kinds" class="chips" role="group" aria-label="Kind"></span></label>
-          <p id="photo-kind-why" class="muted" hidden></p>
           <p id="photo-msg" class="muted" role="status"></p>
           <div class="controls">
+            <button type="button" id="photo-move" hidden>Move on the map</button>
             <button type="button" id="photo-save" class="primary">Add to map</button>
             <button type="button" id="photo-cancel">Cancel</button>
           </div>
@@ -45,7 +47,7 @@
       <div id="photo-placing" hidden>
         <span id="photo-placing-text"></span>
         <span class="actions">
-          <button type="button" id="photo-place-done" class="primary">Confirm position</button>
+          <button type="button" id="photo-place-done" class="primary">✓ Confirm position</button>
           <button type="button" id="photo-place-back">Back to the photo</button>
         </span>
       </div>
