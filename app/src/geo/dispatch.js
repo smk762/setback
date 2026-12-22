@@ -117,3 +117,24 @@ export function kindToClear(findings, layers) {
   }
   return null;
 }
+
+/**
+ * The projects that have SetBack jobs, with a count of jobs by check status, for the project-list tool. An agent
+ * outside Jira has no "current project", and people name a project ("Post-Incident Clean Up"), not its key.
+ * @param jobs     [{ projectKey, projectName, status }] one per job (a work item with a saved check)
+ * @param contains optional part of a project's name or key, matched without regard to case
+ * @returns [{ projectKey, projectName, jobs, blocked, warn, clear }] by project key
+ */
+export function projectSummary(jobs, contains = '') {
+  const want = String(contains ?? '').trim().toLowerCase();
+  const byKey = new Map();
+  for (const { projectKey, projectName, status } of jobs) {
+    if (!projectKey) continue;
+    const row = byKey.get(projectKey) ?? byKey.set(projectKey, { projectKey, projectName: projectName ?? projectKey, jobs: 0, blocked: 0, warn: 0, clear: 0 }).get(projectKey);
+    row.jobs += 1;
+    if (status in { blocked: 1, warn: 1, clear: 1 }) row[status] += 1;
+  }
+  return [...byKey.values()]
+    .filter((r) => !want || r.projectName.toLowerCase().includes(want) || r.projectKey.toLowerCase().includes(want))
+    .sort((a, b) => a.projectKey.localeCompare(b.projectKey));
+}

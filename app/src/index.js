@@ -13,7 +13,7 @@ import { measureCrs } from './geo/crs.js';
 import { MAX_FEATURES, MAX_SITE_LAYERS, chunkFeatures, cleanBbox, cleanFeatures, cleanLayerMeta, layerId, paletteStyle } from './geo/site-layers.js';
 import { KIND_LABEL, MAX_PHOTOS, adderIds, cleanPhoto, photoLayer, withAdderNames } from './geo/photos.js';
 import { DECISION_PERMISSIONS, carryClearances, clearFinding, decisionRefusal, howToClear, sameFindings, signerIds, unclearFinding, withNames } from './geo/clearance.js';
-import { dispatchAnswer, dispatchPlan } from './geo/dispatch.js';
+import { dispatchAnswer, dispatchPlan, projectSummary } from './geo/dispatch.js';
 import { JOB_PREFIX, PHOTOS_PREFIX, accountsOf, forgetInJob, forgetInPhotos } from './geo/personal-data.js';
 import { blockersOf, sequenceDecision, sequenceNotes, sequenceOf } from './geo/sequence.js';
 import * as turf from '@turf/turf';
@@ -946,6 +946,23 @@ export async function dispatchNext(payload) {
     ready: plan.ready.map(line),
     held: plan.held.map(line),
     note: `From each job's last check; the dispatch check runs again when a job is dispatched. Work items with no job location, or already started, are not listed.${found.more ? ` Only the first ${PLAN_JOBS} jobs by due date were read.` : ''}`,
+  };
+}
+
+// The projects that have SetBack jobs, with their keys: an agent outside Jira has no current project, and people
+// name a project rather than give its key. Only projects the caller can see are listed (the search runs as them).
+const LIST_JOBS = 1000;
+export async function projectList(payload) {
+  const contains = String(payload?.nameContains ?? '').trim().slice(0, 100);
+  const found = await searchIssues({ jql: 'geoStatus is not EMPTY ORDER BY project ASC, key ASC', fields: 'project', properties: JOB_PROPERTY_KEY }, LIST_JOBS);
+  if (!found.ok) return { error: `Jira returned HTTP ${found.status}.` };
+  const projects = projectSummary(found.issues.map((i) => ({
+    projectKey: i.fields?.project?.key, projectName: i.fields?.project?.name, status: i.properties?.[JOB_PROPERTY_KEY]?.status,
+  })), contains);
+  return {
+    count: projects.length,
+    projects,
+    note: `Projects with at least one SetBack job (a work item with a location and a saved check)${contains ? ` whose name or key contains "${contains}"` : ''}. Pass projectKey to flagged-jobs or dispatch-next.${found.more ? ` Only the first ${LIST_JOBS} jobs in project key order were read: the last project listed may have more jobs, and projects whose keys come after it may be missing. If the project wanted is not listed, ask for its key.` : ''}`,
   };
 }
 

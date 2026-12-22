@@ -407,6 +407,7 @@ const featureLabel = (layer, f) => escapeHtml(f.properties?.name ? `${layer.name
 // line gets a wide transparent copy on top that carries its label and its click. The label follows the pointer, so
 // Leaflet puts it on the side with room, and it wraps (the "wrap" class) instead of running off the map's edge.
 const HIT_WEIGHT = 18;
+map.createPane('points').style.zIndex = 450; // above the overlay pane (400) where lines and their hit strips are
 const geojsonFeatures = (g) => (g?.type === 'FeatureCollection' ? g.features : g?.type === 'Feature' ? [g] : g ? [{ type: 'Feature', properties: {}, geometry: g }] : []);
 const isLine = (f) => /LineString$/.test(f?.geometry?.type ?? '');
 const lineHit = (features, label, opts = {}) => L.geoJSON({ type: 'FeatureCollection', features: features.filter(isLine) }, {
@@ -418,11 +419,17 @@ for (const layer of [...layers].sort((a, b) => isArea(b) - isArea(a))) {
   const { color } = layer.style;
   const group = L.featureGroup();
   L.geoJSON({ type: 'FeatureCollection', features: layer.features }, {
-    style: { ...strokeOf(layer), ...fillOf(layer) },
+    // A point keeps a fill even when its layer has "No fill" (transparent then): the whole dot answers the pointer,
+    // not just its 2 px ring.
+    style: (f) => {
+      const fill = fillOf(layer);
+      return { ...strokeOf(layer), ...(/Point$/.test(f?.geometry?.type ?? '') && fill.fill === false ? { fill: true, fillColor: color, fillOpacity: 0 } : fill) };
+    },
     interactive: !isArea(layer),
     snapIgnore: isArea(layer), // a measurement does not jump to the edge of a broad area such as a consult area
     // Points are drawn as dots: Leaflet's default marker needs image files the bundle does not carry.
-    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
+    // Points sit in a pane above the lines' wide hit strips, so a point next to a job line keeps its own label and click.
+    pointToLayer: (f, latlng) => (f.properties?.photo ? photoPin(f, latlng, color) : L.circleMarker(latlng, { pane: 'points', radius: 5, color, weight: 2, fillColor: color, fillOpacity: 0.7 })),
     onEachFeature: (f, l) => l.bindTooltip(featureLabel(layer, f), { sticky: isLine(f), className: 'wrap' }),
   }).addTo(group);
   if (!isArea(layer)) lineHit(layer.features, (f) => featureLabel(layer, f)).addTo(group);
@@ -1052,7 +1059,7 @@ map.addControl(new (L.Control.extend({
   box.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; }, true);
   box.addEventListener('click', (e) => {
     // A button that replaced its own card is no longer on the page by now: that click was not on the map.
-    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, .photo-pin')) return; // a camera pin opens its own photo
+    if (!e.target.isConnected || e.target.closest('.leaflet-control, #info-dialog, #photo-placing, #photo-form, .photo-pin')) return; // a camera pin opens its own photo; the photo dialog sits in a full-screen map
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const at = map.mouseEventToLatLng(e);
     if (photoPick && !fieldView) return photoPick(at.lng, at.lat); // office view: a click sets the photo's position
@@ -2066,6 +2073,16 @@ map.getContainer().append(mapNote);
   map.getContainer().append(placing);
   L.DomEvent.disableClickPropagation(placing);
   L.DomEvent.disableScrollPropagation(placing);
+  // In full screen only the map is shown, so the Add photo dialog goes into it, and back to the page after.
+  const form = document.getElementById('photo-form');
+  const home = form.parentElement;
+  const next = form.nextElementSibling;
+  L.DomEvent.disableClickPropagation(form);
+  L.DomEvent.disableScrollPropagation(form);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === map.getContainer()) map.getContainer().append(form);
+    else if (form.parentElement !== home) home.insertBefore(form, next);
+  });
 }
 let noteTimer;
 function noteOnMap(text, ms = 5000, onClick = null) {
@@ -2182,6 +2199,7 @@ function startAddPhoto(project = false) {
       map.setView([record.lat, record.lon], Math.max(map.getZoom(), 16), { animate: false });
     },
     fieldView: () => fieldView,
+    mapBig: () => Boolean(spike.mapBig),
     mapCentre: () => [map.getCenter().lng, map.getCenter().lat],
     pickOnMap: (handler) => {
       photoPick = handler;

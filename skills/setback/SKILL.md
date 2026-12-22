@@ -25,11 +25,12 @@ The findings come from a deterministic geometry engine. Your job is to report th
 
 | Tool | Inputs | Use it for |
 |---|---|---|
+| `project-list` | `nameContains` (optional), e.g. `clean up` | Which projects have SetBack jobs: each project's key and name, and how many jobs are blocked, have warnings or are clear |
 | `job-findings` | `issueKey`, e.g. `WORKS-1` | One job: why it is held, its findings, what would clear each block, what it waits for |
 | `flagged-jobs` | `status` (`blocked`, `warn` or `clear`; default `blocked`), `projectKey` (optional) | What is blocked, or has warnings, in a project; up to 50 jobs |
 | `dispatch-next` | `projectKey`, e.g. `WORKS` | Which jobs can be sent now, in order, and which are held and why |
 
-From an external client there is no "current work item" or "current project", so always pass `issueKey` or `projectKey`. If your client shows the tools under longer names, match them by these keys.
+From an external client there is no "current work item" or "current project", so always pass `issueKey` or `projectKey`. When someone names a project ("Post-Incident Clean Up") rather than giving its key, call `project-list` with part of the name first, and use the key it returns. Don't guess a key. If your client shows the tools under longer names, match them by these keys.
 
 ### What comes back
 
